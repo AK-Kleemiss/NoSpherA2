@@ -253,6 +253,11 @@ code outside the target writes `core/<folder>/<file>`. The root keeps the CLI fr
 
 ## Current Validation Notes
 
+As of 2026-11-28 (occ CI, rebased onto chemspace-ci 3d975ce3), occ has a determinant CASCI/FCI (`occ/qm/cc/ci.h`) and
+`-occ` with `method = "casci"` / `"fci"` writes the natural orbitals and the 2-RDM that `-fba` / `-eli_family` use for
+the exact DI/lambda and ELIA; `CiOccTests` (7, against PySCF) are new. `ctest --preset release-linux-tests -j3` on a
+CPU-only 4-core VM (clang 21 + lld) reports **1507 passed, 0 failed, 23 skipped** (2 disabled) of 1532. See `UNIT_TESTS_STATUS.md`.
+
 As of 2026-11-28 (chemical-space sweeps), `-occ` with a def2 ECP basis keeps the ECP atoms (Z and their core) and XCW
 refuses def2 sets beyond Kr, which it cannot run without ECPs; `ChemspaceTests` (12) and `XcwChemspaceTests` (9) are new.
 `ctest --preset release-linux-tests -j3` on a CPU-only 4-core VM reports **1500 passed, 0 failed, 23 skipped** (2 disabled)

@@ -110,7 +110,7 @@ you are memory-constrained.
 | `-ECP [0..3]` | 0-1 | `0` | ECP treatment. `1` = ORCA-style def2-ECP, `2` = xTB, `3` = pTB; `0` (also a bare `-ECP`) adds a Gaussian core shape. Also spelled `-ecp`, `-Ecp`. A pTB file (`.xtb`, `.stda`) declares its mode-3 cores without it; `-ECP 0` there would replace them with the Gaussian shape. |
 | `-method <name>` | 1 | | Record the QM method used (goes into the table header). |
 | `-refine [acc]` | 0-1 | `0.1` | Numerical integral accuracy for the refinement path. |
-| `-occ <file>` | 1 | | An occ input (`.toml`) that occ runs, or an occ wavefunction file. With `method = "mp2"`, `"mp3"`, `"mp4(sdq)"`, `"mp4"`, `"ccsd"` or `"ccsd(t)"` the density is the correlated one (relaxed MP2, unrelaxed MP3 / MP4 / CCSD / CCSD(T)), not the SCF one; see [Correlated densities](#correlated-densities-mp2-ccsd-ccsdt) for methods, backends and keys. |
+| `-occ <file>` | 1 | | An occ input (`.toml`) that occ runs, or an occ wavefunction file. With `method = "mp2"`, `"mp3"`, `"mp4(sdq)"`, `"mp4"`, `"ccsd"` or `"ccsd(t)"` the density is the correlated one (relaxed MP2, unrelaxed MP3 / MP4 / CCSD / CCSD(T)), not the SCF one; see [Correlated densities](#correlated-densities-mp2-ccsd-ccsdt) for methods, backends and keys. `method = "casci"` / `"fci"` runs occ's determinant CI and writes `<stem>.molden` and `<stem>.ci_rdm2` (see below). |
 
 With density fitting (`df-basis` in `[scf]`), occ stores the three-centre integrals over the screened shell pairs,
 one triangle, packed, so the SCF does not recompute them every Fock build. They get half of `-mem` when it is given, else
@@ -132,6 +132,11 @@ against MKL (`OCC_DENSITY_CBLAS`), and reads the `ccsd_*` keys and writes the lo
 | `"mp3"`, `"mp4(sdq)"`, `"mp4"` | unrelaxed MP3 / MP4(SDQ) / MP4(SDTQ), ORCA AutoCI's density: oo and vv blocks from the MPn Lagrangian, and for MP4 the ov block of the second-order wavefunction's singles-doubles and doubles-triples couplings (MP3 has none). No orbital response; see the note on unrelaxed MP-n densities below. |
 | `"ccsd"` | unrelaxed CCSD from the Lambda equations (PySCF `ccsd_lambda` / `ccsd_rdm`). |
 | `"ccsd(t)"` | unrelaxed CCSD(T): the (T) terms in Lambda and in the density, the response form (PySCF `ccsd_t_lambda_slow` / `ccsd_t_rdm_slow`, `for_grad=True`). |
+
+| `"casci"` | occ's determinant CASCI on the RHF orbitals (Knowles-Handy/Olsen strings, Davidson); `[scf]` keys `ci_active_orbitals`, `ci_active_electrons` (required), `ci_internal` (default (N - active electrons)/2), `ci_roots` (1), `ci_root` (0, the root whose density is used), `ci_multiplicity` (1; roots of other spins are skipped), `ci_tol` (1e-10), `ci_max_memory_mb` (4096). Writes `<stem>.molden` (natural orbitals) and `<stem>.ci_rdm2` (that root's active 1- and 2-RDM) beside the toml; `-fba` / `-eli_family` on the molden read the 2-RDM. |
+| `"fci"` | the same over every orbital, no internal ones. |
+
+The CI runs on exact integrals and needs `multiplicity = 1` (the reference is RHF); at most 64 active orbitals.
 
 **Integral backends.** `exact` (default) builds the MO integrals from exact four-index integrals and runs the SCF with
 exact J/K, as ORCA's `NoRI`. Density fitting is `ccsd_backend = "df"`, a `df-` or `ri-` method prefix (`"df-ccsd(t)"`,

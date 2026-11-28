@@ -1,6 +1,7 @@
 #include "pch.h"
 #include "ccsd_density.h"
 #include "convenience.h"
+#include "ci_rdm2.h"
 
 #include <occ/core/util.h>
 #include <occ/driver/method_parser.h>
@@ -142,8 +143,66 @@ CcsdDensityResult ccsd_density_from_occ_input(const std::string &toml_path, occ:
 	return local ? local_ccsd_natural_orbitals(scf, opts, log) : ccsd_natural_orbitals(scf, opts, log);
 }
 
+occ::qm::cc::CIResult ci_from_occ_input(const std::string &toml_path, occ::io::OccInput config, std::ostream &log)
+{
+	const std::string method = occ::util::to_lower_copy(config.method.name);
+	const auto input = toml::parse_file(toml_path);
+	const auto t = input["scf"];
+	occ::qm::cc::CIOptions o;
+	o.n_active = t["ci_active_orbitals"].value_or(o.n_active);
+	o.n_active_electrons = t["ci_active_electrons"].value_or(o.n_active_electrons);
+	o.n_internal = t["ci_internal"].value_or(o.n_internal);
+	o.nroots = t["ci_roots"].value_or(o.nroots);
+	o.root = t["ci_root"].value_or(o.root);
+	o.multiplicity = t["ci_multiplicity"].value_or(o.multiplicity);
+	o.tol = t["ci_tol"].value_or(o.tol);
+	o.max_memory_mb = t["ci_max_memory_mb"].value_or(static_cast<int64_t>(o.max_memory_mb));
+	if (method == "fci") {
+		o.n_internal = 0;
+		o.n_active = 0;
+		o.n_active_electrons = -1;
+	}
+	else
+		err_checkf(o.n_active > 0 && o.n_active_electrons >= 0, "method = \"casci\" needs ci_active_orbitals and ci_active_electrons in [scf]", log);
+	err_checkf(config.electronic.multiplicity == 1 && config.electronic.spinorbital_kind == occ::qm::SpinorbitalKind::Restricted,
+		"CASCI/FCI needs a closed-shell RHF reference (multiplicity = 1, not unrestricted); ci_multiplicity sets the states'", log);
+	config.method.name = "rhf";
+	config.method.ri_policy = occ::io::RIPolicy::None;
+	const occ::qm::Wavefunction scf = occ::main::run_scf_external(config, false);
+	occ::qm::cc::CIResult r;
+	try { r = occ::qm::cc::casci(scf, o); }
+	catch (const std::exception &e) { err_checkf(false, e.what(), log); }
+	log << "\n" << (method == "fci" ? "FCI" : "CASCI") << "(" << r.n_alpha + r.n_beta << "," << r.n_active << ") above " << r.n_internal
+		<< " internal orbitals, " << r.alpha_strings.size() * r.beta_strings.size() << " determinants, " << r.iterations << " Davidson iterations\n";
+	for (size_t k = 0; k < r.roots.size(); k++)
+		log << "  root " << k << ": E = " << std::fixed << std::setprecision(10) << r.roots[k].energy << " Eh, <S^2> = " << std::setprecision(6) << r.roots[k].s2
+			<< (static_cast<int>(k) == r.root ? "  (density)" : "") << "\n";
+	log << "  active natural occupations:";
+	for (int k = 0; k < r.n_active; k++) log << " " << std::setprecision(6) << r.occupations(r.n_internal + k);
+	log << "\n";
+	//the natural orbitals and the selected root's 2-RDM beside the toml, for -fba / -eli_family on the molden
+	std::filesystem::path base(toml_path);
+	base.replace_extension("");
+	const std::filesystem::path molden = base.string() + ".molden", side = base.string() + ".ci_rdm2";
+	occ::qm::Wavefunction(r.natural).save(molden.string());
+	CiRdm2 c;
+	const occ::qm::cc::CIRoot &sel = r.roots[r.root];
+	c.first = r.n_internal;
+	c.n = r.n_active;
+	c.g1[0].assign(sel.g1a.data(), sel.g1a.data() + sel.g1a.size());
+	c.g1[1].assign(sel.g1b.data(), sel.g1b.data() + sel.g1b.size());
+	c.G.assign(sel.G.data(), sel.G.data() + sel.G.size());
+	c.Gab.assign(sel.Gab.data(), sel.Gab.data() + sel.Gab.size());
+	err_checkf(write_ci_rdm2(side, c), "could not write " + side.string(), log);
+	log << "  natural orbitals in " << molden.filename().string() << ", the 2-RDM in " << side.filename().string() << "\n";
+	return r;
+}
+
 occ::qm::Wavefunction wavefunction_from_occ_input(const std::string &toml_path, const occ::io::OccInput &config, std::ostream &log)
 {
+	const std::string method = occ::util::to_lower_copy(config.method.name);
+	if (method == "casci" || method == "fci")
+		return ci_from_occ_input(toml_path, config, log).natural;
 	const auto kind = occ::driver::parse_method_string(config.method.name).kind;
 	bool mpn_triples = false;
 	if (kind != occ::driver::MethodKind::MP2 && kind != occ::driver::MethodKind::CCSD && kind != occ::driver::MethodKind::CCSD_T &&

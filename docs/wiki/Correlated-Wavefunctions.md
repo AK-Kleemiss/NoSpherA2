@@ -36,6 +36,7 @@ October 2026 scattering-factor comparison against ORCA 6.1. Everything else is s
 | ORCA full CI (CASSCF over every orbital) | the `.gbw`, with `job.densities` / `job.densitiesinfo` beside it | verified (`-fba`, LiH) |
 | ORCA AutoCI CCSD(T), MP2-MP4 | `job.json` from `orca_2json` | verified for scattering factors; `-fba` not run on it |
 | occ (`-occ input.toml`) | none: the density stays in memory | verified for scattering factors; not reachable by `-fba`/`-nbo` |
+| occ CASCI / FCI (`-occ input.toml`, `method = "casci"` / `"fci"`) | `<toml stem>.molden` + `<toml stem>.ci_rdm2`, written beside the toml | verified against PySCF (energies, RDMs); the 2-RDM is read by `-fba` / `-eli_family` on the molden |
 | PySCF natural orbitals | `.molden` from `pyscf.tools.molden.from_mo(..., occ=n)` | verified (`-fba`, FCI references) |
 | Molpro, Psi4, other molden writers | `.molden` with `Occup=` per orbital | not verified |
 | any program writing `.wfx`/`.wfn` natural orbitals | `.wfx`, `.wfn` | not verified; primitive files, so no NBO/NPA/RGBI/E2(D) |
@@ -122,7 +123,14 @@ this case.
 (unrelaxed) runs RHF and the correlated density inside NoSpherA2, and the natural orbitals go straight on to the
 scattering factors. Methods, backends and `[scf]` keys: [Command reference](Command-Reference.md#correlated-densities-mp2-ccsd-ccsdt).
 
-These natural orbitals are not written to a file, so the analysis tools (`-fba`, `-nbo`, `-eli_analysis`,
+`method = "casci"` (`ci_active_orbitals`, `ci_active_electrons` in `[scf]`) or `"fci"` runs occ's determinant CI
+(`occ/qm/cc/ci.h`) on the RHF orbitals instead. Unlike the densities above it writes two files beside the toml:
+`<stem>.molden`, the natural orbitals with their occupations (internal 2, the active ones from the CI, virtual 0),
+and `<stem>.ci_rdm2`, the active 1- and 2-RDM of the selected root in those orbitals. `-fba <stem>.molden` and
+`-eli_family <stem>.molden` find the `.ci_rdm2` and use the exact pair density, as with an ORCA determinant print.
+The `.ci_rdm2` is binary and in this machine's byte order.
+
+The MP2/MPn/CC natural orbitals are not written to a file, so the analysis tools (`-fba`, `-nbo`, `-eli_analysis`,
 `-topology`) cannot read them. `-fchk` does write the wavefunction, but an fchk has no occupation field and the
 occupations come back as integers on reading, so it is not a route to the correlated density. For bonding analysis
 of a correlated density use an ORCA or molden file.
@@ -165,12 +173,12 @@ correlated value with no further approximation.
 | scattering factors, `.tsc`/`.tscb` | exact | Fourier transform of ρ |
 | QTAIM populations and charges | exact | integrals of ρ |
 | NPA, NAO occupancies, NBO occupancies | exact | from the 1-RDM in the NAO basis |
-| delocalisation index DI and localisation index λ | **exact** with an ORCA determinant print beside the gbw (below), else **approximate**: Müller pair density, √(n_i n_j) | the exact DI needs the 2-RDM; see [section 9](#9-how-good-the-müller-di-is) |
+| delocalisation index DI and localisation index λ | **exact** with an ORCA determinant print beside the gbw (below) or occ's `.ci_rdm2` beside the molden, else **approximate**: Müller pair density, √(n_i n_j) | the exact DI needs the 2-RDM; see [section 9](#9-how-good-the-müller-di-is) |
 | ELI-D, ELI-q (and their α/β/triplet members) | **approximate**: the single-determinant formulas evaluated with the natural orbitals and their occupations; the log prints a WARNING when no 2-RDM was found | the correlated ELI needs the 2-RDM |
 | RGBI | **approximate**: a 1-RDM bond index on the natural orbitals | no 2-RDM behind it |
 | E2 (second-order donor-acceptor energies) | **refused**, with a message | natural orbitals have no orbital energies; replaced by the density transfer and E2(D) ([section 7](#7-e2d-and-the-reference-scf--nbo_ref)) |
 | NRT | fed by E2(D) instead of E2 | |
-| ELIA | **exact** with an ORCA determinant print beside the gbw, else **not available** | needs the αβ block of the 2-RDM, which no wfn/wfx/molden/fchk/gbw carries; `-eli_family` says so |
+| ELIA | **exact** with an ORCA determinant print beside the gbw or occ's `.ci_rdm2` beside the molden, else **not available** | needs the αβ block of the 2-RDM, which no wfn/wfx/molden/fchk/gbw carries; `-eli_family` says so |
 
 **Exact DI/λ and ELIA from an ORCA CASSCF or CI.** No gbw or `.densities` file holds a CI vector or a 2-RDM; the
 determinant print in the output does. Run the CAS with
