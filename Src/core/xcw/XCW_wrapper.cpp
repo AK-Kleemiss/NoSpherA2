@@ -483,7 +483,7 @@ occ::qm::HartreeFock XCW_wrapper::setup_system() {
 	if (opt->xcw_settings.basis_overrides.empty() && sf.orbital_basis->get_name().find("def2") != std::string::npos)
 		for (const auto& a : mol.atoms())
 			err_checkf(constants::ECP_core_electrons(constants::ECP_electrons, a.atomic_number) == 0, "XCW applies no ECPs and " + sf.orbital_basis->get_name() +
-				" leaves the core of " + constants::atnr2letter(a.atomic_number) + " to one: use an all-electron basis such as x2c-SVPall", std::cout);
+				" leaves the core of " + constants::atnr2letter(a.atomic_number) + " to one: use an all-electron basis such as jorge-DZP", std::cout);
 	// Sets up the OCC basis set
 	const occ::qm::AOBasis occ_basis_set = sf.orbital_basis->to_AOBasis(mol.atoms());
 	occ::qm::HartreeFock hf(occ_basis_set);

@@ -3,6 +3,7 @@
 
 #include "core/NoSpherA2.h"
 
+#include <array>
 #include <cmath>
 #include <fstream>
 #include <regex>
