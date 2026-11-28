@@ -495,7 +495,7 @@ unknown keyword stops the run, and so does a file without `basis_set`.
 
 | Keyword | Arguments | Default | Meaning |
 | --- | --- | --- | --- |
-| `basis_set <name>` | 1 | required | Orbital basis from the built-in library, e.g. `sto-3g`, `def2-svp`. |
+| `basis_set <name>` | 1 | required | Orbital basis from the built-in library, e.g. `sto-3g`, `def2-svp`. XCW applies no ECP: a def2 set on an element beyond Kr (a valence set for an ECP core) is refused unless `basis_overrides` is given; use an all-electron set such as `jorge-DZP`, or `sto-3g` up to Xe. |
 | `basis_overrides <file>` | 1 | | Per-element replacement bases from a BSE JSON file, relative to the settings file; other elements keep `basis_set`. |
 | `params <n>` | 1 | `1` | Number of refined parameters, subtracted from the reflection count in the GooF and criterion denominators. Without it the run warns and uses 1. |
 | `charge <n>` | 1 | `0` | Total charge of the model. |
