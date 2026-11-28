@@ -4,6 +4,7 @@
 #include "ci_rdm2.h"
 
 #include <occ/core/util.h>
+#include <occ/dft/fxc.h>
 #include <occ/driver/method_parser.h>
 #include <occ/main/occ_scf.h>
 #include <toml++/toml.hpp>
@@ -198,11 +199,40 @@ occ::qm::cc::CIResult ci_from_occ_input(const std::string &toml_path, occ::io::O
 	return r;
 }
 
+occ::qm::cc::TDResult td_from_occ_input(const std::string &toml_path, occ::io::OccInput config, std::ostream &log)
+{
+	const std::string method = occ::util::to_lower_copy(config.method.name);
+	const auto input = toml::parse_file(toml_path);
+	const auto t = input["scf"];
+	occ::qm::cc::TDOptions o;
+	o.nroots = t["td_roots"].value_or(o.nroots);
+	o.root = t["td_root"].value_or(o.root);
+	o.triplet = t["td_triplet"].value_or(o.triplet);
+	o.tda = method == "cis" || method == "tda";
+	const std::string func = method == "cis" || method == "tdhf" ? "hf" : occ::util::to_lower_copy(t["td_functional"].value_or(std::string("hf")));
+	err_checkf(config.electronic.multiplicity == 1 && config.electronic.spinorbital_kind == occ::qm::SpinorbitalKind::Restricted,
+		"CIS/TDA/TD-DFT needs a closed-shell reference (multiplicity = 1, not unrestricted)", log);
+	config.method.name = func == "hf" ? "rhf" : func;
+	config.method.ri_policy = occ::io::RIPolicy::None;
+	const occ::qm::Wavefunction scf = occ::main::run_scf_external(config, false);
+	occ::qm::cc::TDResult r;
+	try { r = occ::qm::cc::tddft(scf, occ::dft::td_kernel(func, scf.basis, config.method.dft_grid), o); }
+	catch (const std::exception &e) { err_checkf(false, e.what(), log); }
+	log << "\n" << (o.tda ? "TDA" : "RPA") << " " << (o.triplet ? "triplet" : "singlet") << " excitations of " << func << " (" << r.n_occ << " x " << r.n_vir << " pairs):\n";
+	for (size_t k = 0; k < r.roots.size(); k++)
+		log << "  root " << k << ": " << std::fixed << std::setprecision(8) << r.roots[k].omega << " Eh = " << std::setprecision(4) << r.roots[k].omega * 27.211386245988
+			<< " eV, f = " << std::setprecision(6) << r.roots[k].f << (static_cast<int>(k) == r.root ? "  (density)" : "") << "\n";
+	log << "  unrelaxed density of root " << r.root << ", natural occupations either side of the ground state's gap: " << std::setprecision(6) << r.occupations(r.n_occ - 1) << " " << r.occupations(r.n_occ) << "\n";
+	return r;
+}
+
 occ::qm::Wavefunction wavefunction_from_occ_input(const std::string &toml_path, const occ::io::OccInput &config, std::ostream &log)
 {
 	const std::string method = occ::util::to_lower_copy(config.method.name);
 	if (method == "casci" || method == "fci")
 		return ci_from_occ_input(toml_path, config, log).natural;
+	if (method == "cis" || method == "tda" || method == "tdhf" || method == "tddft")
+		return td_from_occ_input(toml_path, config, log).natural;
 	const auto kind = occ::driver::parse_method_string(config.method.name).kind;
 	bool mpn_triples = false;
 	if (kind != occ::driver::MethodKind::MP2 && kind != occ::driver::MethodKind::CCSD && kind != occ::driver::MethodKind::CCSD_T &&

@@ -311,6 +311,11 @@ alternative is one flag away in each case.
 
 ## Current Validation Notes
 
+As of 2026-11-28 (occ TD-DFT), occ has closed-shell TDA/RPA singlet and triplet linear response (`occ/qm/cc/tddft.h`) with
+an LDA/GGA/global-hybrid xc kernel from libxc (`occ/dft/fxc.h`), and `-occ` with `method = "cis"` / `"tda"` / `"tdhf"` /
+`"tddft"` gives the unrelaxed excited-state natural orbitals; `TddftOccTests` (11, against PySCF tdscf) are new.
+`ctest --preset release-linux-tests -j3` on a CPU-only 4-core VM reports **1518 passed, 0 failed, 23 skipped** (2 disabled) of 1543. See `UNIT_TESTS_STATUS.md`.
+
 As of 2026-11-28 (occ CI, rebased onto chemspace-ci 3d975ce3), occ has a determinant CASCI/FCI (`occ/qm/cc/ci.h`) and
 `-occ` with `method = "casci"` / `"fci"` writes the natural orbitals and the 2-RDM that `-fba` / `-eli_family` use for
 the exact DI/lambda and ELIA; `CiOccTests` (7, against PySCF) are new. `ctest --preset release-linux-tests -j3` on a

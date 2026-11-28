@@ -1,0 +1,177 @@
+#include "pch.h"
+#include <gtest/gtest.h>
+
+#include "core/wfn/ccsd_density.h"
+#include <occ/dft/dft.h>
+#include <occ/io/occ_input.h>
+#include <occ/dft/fxc.h>
+#include <occ/gto/gto.h>
+#include <occ/io/xyz.h>
+#include <occ/qm/cc/tddft.h>
+#include <occ/qm/hf.h>
+#include <occ/qm/scf.h>
+#include <spdlog/spdlog.h>
+
+#include <fstream>
+#include <map>
+#include <sstream>
+
+//occ's TDA and RPA, singlet and triplet, on HF, PBE and PBE0 against PySCF tdscf (tests/tddft_occ/tddft_reference.py,
+//def2-SVP): the five lowest excitation energies, the singlet oscillator strengths and the Mulliken charges of the
+//first singlet's unrelaxed difference density. The DFT references use PySCF's grid level 9 and occ its 590-point
+//Lebedev grid; what is left between them is the grid of the ground state and the kernel
+namespace
+{
+	namespace fs = std::filesystem;
+	fs::path td_dir() { return nos_test_repo_root() / "tests" / "tddft_occ"; }
+
+	std::map<std::string, std::vector<double>> read_ref(const std::string& name)
+	{
+		std::map<std::string, std::vector<double>> r;
+		std::ifstream in(td_dir() / ("ref_" + name + ".txt"));
+		for (std::string line; std::getline(in, line);)
+		{
+			std::stringstream l(line);
+			std::string key;
+			l >> key;
+			for (double v; l >> v;) r[key].push_back(v);
+		}
+		return r;
+	}
+
+	occ::numint::GridSettings dense_grid()
+	{
+		occ::numint::GridSettings g;
+		g.max_angular_points = 590;
+		g.min_angular_points = 590;
+		g.radial_precision = 1e-14;
+		g.reduced_first_row_element_grid = false;
+		return g;
+	}
+
+	occ::qm::Wavefunction ground(const std::string& xyz, const std::string& method)
+	{
+		spdlog::set_level(spdlog::level::err);
+		std::stringstream s;
+		s << std::ifstream(td_dir() / xyz).rdbuf();
+		const auto mol = occ::io::molecule_from_xyz_string(s.str());
+		auto basis = occ::gto::AOBasis::load(mol.atoms(), "def2-svp");
+		basis.set_pure(true);
+		if (method == "hf")
+		{
+			occ::qm::HartreeFock hf(basis);
+			occ::qm::SCF<occ::qm::HartreeFock> scf(hf, occ::qm::SpinorbitalKind::Restricted);
+			scf.convergence_settings.energy_threshold = 1e-12;
+			scf.convergence_settings.commutator_threshold = 1e-9;
+			scf.compute_scf_energy();
+			return scf.wavefunction();
+		}
+		occ::dft::DFT dft(method, basis, dense_grid());
+		occ::qm::SCF<occ::dft::DFT> scf(dft, occ::qm::SpinorbitalKind::Restricted);
+		scf.convergence_settings.energy_threshold = 1e-12;
+		scf.convergence_settings.commutator_threshold = 1e-9;
+		scf.compute_scf_energy();
+		return scf.wavefunction();
+	}
+
+	std::vector<double> mulliken(const occ::qm::Wavefunction& w, const occ::Mat& dmo)
+	{
+		occ::qm::HartreeFock hf(w.basis);
+		const occ::Mat S = hf.compute_overlap_matrix();
+		const occ::Mat dao = w.mo.C * dmo * w.mo.C.transpose();
+		const occ::Mat P = dao * S;
+		std::vector<double> q(w.atoms.size(), 0.0);
+		for (int m = 0; m < static_cast<int>(P.rows()); m++)
+			q[w.basis.bf_to_atom()[m]] += P(m, m);
+		return q;
+	}
+
+	void check(const std::string& mol, const std::string& method, const double etol, const double ftol, const double qtol)
+	{
+		const auto ref = read_ref(mol + "_" + method);
+		ASSERT_FALSE(ref.empty()) << "missing reference " << mol << " " << method;
+		const occ::qm::Wavefunction w = ground(mol + ".xyz", method);
+		EXPECT_NEAR(w.energy.total, ref.at("energy")[0], method == "hf" ? 1e-8 : 1e-5) << "ground state";
+		const occ::qm::cc::TDKernel k = occ::dft::td_kernel(method, w.basis, dense_grid());
+		for (const char* kind : { "tda", "rpa" })
+			for (const char* spin : { "singlet", "triplet" })
+			{
+				occ::qm::cc::TDOptions o;
+				o.tda = std::string(kind) == "tda";
+				o.triplet = std::string(spin) == "triplet";
+				const occ::qm::cc::TDResult r = occ::qm::cc::tddft(w, k, o);
+				const std::string key = std::string(kind) + "_" + spin;
+				const auto& e = ref.at(key + "_e");
+				double de = 0, df = 0, dqm = 0;
+				for (int i = 0; i < 5; i++)
+				{
+					EXPECT_NEAR(r.roots[i].omega, e[i], etol) << key << " root " << i;
+					de = std::max(de, std::abs(r.roots[i].omega - e[i]));
+				}
+				if (o.triplet)
+				{
+					std::cout << "[tddft] " << mol << " " << method << " " << key << " max|dE| " << de << "\n";
+					continue;
+				}
+				const auto& f = ref.at(key + "_f");
+				for (int i = 0; i < 5; i++)
+				{
+					EXPECT_NEAR(r.roots[i].f, f[i], ftol) << key << " f " << i;
+					df = std::max(df, std::abs(r.roots[i].f - f[i]));
+				}
+				const auto q = mulliken(w, occ::qm::cc::td_difference_density(r.roots[0], r.n_occ, r.n_occ + r.n_vir));
+				const auto& dq = ref.at(key + "_dq");
+				double sum = 0;
+				for (int a = 0; a < static_cast<int>(q.size()); a++)
+				{
+					EXPECT_NEAR(q[a], dq[a], qtol) << key << " difference population of atom " << a;
+					dqm = std::max(dqm, std::abs(q[a] - dq[a]));
+					sum += q[a];
+				}
+				EXPECT_NEAR(sum, 0.0, 1e-10);
+				std::cout << "[tddft] " << mol << " " << method << " " << key << " max|dE| " << de << " max|df| " << df << " max|dq| " << dqm << "\n";
+			}
+	}
+}
+
+TEST(TddftOccTests, WaterHfMatchesPyscf) { check("water", "hf", 1e-6, 1e-5, 1e-5); }
+TEST(TddftOccTests, FormaldehydeHfMatchesPyscf) { check("formaldehyde", "hf", 1e-6, 1e-5, 1e-5); }
+TEST(TddftOccTests, EthyleneHfMatchesPyscf) { check("ethylene", "hf", 1e-6, 1e-5, 1e-5); }
+TEST(TddftOccTests, WaterPbeMatchesPyscf) { check("water", "pbe", 1e-6, 1e-5, 1e-5); }
+TEST(TddftOccTests, WaterPbe0MatchesPyscf) { check("water", "pbe0", 1e-6, 1e-5, 1e-5); }
+TEST(TddftOccTests, FormaldehydePbe0MatchesPyscf) { check("formaldehyde", "pbe0", 1e-6, 1e-5, 1e-5); }
+TEST(TddftOccTests, EthylenePbeMatchesPyscf) { check("ethylene", "pbe", 1e-6, 1e-5, 1e-5); }
+TEST(TddftOccTests, EthylenePbe0MatchesPyscf) { check("ethylene", "pbe0", 1e-6, 1e-5, 1e-5); }
+TEST(TddftOccTests, FormaldehydePbeMatchesPyscf) { check("formaldehyde", "pbe", 1e-6, 1e-5, 1e-5); }
+
+//-occ with method = "tddft": the toml route gives the root PySCF gives (on the toml's default grid, hence 1e-6) and
+//natural orbitals that hold the electrons
+TEST(TddftOccTests, OccInputGivesTheExcitedStateDensity)
+{
+	const fs::path dir = fs::temp_directory_path() / ("nos_tddft_occ_" + std::to_string(std::chrono::high_resolution_clock::now().time_since_epoch().count()));
+	fs::create_directories(dir);
+	fs::copy_file(td_dir() / "water.xyz", dir / "water.xyz");
+	std::ofstream(dir / "td.toml") << "threads = 2\n[scf]\ninput = \"" << (dir / "water.xyz").generic_string()
+		<< "\"\nmethod = \"tddft\"\nbasis = \"def2-svp\"\nmultiplicity = 1\nspherical = true\ntd_functional = \"pbe0\"\ntd_roots = 3\n";
+	const occ::io::OccInput config = occ::io::read_occ_input_file((dir / "td.toml").string());
+	std::ostringstream log;
+	const occ::qm::cc::TDResult r = td_from_occ_input((dir / "td.toml").string(), config, log);
+	std::error_code ec;
+	fs::remove_all(dir, ec);
+	const auto ref = read_ref("water_pbe0");
+	ASSERT_EQ(r.roots.size(), 3u);
+	for (int i = 0; i < 3; i++)
+		EXPECT_NEAR(r.roots[i].omega, ref.at("rpa_singlet_e")[i], 1e-6);
+	EXPECT_NEAR(r.occupations.sum(), 10.0, 1e-10);
+	EXPECT_NEAR(r.natural.mo.occupation.sum(), 5.0, 1e-10);
+}
+
+TEST(TddftOccTests, RangeSeparatedAndMetaGgaKernelsAreRefused)
+{
+	std::stringstream s;
+	s << std::ifstream(td_dir() / "water.xyz").rdbuf();
+	const auto mol = occ::io::molecule_from_xyz_string(s.str());
+	const auto basis = occ::gto::AOBasis::load(mol.atoms(), "def2-svp");
+	EXPECT_THROW(occ::dft::td_kernel("wb97x", basis), std::runtime_error);
+	EXPECT_THROW(occ::dft::td_kernel("r2scan", basis), std::runtime_error);
+}

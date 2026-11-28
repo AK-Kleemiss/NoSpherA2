@@ -135,8 +135,10 @@ against MKL (`OCC_DENSITY_CBLAS`), and reads the `ccsd_*` keys and writes the lo
 
 | `"casci"` | occ's determinant CASCI on the RHF orbitals (Knowles-Handy/Olsen strings, Davidson); `[scf]` keys `ci_active_orbitals`, `ci_active_electrons` (required), `ci_internal` (default (N - active electrons)/2), `ci_roots` (1), `ci_root` (0, the root whose density is used), `ci_multiplicity` (1; roots of other spins are skipped), `ci_tol` (1e-10), `ci_max_memory_mb` (4096). Writes `<stem>.molden` (natural orbitals) and `<stem>.ci_rdm2` (that root's active 1- and 2-RDM) beside the toml; `-fba` / `-eli_family` on the molden read the 2-RDM. |
 | `"fci"` | the same over every orbital, no internal ones. |
+| `"cis"`, `"tdhf"` | occ's CIS (TDA) or TDHF (RPA) on the RHF orbitals; `[scf]` keys `td_roots` (5), `td_root` (0, the root whose unrelaxed density is used), `td_triplet` (false). |
+| `"tda"`, `"tddft"` | TDA or full RPA on the closed-shell SCF of `td_functional` (default `hf`): LDA, GGA and global hybrids, the xc kernel from libxc's fxc on the toml's DFT grid; range-separated and meta-GGA functionals are refused. Same keys. The density is unrelaxed. |
 
-The CI runs on exact integrals and needs `multiplicity = 1` (the reference is RHF); at most 64 active orbitals.
+The CI and the linear response run on exact integrals and need `multiplicity = 1` (closed-shell reference); the CI takes at most 64 active orbitals, the response builds its A and B matrices densely (o^2 v^2 memory).
 
 **Integral backends.** `exact` (default) builds the MO integrals from exact four-index integrals and runs the SCF with
 exact J/K, as ORCA's `NoRI`. Density fitting is `ccsd_backend = "df"`, a `df-` or `ri-` method prefix (`"df-ccsd(t)"`,
