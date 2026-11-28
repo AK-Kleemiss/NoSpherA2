@@ -311,6 +311,11 @@ alternative is one flag away in each case.
 
 ## Current Validation Notes
 
+As of 2026-11-28 (chemical-space sweeps), `-occ` with a def2 ECP basis keeps the ECP atoms (Z and their core) and XCW
+refuses def2 sets beyond Kr, which it cannot run without ECPs; `ChemspaceTests` (12) and `XcwChemspaceTests` (9) are new.
+`ctest --preset release-linux-tests -j3` on a CPU-only 4-core VM reports **1500 passed, 0 failed, 23 skipped** (2 disabled)
+of 1525. See `UNIT_TESTS_STATUS.md`.
+
 As of 2026-11-25 (libcint g-shell norm), `Int_Params` undoes ORCA's g-over-sqrt(3) convention for gbw, molden and fchk
 shells, so their libcint g, h and i functions have self-overlap 1 instead of 1/3, 1/945, 1/10395; `FittingIoCoverageIntegratorTests.GbwShellsUpToGAreNormalisedForLibcint`
 and `GbwShellsUpToIAreNormalisedForLibcint` (h and i, `tests/water_pv6z`) are new. `ctest` on a CUDA `release-windows-tests` build (GPU present)
