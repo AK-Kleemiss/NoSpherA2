@@ -1,0 +1,14 @@
+threads = 2
+
+[scf]
+input = "mol.xyz"
+method = "pbe0"
+basis = "def2-svp"
+charge = 2
+multiplicity = 1
+spherical = true
+output = ["fchk"]
+df-basis = "def2-universal-jkfit"
+dft_grid_min_angular = 86
+dft_grid_max_angular = 110
+dft_grid_radial_precision = 1e-4
