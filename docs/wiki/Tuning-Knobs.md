@@ -105,6 +105,7 @@ first two columns are also the table `-tune list` prints (`documented_knobs` in
 | `NOS_GRID_TA_N=<a>` | off | Experimental: with `NOS_GRID_TA`, at least a + 5·row(Z) radial shells whatever the basis (ORCA DefGrid form); `NOS_GRID_TA=0.01` makes it the whole count. | `AtomGrid.cpp` |
 | `NOS_GRID_TA_XI=<f>` | 1 | Experimental: scales the Treutler–Ahlrichs ξ (tabulated H–Kr, 1 beyond). | `AtomGrid.cpp` |
 | `NOS_GRID_TA_ZMIN=<z>` | 1 | Experimental: elements below Z = z keep the log radial grid when `NOS_GRID_TA` is set. | `AtomGrid.cpp` |
+| `NOS_GRID_ANG=<k>` | 0 | Experimental: steps both Lebedev orders of every atom grid up k table entries. | `GridManager.cpp` |
 | `NOS_RI_GRID_ACC=<n>` | 2 | Accuracy of the partition grid behind the RI multipole restraints, which ignores `-acc`. | `integrator.cpp` |
 | `NOS_MBIS_BECKE` | off | MBIS/EMBIS moments summed over every grid with Becke weights instead of each atom's own grid with the atom weights. | `AtomGrid.cpp`, `GridManager.cpp` |
 | `NOS_EXP_CRT` | off | The CRT `exp` in MBIS/EMBIS instead of the four-wide `exp_kernel` (within 1 ulp). | `AtomGrid.cpp` |
