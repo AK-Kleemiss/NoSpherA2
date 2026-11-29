@@ -165,6 +165,7 @@ Atom  41: 0.092907
 Atom  42: 0.123033
 Atom  43: 0.086901
 Atom  44: 0.080403
+GridManager: Grid pruned from 78230 to 78230 points (100%)
 Table of Charges in electrons
       Atom     Becke Hirshfeld      TFVC      MBIS     EMBIS
         O1    -0.021    -0.141    -1.338    -0.419    -0.524

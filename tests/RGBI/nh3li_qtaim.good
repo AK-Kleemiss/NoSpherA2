@@ -101,6 +101,7 @@ QTAIM attractors from the analytic field: 5 (5 nuclei, 0 non-nuclear)
 GridManager: Setting up prototype grids for atom types...
 GridManager: Generating integration grids for atoms...
 GridManager: Generated total of 66074 grid points.
+GridManager: Grid pruned from 66074 to 63224 points (95.69%)
   QTAIM basin field on the host: auto, the host field costs 2.15 us a point, below 15
 Quadrature points sent along the field: 40511, left the grid: 0
 

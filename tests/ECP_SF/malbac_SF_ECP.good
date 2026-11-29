@@ -281,6 +281,7 @@ Atom  48: 0.194299
 Atom  49: -0.112100
 Atom  50: -0.172831
 Atom  51: 0.170586
+GridManager: Grid pruned from 111446 to 111446 points (100%)
 Table of Charges in electrons
       Atom     Becke Hirshfeld      TFVC      MBIS     EMBIS
         Pd    -2.128     0.456     0.784     0.398     0.693

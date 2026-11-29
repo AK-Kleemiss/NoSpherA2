@@ -20,6 +20,7 @@ Screened out 1802 unique pairs of mu, nu (33.64%)
 GridManager: Setting up prototype grids for atom types...
 GridManager: Generating integration grids for atoms...
 GridManager: Generated total of 80442 grid points.
+GridManager: Grid pruned from 80442 to 80442 points (1e+02%)
 Total number of grid points after pruning: 80442
 AO values calculated for all grids.
 XCW grid transform: Fourier-Bessel, L 12, 193 table nodes, 6 prototypes

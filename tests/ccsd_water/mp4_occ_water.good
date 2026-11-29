@@ -72,6 +72,7 @@ Promolecular charges:
 Atom   0: -0.79
 Atom   1: 0.40
 Atom   2: 0.40
+GridManager: Grid pruned from 4432 to 4432 points (100%)
 Table of Charges in electrons
       Atom     Becke Hirshfeld      TFVC      MBIS     EMBIS
         O1    -0.163    -0.324    -1.160    -0.831    -0.789

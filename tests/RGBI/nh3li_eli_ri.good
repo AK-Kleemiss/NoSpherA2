@@ -138,6 +138,7 @@ basin:    4 label:              Li4 integrated value:   2.6466 volume:  446.2390
 GridManager: Setting up prototype grids for atom types...
 GridManager: Generating integration grids for atoms...
 GridManager: Generated total of 66074 grid points.
+GridManager: Grid pruned from 66074 to 63224 points (95.69%)
   QTAIM basin field on the host: the basin cube decides
 Quadrature points sent along the field: 63831, left the grid: 0
 
@@ -154,6 +155,7 @@ QTAIM Analysis (atomic quadrature grids):
 GridManager: Setting up prototype grids for atom types...
 GridManager: Generating integration grids for atoms...
 GridManager: Generated total of 66074 grid points.
+GridManager: Grid pruned from 66074 to 63224 points (95.69%)
   ELI-D basin field on the host: auto, the host field costs 5.18 us a point, below 15
 Quadrature points sent along the field: 45388, left the grid: 0
 

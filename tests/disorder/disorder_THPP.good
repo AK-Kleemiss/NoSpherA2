@@ -165,6 +165,7 @@ Atom  22: -0.211370
 Atom  23: 0.148585
 Atom  24: 0.116605
 Atom  25: 0.116645
+GridManager: Grid pruned from 32280 to 32280 points (100%)
 Table of Charges in electrons
       Atom     Becke Hirshfeld      TFVC      MBIS     EMBIS
         F1     0.317    -0.054    -0.805    -0.068    -0.091
@@ -350,6 +351,7 @@ Atom  22: 0.093355
 Atom  23: -0.069161
 Atom  24: 0.104456
 Atom  25: 0.103853
+GridManager: Grid pruned from 32280 to 32280 points (100%)
 Table of Charges in electrons
       Atom     Becke Hirshfeld      TFVC      MBIS     EMBIS
        C6A    -0.129    -0.010     1.059    -0.021    -0.067

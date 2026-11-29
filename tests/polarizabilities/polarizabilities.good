@@ -7,12 +7,19 @@
 This software is part of the cuQCT software suite developed by Florian Kleemiss.
 Please give credit and cite corresponding pieces!
 This Software is published with BSD-2 clause license.
+GridManager: Grid pruned from 19452 to 19424 points (99.8561%)
 Partitioning field 1 of 6...
+GridManager: Grid pruned from 19452 to 19424 points (99.8561%)
 Partitioning field 2 of 6...
+GridManager: Grid pruned from 19452 to 19424 points (99.8561%)
 Partitioning field 3 of 6...
+GridManager: Grid pruned from 19452 to 19424 points (99.8561%)
 Partitioning field 4 of 6...
+GridManager: Grid pruned from 19452 to 19424 points (99.8561%)
 Partitioning field 5 of 6...
+GridManager: Grid pruned from 19452 to 19424 points (99.8561%)
 Partitioning field 6 of 6...
+GridManager: Grid pruned from 19452 to 19424 points (99.8561%)
 
 Atomic polarizabilities in a.u. (bohr^3) from fields of 0.005 a.u. (field sign of the input reversed)
 alpha = alpha_p + alpha_c: alpha_p from the atom's own dipole, alpha_c from Keith's charge translation through the

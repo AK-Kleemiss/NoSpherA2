@@ -72,6 +72,7 @@ Shell saddle merge (phi 0.9900, shell persistence 0.0005): 0 same-atom pairs tes
 GridManager: Setting up prototype grids for atom types...
 GridManager: Generating integration grids for atoms...
 GridManager: Generated total of 56298 grid points.
+GridManager: Grid pruned from 56298 to 55302 points (98.23%)
   QTAIM basin field on the host: auto, the host field costs 8.23 us a point, below 15
 Quadrature points sent along the field: 18188, left the grid: 0
 
@@ -104,6 +105,7 @@ Delocalization indices (11 occupied orbitals):
 GridManager: Setting up prototype grids for atom types...
 GridManager: Generating integration grids for atoms...
 GridManager: Generated total of 56298 grid points.
+GridManager: Grid pruned from 56298 to 55302 points (98%)
   ELI-D basin field on the host: auto, the host field costs 4.66 us a point, below 15
 Quadrature points sent along the field: 24406, left the grid: 0
 

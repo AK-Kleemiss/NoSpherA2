@@ -135,6 +135,7 @@ Atom  14: -0.194300
 Atom  15: 0.133507
 Atom  16: 0.146730
 Atom  17: 0.157367
+GridManager: Grid pruned from 24370 to 24354 points (99.9343%)
 Table of Charges in electrons
       Atom     Becke Hirshfeld      TFVC      MBIS     EMBIS
       Cu01    -1.470     0.398     0.906     1.345     1.475

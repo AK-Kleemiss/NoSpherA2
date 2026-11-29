@@ -143,6 +143,7 @@ Atom  14: -0.155035
 Atom  15: 0.119215
 Atom  16: 0.139650
 Atom  17: 0.122317
+GridManager: Grid pruned from 35980 to 35980 points (100%)
 Table of Charges in electrons
       Atom     Becke Hirshfeld      TFVC      MBIS     EMBIS
        N_2     0.160     0.085    -1.111    -0.579    -0.709
@@ -320,6 +321,7 @@ Atom  30: 0.189530
 Atom  31: 0.142394
 Atom  32: 0.123878
 Atom  33: 0.123807
+GridManager: Grid pruned from 69008 to 69008 points (100%)
 Table of Charges in electrons
       Atom     Becke Hirshfeld      TFVC      MBIS     EMBIS
        N_3     0.001    -0.063    -1.456    -0.532    -0.535
@@ -507,6 +509,7 @@ Atom  30: 0.183382
 Atom  31: 0.141453
 Atom  32: 0.130223
 Atom  33: 0.130018
+GridManager: Grid pruned from 69008 to 69008 points (100%)
 Table of Charges in electrons
       Atom     Becke Hirshfeld      TFVC      MBIS     EMBIS
       Hb_3     0.207     0.162     0.398     0.403     0.432
@@ -688,6 +691,7 @@ Atom  27: 0.204963
 Atom  28: 0.126805
 Atom  29: 0.146336
 Atom  30: 0.131167
+GridManager: Grid pruned from 63226 to 63226 points (100%)
 Table of Charges in electrons
       Atom     Becke Hirshfeld      TFVC      MBIS     EMBIS
        N_4    -0.021    -0.068    -1.376    -0.540    -0.571

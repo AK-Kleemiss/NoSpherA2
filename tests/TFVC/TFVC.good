@@ -68,6 +68,7 @@ Atom   0: -0.77
 Atom   1: 0.38
 Atom   2: 0.38
 Atom   3: -0.00
+GridManager: Grid pruned from 8186 to 8186 points (100%)
 Table of Charges in electrons
       Atom     Becke Hirshfeld      TFVC      MBIS     EMBIS
         O1    -0.165    -0.304    -1.103    -0.812    -0.768
