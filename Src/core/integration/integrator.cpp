@@ -134,6 +134,9 @@ static WFN setup_partition_grid(
 	GridManager& grid_manager)
 {
 	GridConfiguration config;
+	//-tune NOS_RI_GRID_ACC=n: accuracy of the partition grid behind the RI restraints
+	if (tuning("NOS_RI_GRID_ACC"))
+		config.accuracy = std::atoi(tuning("NOS_RI_GRID_ACC"));
 	config.partition_type = scheme_partition(scheme);
 	config.pbc = 0;
 	config.debug = false;

@@ -225,8 +225,12 @@ AtomGrid::AtomGrid(const double radial_precision,
 	//r = xi/ln2 (1+x)^0.6 ln(2/(1-x)) on Chebyshev nodes of the 2nd kind
 	static const double ta_xi[36] = { 0.8, 0.9, 1.8, 1.4, 1.3, 1.1, 0.9, 0.9, 0.9, 0.9, 1.4, 1.3, 1.3, 1.2, 1.1, 1.0, 1.0, 1.0,
 		1.5, 1.4, 1.3, 1.2, 1.2, 1.2, 1.2, 1.2, 1.2, 1.1, 1.1, 1.1, 1.1, 1.0, 0.9, 0.9, 0.9, 0.9 };
-	const double ta_s = ta && std::atof(ta) > 0.0 ? std::atof(ta) : 1.0, xi = proton_charge >= 1 && proton_charge <= 36 ? ta_xi[proton_charge - 1] : 1.0;
-	if (ta)
+	//NOS_GRID_TA_XI=f scales xi, NOS_GRID_TA_ZMIN=z keeps the log grid below Z = z
+	const char* tx = tuning("NOS_GRID_TA_XI"), * tz = tuning("NOS_GRID_TA_ZMIN");
+	const bool use_ta = ta && (!tz || proton_charge >= std::atoi(tz));
+	const double ta_s = ta && std::atof(ta) > 0.0 ? std::atof(ta) : 1.0,
+		xi = (tx && std::atof(tx) > 0.0 ? std::atof(tx) : 1.0) * (proton_charge >= 1 && proton_charge <= 36 ? ta_xi[proton_charge - 1] : 1.0);
+	if (use_ta)
 		num_radial = max(8, int(num_radial * ta_s));
 	radial_atom_grid_r_bohr_.reserve(num_radial);
 	radial_atom_grid_w_.reserve(num_radial);
@@ -240,7 +244,7 @@ AtomGrid::AtomGrid(const double radial_precision,
 	for (int irad = 0; irad < num_radial; irad++) {
 		double radial_r = c * (exp(static_cast<double>(irad + 1.0) * h) - 1.0);
 		double radial_w = (radial_r + c) * radial_r * radial_r * h;
-		if (ta) {
+		if (use_ta) {
 			const double t = (num_radial - irad) * constants::PI / (num_radial + 1), x = cos(t), s = xi / log(2.0), p = pow(1.0 + x, 0.6), lg = log(2.0 / (1.0 - x));
 			radial_r = s * p * lg;
 			radial_w = constants::PI / (num_radial + 1) * sin(t) * s * p * (0.6 / (1.0 + x) * lg + 1.0 / (1.0 - x)) * radial_r * radial_r;

@@ -469,7 +469,7 @@ void GridManager::setupPrototypeGrids(const WFN &wave, const ivec &atom_types, s
 	prototype_grids_.clear();
 	prototype_grids_.reserve(atom_types.size());
 
-	if (config_.debug) file << "Prototype Grid Properties:\n" << "Atom Type | N_Gridpoints | max_l |  alpha_max  | Accuracy | alpha_min (s, p, d, f) \n"
+	if (config_.debug) file << "Prototype Grid Properties:\n" << "Atom Type | N_Gridpoints | N_rad | max_l |  alpha_max  | Accuracy | alpha_min (s, p, d, f) \n"
 		<< "-------------------------------------------------------------------------------------------\n";
 
 	for (const int atom_type : atom_types) {
@@ -541,6 +541,7 @@ void GridManager::setupPrototypeGrids(const WFN &wave, const ivec &atom_types, s
 		if (config_.debug) {
 			file << std::setw(9) << atom_type << " | "
 				<< std::setw(12) << prototype_grids_.back().get_num_grid_points() << " | "
+				<< std::setw(5) << prototype_grids_.back().get_num_radial_grid_points() << " | "
 				<< std::setw(5) << max_l_temp << " | "
 				<< std::setw(11) << alpha_max << " | "
 				<< std::setw(8) << config_.accuracy << " | ";
