@@ -2,6 +2,7 @@
 #include "ccsd_density.h"
 #include "convenience.h"
 #include "ci_rdm2.h"
+#include "td_density.h"
 
 #include <occ/core/util.h>
 #include <occ/dft/fxc.h>
@@ -223,6 +224,23 @@ occ::qm::cc::TDResult td_from_occ_input(const std::string &toml_path, occ::io::O
 		log << "  root " << k << ": " << std::fixed << std::setprecision(8) << r.roots[k].omega << " Eh = " << std::setprecision(4) << r.roots[k].omega * 27.211386245988
 			<< " eV, f = " << std::setprecision(6) << r.roots[k].f << (static_cast<int>(k) == r.root ? "  (density)" : "") << "\n";
 	log << "  unrelaxed density of root " << r.root << ", natural occupations either side of the ground state's gap: " << std::setprecision(6) << r.occupations(r.n_occ - 1) << " " << r.occupations(r.n_occ) << "\n";
+	//the natural orbitals and the root's transition and difference densities beside the toml
+	std::filesystem::path base(toml_path);
+	base.replace_extension("");
+	const std::filesystem::path molden = base.string() + ".molden", side = base.string() + ".td_dens";
+	occ::qm::Wavefunction(r.natural).save(molden.string());
+	const occ::qm::cc::TDRoot &sel = r.roots[r.root];
+	const occ::Mat Co = scf.mo.C.leftCols(r.n_occ), Cv = scf.mo.C.rightCols(r.n_vir);
+	TdDensity td;
+	td.root = r.root;
+	td.omega = sel.omega;
+	td.mu = { sel.mu(0), sel.mu(1), sel.mu(2) };
+	td.C = r.natural.mo.C;
+	td.T = o.triplet ? occ::Mat::Zero(Co.rows(), Co.rows()) : occ::qm::cc::td_transition_density(sel, Co, Cv);
+	td.dD = scf.mo.C * occ::qm::cc::td_difference_density(sel, r.n_occ, r.n_occ + r.n_vir) * scf.mo.C.transpose();
+	td.D0 = 2.0 * Co * Co.transpose();
+	err_checkf(write_td_density(side, td), "could not write " + side.string(), log);
+	log << "  natural orbitals in " << molden.filename().string() << ", the transition and difference densities in " << side.filename().string() << "\n";
 	return r;
 }
 

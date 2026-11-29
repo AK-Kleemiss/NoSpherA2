@@ -15,6 +15,7 @@
 #include <occ/gto/gto.h>
 #include <occ/io/xyz.h>
 #include <occ/qm/cc/ci.h>
+#include <occ/numint/molecular_grid.h>
 #include <occ/qm/hf.h>
 #include <occ/qm/scf.h>
 #include <spdlog/spdlog.h>
@@ -187,7 +188,9 @@ TEST(CiOccTests, SingleDeterminantHasNoCumulant)
 //The two sources of CiRdm2 agree: occ's CI vector written out as ORCA determinant strings (1a 1b 2a 2b ... order,
 //so the coefficient takes the parity of moving every alpha past the betas below it) through ci_rdm2_from_dets, rotated
 //to the natural orbitals, gives occ's own RDMs; and the -occ route (ci_from_occ_input: molden + .ci_rdm2 beside the
-//toml) is accepted by load_ci_rdm2 with the same 2-RDM, so the exact DI/lambda and ELIA see identical input
+//toml) is accepted by load_ci_rdm2 with the same 2-RDM, so the exact DI/lambda and ELIA see identical input, and the
+//density of the molden integrates to the 10 electrons (occ writes coefficients of normalised primitives, which the
+//reader took as bare ones until it recognised occ's title: formaldehyde in def2-SVP integrated to 96.7 of 16)
 TEST(CiOccTests, OccAndOrcaPrintSourcesGiveTheSameRdm2)
 {
 	const std::filesystem::path dir = std::filesystem::temp_directory_path() / "nos_ci_occ_feed";
@@ -247,6 +250,12 @@ TEST(CiOccTests, OccAndOrcaPrintSourcesGiveTheSameRdm2)
 	EXPECT_LT(worst, 1e-12);
 	//the files the -occ route left are what load_ci_rdm2 reads
 	WFN w(dir / "water_cas.molden");
+	occ::numint::MolecularGrid grid(r.natural.basis);
+	grid.populate_molecular_grid_points();
+	const auto& pts = grid.get_molecular_grid_points();
+	double nel = 0;
+	for (int p = 0; p < pts.weights().size(); p++) nel += w.compute_dens(d3{ pts.points()(0, p), pts.points()(1, p), pts.points()(2, p) }) * pts.weights()(p);
+	EXPECT_NEAR(nel, 10.0, 1e-4);
 	CiRdm2 loaded;
 	std::ostringstream why;
 	ASSERT_TRUE(load_ci_rdm2(w, loaded, why)) << why.str();

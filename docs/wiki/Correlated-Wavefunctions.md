@@ -37,7 +37,7 @@ October 2026 scattering-factor comparison against ORCA 6.1. Everything else is s
 | ORCA AutoCI CCSD(T), MP2-MP4 | `job.json` from `orca_2json` | verified for scattering factors; `-fba` not run on it |
 | occ (`-occ input.toml`) | none: the density stays in memory | verified for scattering factors; not reachable by `-fba`/`-nbo` |
 | occ CASCI / FCI (`-occ input.toml`, `method = "casci"` / `"fci"`) | `<toml stem>.molden` + `<toml stem>.ci_rdm2`, written beside the toml | verified against PySCF (energies, RDMs); the 2-RDM is read by `-fba` / `-eli_family` on the molden |
-| occ CIS / TDA / TD-DFT (`-occ input.toml`, `method = "cis"`, `"tda"`, `"tdhf"`, `"tddft"`) | none: the unrelaxed excited-state density stays in memory | verified against PySCF tdscf (energies, oscillator strengths, difference-density populations); scattering factors only, no 2-RDM |
+| occ CIS / TDA / TD-DFT (`-occ input.toml`, `method = "cis"`, `"tda"`, `"tdhf"`, `"tddft"`) | `<toml stem>.molden` (natural orbitals) + `<toml stem>.td_dens` (AO transition and difference densities) | verified against PySCF tdscf (energies, oscillator strengths, difference-density populations); scattering factors only, no 2-RDM |
 | PySCF natural orbitals | `.molden` from `pyscf.tools.molden.from_mo(..., occ=n)` | verified (`-fba`, FCI references) |
 | Molpro, Psi4, other molden writers | `.molden` with `Occup=` per orbital | not verified |
 | any program writing `.wfx`/`.wfn` natural orbitals | `.wfx`, `.wfn` | not verified; primitive files, so no NBO/NPA/RGBI/E2(D) |

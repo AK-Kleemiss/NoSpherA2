@@ -2,6 +2,9 @@
 #include <gtest/gtest.h>
 
 #include "core/wfn/ccsd_density.h"
+#include "core/wfn/td_density.h"
+#include "core/wfn/wfn_class.h"
+#include <occ/numint/molecular_grid.h>
 #include <occ/dft/dft.h>
 #include <occ/io/occ_input.h>
 #include <occ/dft/fxc.h>
@@ -174,4 +177,53 @@ TEST(TddftOccTests, RangeSeparatedAndMetaGgaKernelsAreRefused)
 	const auto basis = occ::gto::AOBasis::load(mol.atoms(), "def2-svp");
 	EXPECT_THROW(occ::dft::td_kernel("wb97x", basis), std::runtime_error);
 	EXPECT_THROW(occ::dft::td_kernel("r2scan", basis), std::runtime_error);
+}
+
+//The -occ route writes <stem>.molden and <stem>.td_dens; the transition dipole of the exported AO transition density
+//(occ's dipole integrals) is the solver's to 1e-10, and over the natural orbitals NoSpherA2 reads from the molden
+//(WFN::computeMO on occ's default molecular grid) to 2e-5; the difference density holds no charge and D0 + dD gives the
+//molden's occupations (load_td_density checks that)
+TEST(TddftOccTests, ExportedTransitionDensityGivesTheSolversDipole)
+{
+	const fs::path dir = fs::temp_directory_path() / ("nos_tddft_td_dens_" + std::to_string(std::chrono::high_resolution_clock::now().time_since_epoch().count()));
+	fs::create_directories(dir);
+	fs::copy_file(td_dir() / "formaldehyde.xyz", dir / "h2co.xyz");
+	std::ofstream(dir / "h2co.toml") << "threads = 2\n[scf]\ninput = \"" << (dir / "h2co.xyz").generic_string()
+		<< "\"\nmethod = \"tddft\"\nbasis = \"def2-svp\"\nmultiplicity = 1\nspherical = true\ntd_functional = \"pbe\"\ntd_roots = 3\ntd_root = 2\n";
+	const occ::io::OccInput config = occ::io::read_occ_input_file((dir / "h2co.toml").string());
+	std::ostringstream log;
+	const occ::qm::cc::TDResult r = td_from_occ_input((dir / "h2co.toml").string(), config, log);
+	const occ::qm::cc::TDRoot& sel = r.roots[2];
+	ASSERT_GT(sel.f, 1e-3);
+	WFN wave(dir / "h2co.molden");
+	TdDensity t;
+	std::ostringstream llog;
+	ASSERT_TRUE(load_td_density(wave, t, llog)) << llog.str();
+	EXPECT_EQ(t.root, 2);
+	EXPECT_NEAR(t.omega, sel.omega, 1e-14);
+	//IntegralEngine::multipole gives -2 tr(D r) for a restricted D
+	occ::qm::MolecularOrbitals m = r.natural.mo;
+	occ::qm::IntegralEngine engine(r.natural.basis);
+	m.D = 0.5 * (t.T + t.T.transpose());
+	const occ::Vec d = engine.multipole(1, m);
+	const occ::Mat S = engine.one_electron_operator(occ::qm::IntegralEngine::Op::overlap);
+	EXPECT_NEAR(t.dD.cwiseProduct(S).sum(), 0.0, 1e-10);
+	EXPECT_NEAR(t.D0.cwiseProduct(S).sum(), 16.0, 1e-8);
+	const occ::Mat Tm = t.mo(t.T);
+	occ::numint::MolecularGrid grid(r.natural.basis);
+	grid.populate_molecular_grid_points();
+	const auto& pts = grid.get_molecular_grid_points();
+	double mu_grid[3] = { 0, 0, 0 };
+	for (int p = 0; p < pts.weights().size(); p++) {
+		const d3 x = { pts.points()(0, p), pts.points()(1, p), pts.points()(2, p) };
+		const double rho = td_density_at(wave, Tm, x) * pts.weights()(p);
+		for (int c = 0; c < 3; c++) mu_grid[c] += rho * x[c];
+	}
+	for (int c = 0; c < 3; c++) {
+		EXPECT_NEAR(-0.5 * d(c), sel.mu(c), 1e-10) << c;
+		EXPECT_NEAR(t.mu[c], sel.mu(c), 1e-14) << c;
+		EXPECT_NEAR(mu_grid[c], sel.mu(c), 2e-5) << c;
+	}
+	std::error_code ec;
+	fs::remove_all(dir, ec);
 }
