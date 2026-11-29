@@ -209,6 +209,8 @@ occ::qm::cc::TDResult td_from_occ_input(const std::string &toml_path, occ::io::O
 	o.nroots = t["td_roots"].value_or(o.nroots);
 	o.root = t["td_root"].value_or(o.root);
 	o.triplet = t["td_triplet"].value_or(o.triplet);
+	o.solver = occ::util::to_lower_copy(t["td_solver"].value_or(o.solver));
+	err_checkf(o.solver == "auto" || o.solver == "dense" || o.solver == "davidson", "td_solver must be auto, dense or davidson", log);
 	o.tda = method == "cis" || method == "tda";
 	const std::string func = method == "cis" || method == "tdhf" ? "hf" : occ::util::to_lower_copy(t["td_functional"].value_or(std::string("hf")));
 	err_checkf(config.electronic.multiplicity == 1 && config.electronic.spinorbital_kind == occ::qm::SpinorbitalKind::Restricted,
@@ -217,9 +219,18 @@ occ::qm::cc::TDResult td_from_occ_input(const std::string &toml_path, occ::io::O
 	config.method.ri_policy = occ::io::RIPolicy::None;
 	const occ::qm::Wavefunction scf = occ::main::run_scf_external(config, false);
 	occ::qm::cc::TDResult r;
-	try { r = occ::qm::cc::tddft(scf, occ::dft::td_kernel(func, scf.basis, config.method.dft_grid), o); }
+	occ::qm::cc::TDKernel kernel;
+	occ::Mat dD;
+	try {
+		kernel = occ::dft::td_kernel(func, scf.basis, config.method.dft_grid);
+		r = occ::qm::cc::tddft(scf, kernel, o);
+		dD = scf.mo.C * occ::qm::cc::td_difference_density(r.roots[r.root], r.n_occ, r.n_occ + r.n_vir) * scf.mo.C.transpose();
+	}
 	catch (const std::exception &e) { err_checkf(false, e.what(), log); }
-	log << "\n" << (o.tda ? "TDA" : "RPA") << " " << (o.triplet ? "triplet" : "singlet") << " excitations of " << func << " (" << r.n_occ << " x " << r.n_vir << " pairs):\n";
+	const occ::Mat Co = scf.mo.C.leftCols(r.n_occ), Cv = scf.mo.C.rightCols(r.n_vir), D0 = 2.0 * Co * Co.transpose();
+	log << "\n" << (o.tda ? "TDA" : "RPA") << " " << (o.triplet ? "triplet" : "singlet") << " excitations of " << func << " (" << r.n_occ << " x " << r.n_vir << " pairs, " << r.solver;
+	if (r.solver == "davidson") log << ": " << r.info.iterations << " iterations, " << r.info.products << " products";
+	log << "):\n";
 	for (size_t k = 0; k < r.roots.size(); k++)
 		log << "  root " << k << ": " << std::fixed << std::setprecision(8) << r.roots[k].omega << " Eh = " << std::setprecision(4) << r.roots[k].omega * 27.211386245988
 			<< " eV, f = " << std::setprecision(6) << r.roots[k].f << (static_cast<int>(k) == r.root ? "  (density)" : "") << "\n";
@@ -230,15 +241,14 @@ occ::qm::cc::TDResult td_from_occ_input(const std::string &toml_path, occ::io::O
 	const std::filesystem::path molden = base.string() + ".molden", side = base.string() + ".td_dens";
 	occ::qm::Wavefunction(r.natural).save(molden.string());
 	const occ::qm::cc::TDRoot &sel = r.roots[r.root];
-	const occ::Mat Co = scf.mo.C.leftCols(r.n_occ), Cv = scf.mo.C.rightCols(r.n_vir);
 	TdDensity td;
 	td.root = r.root;
 	td.omega = sel.omega;
 	td.mu = { sel.mu(0), sel.mu(1), sel.mu(2) };
 	td.C = r.natural.mo.C;
 	td.T = o.triplet ? occ::Mat::Zero(Co.rows(), Co.rows()) : occ::qm::cc::td_transition_density(sel, Co, Cv);
-	td.dD = scf.mo.C * occ::qm::cc::td_difference_density(sel, r.n_occ, r.n_occ + r.n_vir) * scf.mo.C.transpose();
-	td.D0 = 2.0 * Co * Co.transpose();
+	td.dD = dD;
+	td.D0 = D0;
 	err_checkf(write_td_density(side, td), "could not write " + side.string(), log);
 	log << "  natural orbitals in " << molden.filename().string() << ", the transition and difference densities in " << side.filename().string() << "\n";
 	return r;

@@ -15,7 +15,9 @@
 #include <occ/qm/scf.h>
 #include <spdlog/spdlog.h>
 
+#include <chrono>
 #include <fstream>
+#include <iomanip>
 #include <map>
 #include <sstream>
 
@@ -95,6 +97,7 @@ namespace
 		ASSERT_FALSE(ref.empty()) << "missing reference " << mol << " " << method;
 		const occ::qm::Wavefunction w = ground(mol + ".xyz", method);
 		EXPECT_NEAR(w.energy.total, ref.at("energy")[0], method == "hf" ? 1e-8 : 1e-5) << "ground state";
+		std::cout << "[tddft] " << mol << " " << method << " ground dE " << w.energy.total - ref.at("energy")[0] << "\n";
 		const occ::qm::cc::TDKernel k = occ::dft::td_kernel(method, w.basis, dense_grid());
 		for (const char* kind : { "tda", "rpa" })
 			for (const char* spin : { "singlet", "triplet" })
@@ -102,8 +105,21 @@ namespace
 				occ::qm::cc::TDOptions o;
 				o.tda = std::string(kind) == "tda";
 				o.triplet = std::string(spin) == "triplet";
+				o.solver = "dense";
 				const occ::qm::cc::TDResult r = occ::qm::cc::tddft(w, k, o);
 				const std::string key = std::string(kind) + "_" + spin;
+				//the Davidson on the products reproduces the dense path
+				o.solver = "davidson";
+				const occ::qm::cc::TDResult rd = occ::qm::cc::tddft(w, k, o);
+				double dd = 0, dfd = 0;
+				for (int i = 0; i < 5; i++)
+				{
+					EXPECT_NEAR(rd.roots[i].omega, r.roots[i].omega, 1e-8) << key << " Davidson root " << i;
+					EXPECT_NEAR(rd.roots[i].f, r.roots[i].f, 1e-7) << key << " Davidson f " << i;
+					dd = std::max(dd, std::abs(rd.roots[i].omega - r.roots[i].omega));
+					dfd = std::max(dfd, std::abs(rd.roots[i].f - r.roots[i].f));
+				}
+				std::cout << "[davidson] " << mol << " " << method << " " << key << " max|dE| " << dd << " max|df| " << dfd << " iterations " << rd.info.iterations << " products " << rd.info.products << "\n";
 				const auto& e = ref.at(key + "_e");
 				double de = 0, df = 0, dqm = 0;
 				for (int i = 0; i < 5; i++)
