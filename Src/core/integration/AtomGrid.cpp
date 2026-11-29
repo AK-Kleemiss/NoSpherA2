@@ -1248,6 +1248,7 @@ std::vector<std::pair<vec, vec>> make_MBIS_vectors(
 			}
 			charges[i] = wavy.get_atom_charge(i) - vec_sum(sig_pop_vector[i].second) + wavy.get_atom_ECP_electrons(i);
 			varmax = std::max(varmax, std::abs(charges[i] - last_charges[i]));
+			err_checkf(std::isfinite(charges[i]), "MBIS diverged: the charge of atom " + std::to_string(i) + " is not finite", file);
 			if (debug)
 				file << "Atom " << std::setw(3) << i << " charge: " << charges[i] << "\n";
 		}
@@ -1586,6 +1587,7 @@ std::vector<std::pair<vec2, vec>> make_EMBIS_tensors(
 			}
 			charges[i] = wavy.get_atom_charge(i) - vec_sum(sig_pop_vector[i].second) + wavy.get_atom_ECP_electrons(i);
 			varmax = std::max(varmax, std::abs(charges[i] - last_charges[i]));
+			err_checkf(std::isfinite(charges[i]), "EMBIS diverged: the charge of atom " + std::to_string(i) + " is not finite", file);
 			if (debug)
 				file << "Atom " << std::setw(3) << i << " charge: " << charges[i] << "\n";
 		}
