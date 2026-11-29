@@ -661,6 +661,20 @@ TEST(TomlIntegrationTests, P1_test_XCW_twin)
 	EXPECT_TRUE(result.success) << result.message;
 }
 
+// -xcw_casci: the CI weights of H2's (2,2) space over fixed lambda-0 orbitals, scanned in lambda
+TEST(TomlIntegrationTests, ci_xcw_h2)
+{
+	const UT_Result result = run_inprocess_test(get_repo_root(), "ci_xcw_h2");
+	EXPECT_TRUE(result.success) << result.message;
+}
+
+// -xcw_excited: the population of H2's CIS root 0 against CASCI truth, p = 0.313667
+TEST(TomlIntegrationTests, ci_xcw_h2_excited)
+{
+	const UT_Result result = run_inprocess_test(get_repo_root(), "ci_xcw_h2_excited");
+	EXPECT_TRUE(result.success) << result.message;
+}
+
 TEST(TomlIntegrationTests, P1_F2_test_XCW_full)
 {
 	if (const char* env = std::getenv("RUN_FULL_TEST"); !env || std::string(env) == "0" || std::string(env) == "false") {

@@ -290,6 +290,10 @@ struct options
 	bool do_XCW = false;
 	//-xcw_partition: how XCW shares rho among the atoms, "grid" (the -hirsh/-becke/-tfvc weights) or "ri" (an RI fit)
 	std::string xcw_partition = "grid";
+	//-xcw_casci <orbitals> <electrons>: the CI weights of that active space over the lambda-0 orbitals fitted instead of the orbitals
+	int xcw_casci_orbitals = 0, xcw_casci_electrons = 0;
+	//-xcw_excited <root>: the population of that CIS root (0-based) over the lambda-0 RHF fitted, -1 off
+	int xcw_excited_root = -1;
 	bool rgbi = false;
 	//-npa: NAO/NPA, run in-process
 	bool npa = false;

@@ -1,0 +1,42 @@
+    _   __     _____       __              ___   ___
+   / | / /___ / ___/____  / /_  ___  _____/   | |__ \
+  /  |/ / __ \\__ \/ __ \/ __ \/ _ \/ ___/ /| | __/ /
+ / /|  / /_/ /__/ / /_/ / / / /  __/ /  / ___ |/ __/
+/_/ |_/\____/____/ .___/_/ /_/\___/_/  /_/  |_/____/
+                /_/
+This software is part of the cuQCT software suite developed by Florian Kleemiss.
+Please give credit and cite corresponding pieces!
+This Software is published with BSD-2 clause license.
+Reading:                                     "h2.cif" done!
+Reading:                                     "h2.hkl" done!
+Nr of reflections read from file: 895
+Number of symmetry operations: 1
+Nr of reflections to be used: 895
+Generating k-points...                            ... done!
+Number of k-points to evaluate: 895
+XCW: I/sigma(I) >= 2 (F/sigma(F) >= 4): 884 of 895 reflections in the fit; R1 and Criterion are over these, R1(all) and Crit(all) over all
+XCW orbital basis set: sto-3g-basis
+Screened out 0 unique pairs of mu, nu (0.00%) 
+GridManager: Setting up prototype grids for atom types...
+GridManager: Generating integration grids for atoms...
+GridManager: Generated total of 6420 grid points.
+GridManager: Grid pruned from 6420 to 6408 points (1e+02%)
+Total number of grid points after pruning: 6408
+AO values calculated for all grids.
+XCW grid transform: Fourier-Bessel, L 11, 48 |k| nodes, 1 prototypes
+More detailed output in SCF.log file...
+XCW CASCI(2,2) above 0 internal orbitals of the lambda-0 RHF, E(RHF) -0.881732451; the orbitals stay fixed, the CI vector is fitted
+____________________________________________________________________________________________________________________________
+ Lambda		Criterion	GooF(F2)	R1(gt)		Total Energy		Perturbation	Target quantity		Crit(all)	R1(all)		wR2		wR2(all)
+									(%)			(Eh)				(a. u.)			(a. u.)
+____________________________________________________________________________________________________________________________
+ 0.00000	130.6220		19.8644		0.04306		-0.983472730		0.000			-0.983472730		133.6207		0.04500		0.22922		0.27220
+XCW CASCI lambda 0.00000: |c|^2 0.843167 (det 0) 0.156833 (det 3) 0.000000 (det 1) 0.000000 (det 2), active natural occupations 1.686333 0.313667
+ 0.00100	17.9521		5.1452		0.01420		-0.960765040		0.018			-0.942812931		18.7789		0.01507		0.05937		0.06806
+XCW CASCI lambda 0.00100: |c|^2 0.952544 (det 0) 0.047316 (det 3) 0.000070 (det 1) 0.000070 (det 2), active natural occupations 1.905317 0.094683
+ 0.00200	8.3235		3.2671		0.00935		-0.947467167		0.017			-0.930820098		8.8528		0.00999		0.03770		0.04261
+XCW CASCI lambda 0.00200: |c|^2 0.971449 (det 0) 0.028459 (det 3) 0.000046 (det 1) 0.000046 (det 2), active natural occupations 1.943056 0.056944
+ 0.00300	5.3865		2.5413		0.00762		-0.940343261		0.016			-0.924183769		5.7945		0.00815		0.02932		0.03283
+XCW CASCI lambda 0.00300: |c|^2 0.978625 (det 0) 0.021307 (det 3) 0.000034 (det 1) 0.000034 (det 2), active natural occupations 1.957369 0.042631
+XCW final model: lambda 0.00300 R1 0.00762 wR2 0.02932 R1(all) 0.00815 wR2(all) 0.03283 GooF 2.5413 scale 99.110458 weight sigma
+Finished XCW fitting procedure.

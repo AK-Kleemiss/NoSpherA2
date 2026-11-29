@@ -861,6 +861,39 @@ XCW_settings = "test_settings_read.txt"
 no_date = ""
 twin = [-1, 0, 0, 0, -1, 0, 0, 0, 1]
 
+# -xcw_casci 2 2 on stretched H2 (1.6 A, sto-3g, tests/ci_xcw_h2/make_fixture.py): the lambda-0 RHF
+# orbitals stay fixed and the scan (0 to 0.003) runs over the CI vector of the two-orbital active
+# space. h2.hkl is RHF truth, so c_0^2 climbs from the CASCI 0.843167 towards 1.
+
+[ci_xcw_h2]
+directory = "ci_xcw_h2"
+good = "ci_xcw_h2.good"
+
+[ci_xcw_h2.args]
+do_XCW = ""
+no_gpu = ""
+cif = "h2.cif"
+hkl = "h2.hkl"
+XCW_settings = "casci_settings.txt"
+xcw_casci = [2, 2]
+no_date = ""
+
+# -xcw_excited 0 on the same H2: h2_exc.hkl is CASCI(2,2) truth, which in sto-3g is D(p) of CIS root 0
+# with p = 0.313667, so the fitted population lands there to within the noise.
+
+[ci_xcw_h2_excited]
+directory = "ci_xcw_h2"
+good = "ci_xcw_h2_excited.good"
+
+[ci_xcw_h2_excited.args]
+do_XCW = ""
+no_gpu = ""
+cif = "h2.cif"
+hkl = "h2_exc.hkl"
+XCW_settings = "casci_settings.txt"
+xcw_excited = "0"
+no_date = ""
+
 # P1_test_XCW against the F^2 criterion
 
 [P1_F2_test_XCW]

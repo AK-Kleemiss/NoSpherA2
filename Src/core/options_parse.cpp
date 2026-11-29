@@ -1967,6 +1967,17 @@ bool options::digest_xcw_options(const std::string &temp, int &i)
 		xcw_partition = arguments[++i];
 		err_checkf(xcw_partition == "grid" || xcw_partition == "ri", "-xcw_partition takes grid or ri, not " + xcw_partition, std::cout);
 	}
+	else if (temp == "-xcw_casci") {
+		err_checkf(i + 2 < argc, "-xcw_casci takes the number of active orbitals and active electrons", std::cout);
+		xcw_casci_orbitals = std::stoi(arguments[++i]);
+		xcw_casci_electrons = std::stoi(arguments[++i]);
+		err_checkf(xcw_casci_orbitals > 0 && xcw_casci_electrons > 0 && xcw_casci_electrons <= 2 * xcw_casci_orbitals, "-xcw_casci: no active space of " + arguments[i - 1] + " orbitals and " + arguments[i] + " electrons", std::cout);
+	}
+	else if (temp == "-xcw_excited") {
+		err_checkf(i + 1 < argc, "-xcw_excited takes the CIS root, 0 for the lowest", std::cout);
+		xcw_excited_root = std::stoi(arguments[++i]);
+		err_checkf(xcw_excited_root >= 0, "-xcw_excited: the root counts from 0, not " + arguments[i], std::cout);
+	}
 	else
 		return false;
 	return true;

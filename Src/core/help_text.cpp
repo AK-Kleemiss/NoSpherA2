@@ -244,6 +244,8 @@ std::vector<help_item>& help_items()
 	{T_experimental, "", "-do_XCW", "", "XCW mode; anomalous dispersion is read from the CIF."},
 	{T_experimental, "", "-mask", "<file.fab>", "Solvent-mask contribution for an XCW\n" "settings file with the mask keyword."},
 	{T_experimental, "", "-print_F", "", "Write the F_calc table of every converged\n" "lambda step, NA2_<lambda>_Fcalc.txt."},
+	{T_experimental, "", "-xcw_casci", "<orbitals> <electrons>", "\n" "Fit the CI weights of that active space\n" "(RHF, singlet) instead of the orbitals:\n" "the lambda-0 RHF orbitals stay fixed, the\n" "scan of -XCW_settings runs over the CI\n" "vector, each step's natural orbitals are\n" "written as NA2_<lambda>. Not with the\n" "density-following -tfvc, -mbis, -embis."},
+	{T_experimental, "", "-xcw_excited", "<root>", "\n" "Fit the population p of that CIS root\n" "(0 the lowest) of the lambda-0 RHF:\n" "D(p) = (1 - p) D_0 + p D_exc, unrelaxed,\n" "orbitals fixed; its natural orbitals are\n" "written as NA2_0000000. The lambdas of\n" "-XCW_settings are not used. RHF singlet,\n" "not with -tfvc, -mbis, -embis."},
 	{T_experimental, "", "-xcw_extrapolate", "/ -no_xcw_extrapolate", "\n" "Seed each lambda step from the density\n" "extrapolated through the two previous steps\n" "(the default) / from the last one alone."},
 	{T_experimental, "", "-xcw_incremental", "/ -no_xcw_incremental", "\n" "Two-electron Fock build from the change of\n" "the density each iteration, from the stored\n" "integrals when they fit in memory; the\n" "direct build needs -xcw_int_precision 1e-12."},
 	{T_experimental, "", "-xcw_int_precision", "<p>", "Integral screening threshold of the XCW\n" "Fock build, default 1e-10 (OCC's own 1e-12)."},
