@@ -9,7 +9,9 @@ description: Use when working in the NoSpherA2 repository on CMake presets, depe
 
 Treat `CMakePresets.json`, the top-level `CMakeLists.txt`, and `.github/workflows/c-cpp_all.yml` as the current sources of truth. Older notes may mention removed preset names such as `windows-msvc-release-full`, `linux-gcc`, `macos-release-full-arm64`, or `windows-msvc-debug`; verify against the live preset file before using them.
 
-For a fresh checkout, bootstrap dependencies first:
+One command from a fresh clone: `make`, `build.bat` (double-click works) or `build.ps1` on Windows, `./build.sh` on Linux/macOS, optional preset argument (`make PRESET=...`). They fetch micromamba to `.mambaenv/bootstrap` (the path `MicromambaEnvironment.cmake` reuses), put `cmake>=3.29,<4` into `.mambaenv/tools` (cmake 4 rejects the fetched libxc's `cmake_minimum_required(3.1)`), set up vcvarsall on Windows, then run the three steps below with that cmake.
+
+For a fresh checkout by hand, bootstrap dependencies first:
 
 ```sh
 cmake -P scripts/BootstrapMicromamba.cmake

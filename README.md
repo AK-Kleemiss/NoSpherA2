@@ -47,6 +47,15 @@ If you already cloned it without submodules, update them manually:
 git submodule update --init --recursive
 ```
 
+#### Quick build
+
+After cloning, one command does everything below: it downloads micromamba into `.mambaenv`, installs CMake 3.x there, runs the bootstrap, then configures and builds the release preset for this machine. No CMake on the system is needed.
+
+- Windows: double-click `build.bat`, or run `build.bat` / `make`. Visual Studio or the Build Tools with "Desktop development with C++" must be installed; the script sets up the developer environment itself.
+- Linux and macOS: `./build.sh` or `make`. Needs `git` and `curl` or `wget`, plus the Xcode command-line tools on macOS.
+
+A preset name as argument (`build.bat debug-windows`, `./build.sh debug-linux`, `make PRESET=debug-linux`) builds that preset instead. The binaries land in `build/<preset>/bin`. The steps below do the same by hand.
+
 #### Prerequisites
 
 - **CMake** (min 3.25; 3.29 or newer so `CMAKE_LINKER_TYPE` selects lld on Linux)
