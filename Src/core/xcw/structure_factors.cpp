@@ -1204,6 +1204,9 @@ void structure_factors::setup_atom_grids(GridManager& grid_manager, WFN& dummy_w
 	for (vec2& grid : grids)
 		std::fill(grid[GridData::GridIndex::WFN_DENSITY].begin(), grid[GridData::GridIndex::WFN_DENSITY].end(), 1.0);
 	grid_manager.getDensityVectors(dummy_wave, asym_atom_list, XG.d1, XG.d2, XG.d3, XG.w, false, &layout);
+	const int* points = grid_manager.getNeedsHelper() ? GD.helper_num_points_per_atom.data() : GD.num_points_per_atom.data();
+	for (int at = 0; at < model_data.ncen; at++)
+		err_checkf((int)XG.w[at].size() == points[at], "Grid weights of atom " + std::to_string(at) + " do not match its grid points", std::cout);
 	std::cout << "Total number of grid points after pruning: " << grid_manager.getTotalGridPoints() << std::endl;
 }
 

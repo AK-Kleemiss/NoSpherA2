@@ -884,7 +884,8 @@ void GridManager::getDensityVectors(const WFN &wave, const ivec &atom_list, vec2
 	vec3 *grid = needs_helper_grids_ ? &grid_data_.helper_grids : &grid_data_.atomic_grids; // Use helper grids if needed
 	ivec *num_points_per_atom = needs_helper_grids_ ? &grid_data_.helper_num_points_per_atom : &grid_data_.num_points_per_atom;
 
-	const double cutoff = config_.getCutoff();
+	//Without a density rho*w is the weight pruneGrid already cut per element; a second cut would leave fewer points than the grid
+	const double cutoff = config_.no_density_eval ? 0.0 : config_.getCutoff();
 	//Choose grids to consider for charge calculation
 	GridData::GridIndex idx_single; // default
 	switch (config_.partition_type) {
