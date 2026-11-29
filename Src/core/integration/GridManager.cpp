@@ -1685,10 +1685,8 @@ void GridManager::pruneGrid() {
 			grid_data_.num_points_per_atom.end(), 0);
 	}
 
-	if (config_.debug) {
-		std::cout << "GridManager: Grid pruned from " << original_size << " to " << grid_data_.total_points << " points ("
-			<< std::defaultfloat << (100.0 * grid_data_.total_points / original_size) << "%)" << std::endl;
-	}
+	std::cout << "GridManager: Grid pruned from " << original_size << " to " << grid_data_.total_points << " points ("
+		<< std::defaultfloat << (100.0 * grid_data_.total_points / original_size) << "%)" << std::endl;
 }
 
 bvec GridManager::determineAtomsNeedingGrids(const WFN &wave, const ivec &asym_atom_list) {
