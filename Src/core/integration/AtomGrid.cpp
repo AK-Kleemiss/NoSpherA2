@@ -151,13 +151,14 @@ AtomGrid::AtomGrid(const double radial_precision,
 	using namespace std;
 	//scheme 2/3: the balanced tsc grids of accuracy 2/3, the defaults below unless the knob is set
 	auto knob = [&](const char* k, const char* d) { const char* v = tuning(k); return v ? v : scheme ? d : nullptr; };
-	//The floor only acts inside R_Bragg/5. Up to Ar only the spherical 1s/2s2p core lives there: 6 points moved f by
+	//The floor only acts inside the angular ramp. Up to Ar only the spherical 1s/2s2p core lives there: 6 points moved f by
 	//< 2e-10 against lebedev_low and saved 1.2-2.2x points (grid lab 05). From K on the valence d (or an ECP's
-	//pseudo-valence) reaches inside and wants lebedev_low: EMBIS on Rh with an ECP diverged with 6.
+	//pseudo-valence) reaches inside: EMBIS on Rh with an ECP diverged with 6 and not with 14, the floor of the balanced
+	//grids there (NOS_GRID_FLOOR_N=n), lebedev_low otherwise.
 	//-tune NOS_GRID_OLD_FLOOR restores lebedev_low everywhere, NOS_GRID_FLOOR_Z=z from Z > z on.
-	const char* tfz = tuning("NOS_GRID_FLOOR_Z");
+	const char* tfz = tuning("NOS_GRID_FLOOR_Z"), * tfn = tuning("NOS_GRID_OLD_FLOOR") ? nullptr : knob("NOS_GRID_FLOOR_N", "14");
 	const int min_num_angular_points_closest = proton_charge > (tfz ? std::atoi(tfz) : 18) || tuning("NOS_GRID_OLD_FLOOR")
-		? constants::get_closest_num_angular(min_num_angular_points) : constants::lebedev_table[0];
+		? constants::get_closest_num_angular(tfn ? std::atoi(tfn) : min_num_angular_points) : constants::lebedev_table[0];
 	const int max_num_angular_points_closest =
 		constants::get_closest_num_angular(max_num_angular_points);
 	err_checkf(min_num_angular_points_closest != -1 && max_num_angular_points_closest != -1, "No valid value for angular number found!", file);
