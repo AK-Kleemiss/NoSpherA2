@@ -100,7 +100,8 @@ bool CI_XCW_solver::descend(const bool use_guess) {
 		}
 		if (Lt > L) {
 			evaluate(c);
-			return false;
+			//no step lowers L: stationary if the Newton step promised less than L can resolve
+			return -grad.dot(x) < e_tol;
 		}
 		const double dL = L - Lt;
 		c = ct;
