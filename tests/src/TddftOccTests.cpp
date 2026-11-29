@@ -11,11 +11,13 @@
 #include <occ/gto/gto.h>
 #include <occ/io/xyz.h>
 #include <occ/qm/cc/tddft.h>
+#include <occ/core/parallel.h>
 #include <occ/qm/hf.h>
 #include <occ/qm/scf.h>
 #include <spdlog/spdlog.h>
 
 #include <chrono>
+#include <cstdlib>
 #include <fstream>
 #include <iomanip>
 #include <map>
@@ -242,4 +244,60 @@ TEST(TddftOccTests, ExportedTransitionDensityGivesTheSolversDipole)
 	}
 	std::error_code ec;
 	fs::remove_all(dir, ec);
+}
+
+
+
+//Cost of the Davidson path on decane (32 atoms, def2-SVP, 8569 pairs) with occ's default grid; NOS_TDDFT_BENCH=1 runs
+//it (minutes): wall time, products, kernel share with the basis evaluated per product and unscreened against once and
+//screened, peak memory
+TEST(TddftOccTests, DavidsonCostOnDecane)
+{
+	if (!std::getenv("NOS_TDDFT_BENCH")) GTEST_SKIP() << "NOS_TDDFT_BENCH not set";
+	spdlog::set_level(spdlog::level::err);
+	occ::parallel::set_num_threads(4);
+	auto peak_mb = []() {
+		std::ifstream st("/proc/self/status");
+		for (std::string l; std::getline(st, l);)
+			if (l.rfind("VmHWM:", 0) == 0) return std::stod(l.substr(6)) / 1024.0;
+		return 0.0;
+	};
+	std::stringstream x;
+	x << std::ifstream(td_dir() / "decane.xyz").rdbuf();
+	const auto mol = occ::io::molecule_from_xyz_string(x.str());
+	auto basis = occ::gto::AOBasis::load(mol.atoms(), "def2-svp");
+	basis.set_pure(true);
+	const char* methods[2] = { "pbe", "pbe0" };
+	for (const char* method : methods)
+	{
+		const auto t0 = std::chrono::steady_clock::now();
+		occ::dft::DFT dft(method, basis);
+		occ::qm::SCF<occ::dft::DFT> scf(dft, occ::qm::SpinorbitalKind::Restricted);
+		scf.convergence_settings.energy_threshold = 1e-10;
+		scf.convergence_settings.commutator_threshold = 1e-7;
+		scf.compute_scf_energy();
+		const occ::qm::Wavefunction w = scf.wavefunction();
+		const double t_scf = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+		std::cout << "[bench] decane " << method << " SCF " << t_scf << " s, nbf " << w.basis.nbf() << ", pairs " << w.mo.n_alpha * (w.basis.nbf() - w.mo.n_alpha) << std::endl;
+		for (int variant = 0; variant < 3; variant++)
+		{
+			const bool tda = variant < 2, fast = variant != 0;
+			if (!fast && std::string(method) != "pbe") continue;
+			occ::qm::cc::TDKernel k = occ::dft::td_kernel(method, w.basis);
+			k.grid->cache = fast;
+			k.grid->screen = fast ? 1e-10 : 0.0;
+			occ::qm::cc::TDOptions o;
+			o.tda = tda;
+			o.solver = "davidson";
+			const auto t1 = std::chrono::steady_clock::now();
+			const auto r = occ::qm::cc::tddft(w, k, o);
+			const double t = std::chrono::duration<double>(std::chrono::steady_clock::now() - t1).count();
+			std::cout << "[bench] decane " << method << (tda ? " TDA" : " RPA") << (fast ? " cached+screened" : " per-product, unscreened") << ": " << t << " s total, "
+				<< r.info.seconds_products << " s products (" << r.info.products << "), kernel " << k.grid->seconds << " s = " << 100.0 * k.grid->seconds / t << " %, "
+				<< r.info.iterations << " iterations, grid " << k.grid->points << " points, kept function-points " << 100.0 * k.grid->function_points / (double(k.grid->points) * w.basis.nbf()) << " %, peak "
+				<< peak_mb() << " MB; omega";
+			for (int i = 0; i < 5; i++) std::cout << " " << std::setprecision(10) << r.roots[i].omega;
+			std::cout << std::setprecision(6) << std::endl;
+		}
+	}
 }
