@@ -155,6 +155,68 @@ namespace
 	}
 }
 
+namespace
+{
+	//The doublet methyl radical (UHF and UKS, def2-SVP, occ's 590-point grid) against tests/tddft_occ/tddft_uks_reference.py
+	//(PySCF get_ab diagonalised densely, grid level 9): the five lowest TDA and RPA roots and oscillator strengths (1e-5)
+	void check_uks(const std::string& method, const double etol)
+	{
+		const auto ref = read_ref("ch3_" + method + "_uks");
+		ASSERT_FALSE(ref.empty()) << "missing reference ch3 " << method;
+		spdlog::set_level(spdlog::level::err);
+		std::stringstream x;
+		x << std::ifstream(td_dir() / "ch3.xyz").rdbuf();
+		const auto mol = occ::io::molecule_from_xyz_string(x.str());
+		auto basis = occ::gto::AOBasis::load(mol.atoms(), "def2-svp");
+		basis.set_pure(true);
+		auto solve = [&](auto& proc) {
+			occ::qm::SCF<std::decay_t<decltype(proc)>> scf(proc, occ::qm::SpinorbitalKind::Unrestricted);
+			scf.set_charge_multiplicity(0, 2);
+			scf.convergence_settings.energy_threshold = 1e-12;
+			scf.convergence_settings.commutator_threshold = 1e-9;
+			scf.compute_scf_energy();
+			return scf.wavefunction();
+		};
+		occ::qm::Wavefunction w;
+		if (method == "hf") {
+			occ::qm::HartreeFock hf(basis);
+			w = solve(hf);
+		}
+		else {
+			occ::dft::DFT dft(method, basis, dense_grid());
+			w = solve(dft);
+		}
+		EXPECT_NEAR(w.energy.total, ref.at("energy")[0], method == "hf" ? 1e-8 : 1e-5) << "ground state";
+		std::cout << "[tddft-uks] ground " << method << " dE " << w.energy.total - ref.at("energy")[0] << "\n";
+		const occ::qm::cc::TDKernel k = occ::dft::td_kernel(method, w.basis, dense_grid());
+		for (const char* kind : { "tda", "rpa" })
+		{
+			occ::qm::cc::TDOptions o;
+			o.tda = std::string(kind) == "tda";
+			const occ::qm::cc::TDUResult r = occ::qm::cc::tddft_unrestricted(w, k, o);
+			const auto& e = ref.at(std::string(kind) + "_e");
+			const auto& f = ref.at(std::string(kind) + "_f");
+			double de = 0, df = 0;
+			for (int i = 0; i < 5; i++)
+			{
+				EXPECT_NEAR(r.roots[i].omega, e[i], etol) << kind << " root " << i;
+				EXPECT_NEAR(r.roots[i].f, f[i], 1e-5) << kind << " f " << i;
+				de = std::max(de, std::abs(r.roots[i].omega - e[i]));
+				df = std::max(df, std::abs(r.roots[i].f - f[i]));
+			}
+			for (int i = 0; i < 5; i++) std::cout << "[tddft-uks-root] " << method << " " << kind << " " << i << " occ " << std::setprecision(12) << r.roots[i].omega << " pyscf " << e[i] << " d " << r.roots[i].omega - e[i] << std::setprecision(6) << "\n";
+			std::cout << "[tddft-uks] ch3 " << method << " " << kind << " max|dE| " << de << " max|df| " << df << " iterations " << r.info.iterations << " products " << r.info.products << "\n";
+		}
+	}
+}
+
+TEST(TddftOccTests, MethylRadicalUhfMatchesPyscf) { check_uks("hf", 1e-7); }
+//The E' pair (beta e' -> p_z) is 1.5e-6 (PBE) / 1.2e-6 (PBE0) from PySCF, every other root within 8e-8: the UKS ground
+//states' orbital energies differ by up to 1e-6 (beta p_z 6.4e-7) at equal total energy (5e-10), with both grids
+//converged, while UHF agrees to 6e-8; hence 2e-6 here
+TEST(TddftOccTests, MethylRadicalUksPbeMatchesPyscf) { check_uks("pbe", 2e-6); }
+TEST(TddftOccTests, MethylRadicalUksPbe0MatchesPyscf) { check_uks("pbe0", 2e-6); }
+
 //B3LYP through the product path: the exchange fraction (0.2) on the K builds of the transition densities and the
 //kernel of its semilocal part; the Davidson matches the dense matrices to 1e-8 Eh on water and formaldehyde
 TEST(TddftOccTests, B3lypProductsMatchTheDenseMatrices)
