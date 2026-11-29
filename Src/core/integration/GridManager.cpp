@@ -1387,6 +1387,13 @@ void GridManager::calculateHirshfeldWeights(const WFN &wave, const cell &unit_ce
 	}
 }
 
+//the MBIS/EMBIS iteration lines; NoSpherA2.log keeps the summary, -v puts them back there
+static void open_mbis_trace(std::ofstream &t)
+{
+	static std::atomic<unsigned> started{0};
+	t.open("NoSpherA2_MBIS.log", constants::first_this_run(started) ? std::ios::trunc : std::ios::app);
+}
+
 std::vector<std::pair<vec, vec>> GridManager::calculateMBISWeights(const WFN &wave, const cell &unit_cell, const ivec &atom_list, const bvec &needs_grid, std::ostream &file) {
 	if (!non_spherical_densities_calculated_ && !config_.no_density_eval) {
 		calculateNonSphericalDensities(wave, unit_cell);
@@ -1394,7 +1401,9 @@ std::vector<std::pair<vec, vec>> GridManager::calculateMBISWeights(const WFN &wa
 	}
 	vec3 *grid = needs_helper_grids_ ? &grid_data_.helper_grids : &grid_data_.atomic_grids; // Use helper grids if needed
 	ivec *num_points = needs_helper_grids_ ? &grid_data_.helper_num_points_per_atom : &grid_data_.num_points_per_atom; // Use helper grids if needed
-	std::vector<std::pair<vec, vec>> sig_pop = make_MBIS_vectors(wave, *grid, *num_points, config_.debug, file, {}, 1e-6, nullptr, 6);
+	std::ofstream trace;
+	if (!config_.debug) open_mbis_trace(trace);
+	std::vector<std::pair<vec, vec>> sig_pop = make_MBIS_vectors(wave, *grid, *num_points, config_.debug, file, {}, 1e-6, nullptr, 6, &trace);
 	const int s = grid->size();
 	vec2 single_spherical_density(s), combined_spherical_density(s);
 	calculateSphericalDensities(wave, unit_cell, atom_list, single_spherical_density, combined_spherical_density, sig_pop);
@@ -1425,7 +1434,9 @@ void GridManager::calculateEMBISWeights(const WFN &wave, const cell &unit_cell, 
 	ivec *num_points = needs_helper_grids_ ? &grid_data_.helper_num_points_per_atom : &grid_data_.num_points_per_atom; // Use helper grids if needed
 	const int s = grid->size();
 	vec2 single_spherical_density(s), combined_spherical_density(s);
-	const std::vector<std::pair<vec2, vec>> sig_pop = make_EMBIS_tensors(wave, *grid, *num_points, config_.debug, MBIS_weights, file, {}, 1e-6, nullptr, 6);
+	std::ofstream trace;
+	if (!config_.debug) open_mbis_trace(trace);
+	const std::vector<std::pair<vec2, vec>> sig_pop = make_EMBIS_tensors(wave, *grid, *num_points, config_.debug, MBIS_weights, file, {}, 1e-6, nullptr, 6, &trace);
 	int g;
 
 	for (g = 0; g < s; g++) {

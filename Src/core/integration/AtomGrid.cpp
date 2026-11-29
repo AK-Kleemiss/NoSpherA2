@@ -1126,10 +1126,12 @@ std::vector<std::pair<vec, vec>> make_MBIS_vectors(
 	const std::vector<std::pair<vec, vec>> &start,
 	const double crit,
 	int *sweeps,
-	const int anderson)
+	const int anderson,
+	std::ostream *trace)
 {
 	using sp_vec = std::vector<std::pair<vec, vec>>;
 	anderson_mix mix{ anderson };
+	std::ostream *tr = debug ? &file : trace;
 	const auto atoms = wavy.get_atoms();
 	vec charges(atoms.size(), 0.0);
 	vec last_charges(atoms.size(), 0.0);
@@ -1175,7 +1177,8 @@ std::vector<std::pair<vec, vec>> make_MBIS_vectors(
 			std::fill(sig_pop_vector[j].first.begin(), sig_pop_vector[j].first.end(), 0.0);
 			std::fill(sig_pop_vector[j].second.begin(), sig_pop_vector[j].second.end(), 0.0);
 		}
-		it == 0 ? file << "Starting MBIS iterations..." << std::endl : file << "MBIS iteration: " << it << " max change: " << varmax << std::endl;
+		if (it == 0) file << "Starting MBIS iterations..." << std::endl;
+		else if (tr) *tr << "MBIS iteration: " << it << " max change: " << varmax << std::endl;
 		varmax = 0.0, varsig = 0.0;
 		//one parallel region per iteration: per-thread partial sums over all grids, merged in thread order after it
 		const int nthr = omp_get_max_threads();
@@ -1354,10 +1357,12 @@ std::vector<std::pair<vec2, vec>> make_EMBIS_tensors(
 	const std::vector<std::pair<vec2, vec>> &start,
 	const double crit,
 	int *sweeps,
-	const int anderson)
+	const int anderson,
+	std::ostream *trace)
 {
 	using sp_vec = std::vector<std::pair<vec2, vec>>;
 	anderson_mix mix{ anderson };
+	std::ostream *tr = debug ? &file : trace;
 	auto atoms = wavy.get_atoms();
 	vec charges(atoms.size(), 0.0);
 	vec last_charges(atoms.size(), 0.0);
@@ -1461,7 +1466,8 @@ std::vector<std::pair<vec2, vec>> make_EMBIS_tensors(
 			std::fill(sig_pop_vector[j].first.begin(), sig_pop_vector[j].first.end(), zeros_6);
 			std::fill(sig_pop_vector[j].second.begin(), sig_pop_vector[j].second.end(), 0.0);
 		}
-		it == 0 ? file << "Starting EMBIS iterations..." << std::endl : file << "EMBIS iteration: " << std::setw(4) << it << " max charge/alpha change: " << varsig << "/" << varmax << std::endl;
+		if (it == 0) file << "Starting EMBIS iterations..." << std::endl;
+		else if (tr) *tr << "EMBIS iteration: " << std::setw(4) << it << " max charge/alpha change: " << varsig << "/" << varmax << std::endl;
 		varmax = 0.0, varsig = 0.0;
 		//one parallel region per iteration: per-thread partial sums over all grids, merged in thread order after it
 		const int nthr = omp_get_max_threads();

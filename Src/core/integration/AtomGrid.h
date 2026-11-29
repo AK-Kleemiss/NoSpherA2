@@ -114,7 +114,7 @@ double get_r_outer(const double &max_error,
 double get_h(const double &max_error, const int &l, const double &guess);
 
 //start: the shells to iterate from instead of the element guess; sweeps: the iterations it took; anderson: steps of
-//Anderson mixing on the shell parameters, 0 the plain fixed point
+//Anderson mixing on the shell parameters, 0 the plain fixed point; trace: the per-iteration lines, file gets them only with debug
 std::vector<std::pair<vec, vec>> make_MBIS_vectors(
 	const WFN &wavy,
 	const vec3 &grid,
@@ -124,7 +124,8 @@ std::vector<std::pair<vec, vec>> make_MBIS_vectors(
 	const std::vector<std::pair<vec, vec>> &start = {},
 	const double crit = 0.001,
 	int *sweeps = nullptr,
-	const int anderson = 0);
+	const int anderson = 0,
+	std::ostream *trace = nullptr);
 
 std::vector<std::pair<vec2, vec>> make_EMBIS_tensors(
 	const WFN &wavy,
@@ -136,4 +137,5 @@ std::vector<std::pair<vec2, vec>> make_EMBIS_tensors(
 	const std::vector<std::pair<vec2, vec>> &start = {},
 	const double crit = 0.001,
 	int *sweeps = nullptr,
-	const int anderson = 0);
+	const int anderson = 0,
+	std::ostream *trace = nullptr);

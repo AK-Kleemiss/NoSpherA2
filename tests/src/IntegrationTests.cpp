@@ -14,6 +14,7 @@ struct UT_Result {
 
 static const std::regex kNumberPattern(R"([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)");
 static const std::regex kGpuBackend(R"( on (CUDA|HIP)\b)");
+static const std::regex kSweepCount(R"(^(E?MBIS (?:NOT )?converged) after \d+ iterations)");
 
 static std::vector<std::string> read_lines_stripped(const std::filesystem::path& path)
 {
@@ -38,6 +39,9 @@ static std::vector<std::string> read_lines_stripped(const std::filesystem::path&
 		if (line.rfind("GPU in use:", 0) == 0) {
 			line = std::regex_replace(line, kGpuBackend, " on <gpu>");
 		}
+		// "MBIS converged after 64 iterations ...": the sweep count of the Anderson-mixed fixed point
+		// moves with the thread count (reduction order) while the charges agree, so only it is masked.
+		line = std::regex_replace(line, kSweepCount, "$1 after <n> iterations");
 		if (!line.empty() && !is_citation && !is_placement) {
 			lines.push_back(line);
 		}
