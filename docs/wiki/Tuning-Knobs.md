@@ -100,6 +100,8 @@ first two columns are also the table `-tune list` prints (`documented_knobs` in
 | `NOS_SF_FB_EXACT` | off | Fourier-Bessel without the \|k\| interpolation table; forces every atom onto Fourier-Bessel. | `sf_kernels.cpp` |
 | `NOS_SF_FB_FORCE` | off | Fourier-Bessel for every atom, also where the direct sum would be faster. | `sf_kernels.cpp` |
 | `NOS_GRID_OLD_FLOOR` | off | `lebedev_low` as the innermost angular floor for every element, not only from K on. | `AtomGrid.cpp` |
+| `NOS_GRID_PRUNE_C=<c>` | 1 | Experimental: the angular order ramps up linearly to c·R_Bragg/5 instead of R_Bragg/5 (20 reaches 4 R_Bragg); the ramp skips the negative-weight Lebedev sets 74, 230 and 266. | `AtomGrid.cpp` |
+| `NOS_GRID_TA=<s>` | off | Experimental: Treutler–Ahlrichs M4 radial grid with s times the LMG shell count. | `AtomGrid.cpp` |
 | `NOS_MBIS_BECKE` | off | MBIS/EMBIS moments summed over every grid with Becke weights instead of each atom's own grid with the atom weights. | `AtomGrid.cpp`, `GridManager.cpp` |
 | `NOS_EXP_CRT` | off | The CRT `exp` in MBIS/EMBIS instead of the four-wide `exp_kernel` (within 1 ulp). | `AtomGrid.cpp` |
 | `NOSPHERA2_CHI_DEBUG` | off | Print a checksum of the TFVC chi matrix. | `AtomGrid.cpp` |

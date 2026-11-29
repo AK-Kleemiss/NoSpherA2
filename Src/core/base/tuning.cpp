@@ -61,6 +61,8 @@ static const std::vector<std::pair<std::string, std::string>> documented_knobs =
 	{"NOS_SF_FB_EXACT", "off"},
 	{"NOS_SF_FB_FORCE", "off"},
 	{"NOS_GRID_OLD_FLOOR", "off"},
+	{"NOS_GRID_PRUNE_C=<c>", "1"},
+	{"NOS_GRID_TA=<s>", "off"},
 	{"NOS_MBIS_BECKE", "off"},
 	{"NOS_EXP_CRT", "off"},
 	{"NOSPHERA2_CHI_DEBUG", "off"},

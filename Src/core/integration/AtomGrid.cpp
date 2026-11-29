@@ -215,9 +215,19 @@ AtomGrid::AtomGrid(const double radial_precision,
 
 	num_radial_grid_points_ = 0;
 
-	const double rb = constants::bragg_angstrom[proton_charge] / (5.0E10 * constants::a0);
+	//-tune NOS_GRID_PRUNE_C=c: the angular ramp reaches c R_Bragg/5
+	const char* tc = tuning("NOS_GRID_PRUNE_C"), * ta = tuning("NOS_GRID_TA");
+	const double prune_c = tc && std::atof(tc) > 0.0 ? std::atof(tc) : 1.0;
+	const double rb = prune_c * constants::bragg_angstrom[proton_charge] / (5.0E10 * constants::a0);
 	const double c = r_inner / (exp(h) - 1.0);
-	const int num_radial = int(log(1.0 + (r_outer / c)) / h);
+	int num_radial = int(log(1.0 + (r_outer / c)) / h);
+	//-tune NOS_GRID_TA=s: Treutler-Ahlrichs M4 radial grid (JCP 102, 346 (1995)) with s times the LMG shell count,
+	//r = xi/ln2 (1+x)^0.6 ln(2/(1-x)) on Chebyshev nodes of the 2nd kind
+	static const double ta_xi[36] = { 0.8, 0.9, 1.8, 1.4, 1.3, 1.1, 0.9, 0.9, 0.9, 0.9, 1.4, 1.3, 1.3, 1.2, 1.1, 1.0, 1.0, 1.0,
+		1.5, 1.4, 1.3, 1.2, 1.2, 1.2, 1.2, 1.2, 1.2, 1.1, 1.1, 1.1, 1.1, 1.0, 0.9, 0.9, 0.9, 0.9 };
+	const double ta_s = ta && std::atof(ta) > 0.0 ? std::atof(ta) : 1.0, xi = proton_charge >= 1 && proton_charge <= 36 ? ta_xi[proton_charge - 1] : 1.0;
+	if (ta)
+		num_radial = max(8, int(num_radial * ta_s));
 	radial_atom_grid_r_bohr_.reserve(num_radial);
 	radial_atom_grid_w_.reserve(num_radial);
 
@@ -230,6 +240,11 @@ AtomGrid::AtomGrid(const double radial_precision,
 	for (int irad = 0; irad < num_radial; irad++) {
 		double radial_r = c * (exp(static_cast<double>(irad + 1.0) * h) - 1.0);
 		double radial_w = (radial_r + c) * radial_r * radial_r * h;
+		if (ta) {
+			const double t = (num_radial - irad) * constants::PI / (num_radial + 1), x = cos(t), s = xi / log(2.0), p = pow(1.0 + x, 0.6), lg = log(2.0 / (1.0 - x));
+			radial_r = s * p * lg;
+			radial_w = constants::PI / (num_radial + 1) * sin(t) * s * p * (0.6 / (1.0 + x) * lg + 1.0 / (1.0 - x)) * radial_r * radial_r;
+		}
 
 		radial_atom_grid_r_bohr_.emplace_back(radial_r);
 		radial_atom_grid_w_.emplace_back(radial_w);
@@ -243,6 +258,9 @@ AtomGrid::AtomGrid(const double radial_precision,
 			err_checkf(num_angular != -1, "No valid value for angular number found!", file);
 			if (num_angular < min_num_angular_points_closest)
 				num_angular = min_num_angular_points_closest;
+			//74, 230 and 266 carry negative weights; never step past max, its sphere is the last one filled
+			while (tc && num_angular < max_num_angular_points_closest && (num_angular == 74 || num_angular == 230 || num_angular == 266))
+				num_angular = constants::lebedev_table[constants::get_angular_order(num_angular) + 1];
 		}
 
 		angular_off = constants::get_angular_order(num_angular) * constants::MAG;
