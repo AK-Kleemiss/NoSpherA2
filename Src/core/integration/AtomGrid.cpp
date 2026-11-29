@@ -1194,7 +1194,7 @@ std::vector<std::pair<vec, vec>> make_MBIS_vectors(
 				//5 is the becke weight, 3 the atom weight, 7 the electron density, GridIndex X = 0, Y = 1, Z = 2
 				const double *b_weight = grid[i][becke ? 5 : 3].data(), *dens = grid[i][7].data(), *gx = grid[i][0].data(), *gy = grid[i][1].data(), *gz = grid[i][2].data();
 				const int j0 = becke ? 0 : i, j1 = becke ? ncen : i + 1;
-#pragma omp for schedule(dynamic, 16) nowait
+#pragma omp for schedule(static, 16) nowait
 				for (int point = 0; point < end; point++) {
 					rho0 = 0.0;
 					std::fill(dists.begin() + j0, dists.begin() + j1, 0.0);
@@ -1338,7 +1338,7 @@ std::vector<std::pair<vec, vec>> make_MBIS_vectors(
 		last_charges = charges;
 
 	}
-	file << "MBIS NOT converged after " << 200 << " iterations with max charge change: " << varmax << " and max sig change: " << varsig << std::endl << "Returning last iteration results." << std::endl << "BE CAREFUL WITH THESE RESULTS, THEY MIGHT NOT BE RELIABLE!" << std::endl;
+	file << "MBIS NOT converged after " << 2000 << " iterations with max charge change: " << varmax << " and max sig change: " << varsig << std::endl << "Returning last iteration results." << std::endl << "BE CAREFUL WITH THESE RESULTS, THEY MIGHT NOT BE RELIABLE!" << std::endl;
 	return sig_pop_vector;
 }
 
@@ -1499,7 +1499,7 @@ std::vector<std::pair<vec2, vec>> make_EMBIS_tensors(
 				//5 is the becke weight, 3 the atom weight, corrected_dens the ECP-corrected electron density, GridIndex X = 0, Y = 1, Z = 2
 				const double *b_weight = grid[i][becke ? 5 : 3].data(), *dens = corrected_dens[i].data(), *gx = grid[i][0].data(), *gy = grid[i][1].data(), *gz = grid[i][2].data();
 				const int j0 = becke ? 0 : i, j1 = becke ? ncen : i + 1;
-#pragma omp for schedule(dynamic, 16) nowait
+#pragma omp for schedule(static, 16) nowait
 				for (int point = 0; point < end; point++) {
 					rho0 = 0.0;
 					std::fill(rho0shell.begin() + j0 * 6, rho0shell.begin() + j1 * 6, 0.0);
@@ -1726,7 +1726,7 @@ std::vector<std::pair<vec2, vec>> make_EMBIS_tensors(
 		last_charges = charges;
 
 	}
-	file << "EMBIS NOT converged after " << 200 << " iterations with max charge change: " << varmax << " and max sig change: " << varsig << std::endl << "Returning last iteration results." << std::endl << "BE CAREFUL WITH THESE RESULTS, THEY MIGHT NOT BE RELIABLE!" << std::endl;
+	file << "EMBIS NOT converged after " << 2000 << " iterations with max charge change: " << varmax << " and max sig change: " << varsig << std::endl << "Returning last iteration results." << std::endl << "BE CAREFUL WITH THESE RESULTS, THEY MIGHT NOT BE RELIABLE!" << std::endl;
 	return sig_pop_vector;
 }
 
