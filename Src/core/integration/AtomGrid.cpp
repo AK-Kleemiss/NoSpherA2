@@ -219,6 +219,13 @@ AtomGrid::AtomGrid(const double radial_precision,
 	const char* tc = tuning("NOS_GRID_PRUNE_C"), * ta = tuning("NOS_GRID_TA");
 	const double prune_c = tc && std::atof(tc) > 0.0 ? std::atof(tc) : 1.0;
 	const double rb = prune_c * constants::bragg_angstrom[proton_charge] / (5.0E10 * constants::a0);
+	//NOS_GRID_OUTER=k: shells beyond k R_Bragg drop NOS_GRID_OUTER_S (2) Lebedev orders, skipping 74/230/266 downwards
+	const char* to = tuning("NOS_GRID_OUTER"), * tos = tuning("NOS_GRID_OUTER_S");
+	const double r_out = to ? std::atof(to) * constants::bragg_angstrom[proton_charge] / (1.0E10 * constants::a0) : (std::numeric_limits<double>::max)();
+	int outer_order = max(0, constants::get_angular_order(max_num_angular_points_closest) - (tos ? std::atoi(tos) : 2));
+	while (outer_order > 0 && (constants::lebedev_table[outer_order] == 74 || constants::lebedev_table[outer_order] == 230 || constants::lebedev_table[outer_order] == 266))
+		outer_order--;
+	const int outer_angular = max(constants::lebedev_table[outer_order], min_num_angular_points_closest);
 	const double c = r_inner / (exp(h) - 1.0);
 	int num_radial = int(log(1.0 + (r_outer / c)) / h);
 	//-tune NOS_GRID_TA=s: Treutler-Ahlrichs M4 radial grid (JCP 102, 346 (1995)) with s times the LMG shell count,
@@ -257,7 +264,7 @@ AtomGrid::AtomGrid(const double radial_precision,
 		radial_atom_grid_w_.emplace_back(radial_w);
 		num_radial_grid_points_++;
 
-		int num_angular = max_num_angular_points_closest;
+		int num_angular = radial_r > r_out ? outer_angular : max_num_angular_points_closest;
 		if (radial_r < rb) {
 			num_angular = static_cast<int>(max_num_angular_points_closest *
 				(radial_r / rb));
