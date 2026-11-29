@@ -102,7 +102,7 @@ GridManager: Setting up prototype grids for atom types...
 GridManager: Generating integration grids for atoms...
 GridManager: Generated total of 66074 grid points.
   QTAIM basin field on the host: auto, the host field costs 2.15 us a point, below 15
-Quadrature points sent along the field: 42019, left the grid: 0
+Quadrature points sent along the field: 40511, left the grid: 0
 
 QTAIM Analysis (atomic quadrature grids):
 [QTAIM] Bader, Atoms in Molecules: A Quantum Theory, Oxford University Press (1990), DOI 10.1093/oso/9780198551683.001.0001
