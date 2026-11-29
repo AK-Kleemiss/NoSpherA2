@@ -231,3 +231,87 @@ TEST(CiXcwTests, RestrictedDensityNormalisationIsPinned)
 	EXPECT_NEAR(d11 / Pact(1, 1), 1.0, 1e-6);
 }
 
+namespace
+{
+	struct weight_row { double lambda, closed, doubly, criterion, energy; int iterations; bool converged; };
+
+	//F^2 of the CAS(2,2) ground state of as_true over C_act (internal C_int) on the box's reflections, then the fit
+	//from the CI of as_start over the lambda ladder; the weights are those of the closed shell and of the doubly
+	//excited determinant over the canonical active orbitals
+	std::vector<weight_row> weights_against_lambda(p1_box& box, const int n_internal, const double dh11, const vec& lambdas, double& closed_true, double& doubly_true)
+	{
+		box.write_hkl(0.8);
+		std::vector<i3> rows;
+		vec I;
+		occ::qm::Wavefunction w;
+		occ::qm::cc::CIOptions ci;
+		ci.n_internal = n_internal;
+		ci.n_active = 2;
+		occ::qm::cc::ActiveSpace as;
+		{
+			sf_setup s0(box);
+			w = rhf(s0.basis);
+			as = occ::qm::cc::active_space(w, ci);
+			const occ::qm::cc::CIResult truth = occ::qm::cc::ci_solve(as, ci);
+			const occ::Vec& c = truth.roots[0].c;
+			closed_true = c[0] * c[0];
+			doubly_true = c[3] * c[3];
+			const int n = 2, nbf = static_cast<int>(w.mo.C.rows());
+			occ::Mat g(n, n);
+			for (int t = 0; t < n; t++)
+				for (int u = 0; u < n; u++) g(t, u) = truth.roots[0].g1a[t * n + u] + truth.roots[0].g1b[t * n + u];
+			dMatrix2 dm(nbf, nbf);
+			CI_XCW_solver::effective_dm(w.mo.C.leftCols(n_internal), w.mo.C.middleCols(n_internal, n), g, dm);
+			s0.sf->calc_F_calc(dm);
+			rows.assign(s0.sf->scatter_data.hkl.begin(), s0.sf->scatter_data.hkl.end());
+			for (size_t r = 0; r < rows.size(); r++) I.push_back(std::norm(s0.sf->scatter_data.F_calc[r]));
+		}
+		box.write_hkl(0.8, rows, I);
+		sf_setup s(box);
+		sf_coupling coupling(*s.sf);
+		occ::qm::cc::ActiveSpace start = as;
+		start.h(1, 1) += dh11;
+		CI_XCW_solver solver(start, w.mo.C.leftCols(n_internal), w.mo.C.middleCols(n_internal, 2), ci, coupling);
+		std::vector<weight_row> out;
+		for (int k = 0; k < static_cast<int>(lambdas.size()); k++) {
+			solver.lambda = lambdas[k];
+			const bool conv = solver.run(k > 0);
+			const occ::Vec& c = solver.root().c;
+			out.push_back({ lambdas[k], c[0] * c[0], c[3] * c[3], solver.cryst_crit().criterion, solver.energy(), solver.iterations(), conv });
+		}
+		std::cerr << "CAS(2,2) " << test_name() << ": generating weights " << closed_true << " / " << doubly_true << "\n lambda  closed  doubly  criterion  E  iterations\n";
+		for (int k = 0; k < static_cast<int>(out.size()); k++)
+			std::cerr << std::setprecision(6) << " " << out[k].lambda << "  " << out[k].closed << "  " << out[k].doubly << "  " << out[k].criterion << "  " << std::setprecision(10) << out[k].energy << "  " << out[k].iterations << (out[k].converged ? "" : " (not converged)") << "\n";
+		return out;
+	}
+}
+
+//Stretched H2 (1.6 A) in a 6 A box, CAS(2,2) over the RHF orbitals; the start has h'_11 lowered by 0.15 Eh, which
+//overweights the doubly excited determinant. With rising lambda the weights move to the generating ones
+TEST(CiXcwTests, StretchedH2WeightsMoveTowardsTheGeneratingOnes)
+{
+	p1_box box("h2", 6.0, h2(1.6));
+	double c_true = 0, d_true = 0;
+	const auto rows = weights_against_lambda(box, 0, -0.15, { 0.0, 1e-5, 1e-4, 1e-3, 1e-2, 1e-1, 1.0 }, c_true, d_true);
+	for (int k = 0; k < static_cast<int>(rows.size()); k++) EXPECT_TRUE(rows[k].converged) << "lambda " << rows[k].lambda;
+	const double dev0 = std::abs(rows.front().doubly - d_true), dev1 = std::abs(rows.back().doubly - d_true);
+	EXPECT_GT(dev0, 0.05);
+	EXPECT_LT(dev1, 0.1 * dev0);
+	EXPECT_NEAR(rows.back().doubly, d_true, 2e-3);
+	for (int k = 1; k < static_cast<int>(rows.size()); k++) EXPECT_LE(std::abs(rows[k].doubly - d_true), std::abs(rows[k - 1].doubly - d_true) + 1e-6);
+}
+
+//Ethylene twisted by 80 degrees in an 8 A box, CAS(2,2) (pi, pi*) above seven internal orbitals; the start has h'_11
+//raised by 0.2 Eh, which underweights the doubly excited determinant
+TEST(CiXcwTests, TwistedEthyleneWeightsMoveTowardsTheGeneratingOnes)
+{
+	p1_box box("c2h4", 8.0, ethylene(80.0));
+	double c_true = 0, d_true = 0;
+	const auto rows = weights_against_lambda(box, 7, 0.2, { 0.0, 1e-5, 1e-4, 1e-3, 1e-2, 1e-1, 1.0 }, c_true, d_true);
+	for (int k = 0; k < static_cast<int>(rows.size()); k++) EXPECT_TRUE(rows[k].converged) << "lambda " << rows[k].lambda;
+	const double dev0 = std::abs(rows.front().doubly - d_true), dev1 = std::abs(rows.back().doubly - d_true);
+	EXPECT_GT(dev0, 0.05);
+	EXPECT_LT(dev1, 0.1 * dev0);
+	EXPECT_NEAR(rows.back().doubly, d_true, 2e-3);
+	for (int k = 1; k < static_cast<int>(rows.size()); k++) EXPECT_LE(std::abs(rows[k].doubly - d_true), std::abs(rows[k - 1].doubly - d_true) + 1e-6);
+}
