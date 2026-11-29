@@ -95,7 +95,9 @@ namespace
 
 	void check(const std::string& mol, const std::string& method, const double etol, const double ftol, const double qtol)
 	{
-		const auto ref = read_ref(mol + "_" + method);
+		std::string tag = method;
+		tag.erase(std::remove(tag.begin(), tag.end(), '-'), tag.end());
+		const auto ref = read_ref(mol + "_" + tag);
 		ASSERT_FALSE(ref.empty()) << "missing reference " << mol << " " << method;
 		const occ::qm::Wavefunction w = ground(mol + ".xyz", method);
 		EXPECT_NEAR(w.energy.total, ref.at("energy")[0], method == "hf" ? 1e-8 : 1e-5) << "ground state";
@@ -107,14 +109,16 @@ namespace
 				occ::qm::cc::TDOptions o;
 				o.tda = std::string(kind) == "tda";
 				o.triplet = std::string(spin) == "triplet";
-				o.solver = "dense";
+				//meta-GGAs have products only
+				const bool dense = !(k.fxc_ao && !k.fxc);
+				o.solver = dense ? "dense" : "davidson";
 				const occ::qm::cc::TDResult r = occ::qm::cc::tddft(w, k, o);
 				const std::string key = std::string(kind) + "_" + spin;
 				//the Davidson on the products reproduces the dense path
 				o.solver = "davidson";
-				const occ::qm::cc::TDResult rd = occ::qm::cc::tddft(w, k, o);
+				const occ::qm::cc::TDResult rd = dense ? occ::qm::cc::tddft(w, k, o) : r;
 				double dd = 0, dfd = 0;
-				for (int i = 0; i < 5; i++)
+				for (int i = 0; i < 5 && dense; i++)
 				{
 					EXPECT_NEAR(rd.roots[i].omega, r.roots[i].omega, 1e-8) << key << " Davidson root " << i;
 					EXPECT_NEAR(rd.roots[i].f, r.roots[i].f, 1e-7) << key << " Davidson f " << i;
@@ -333,14 +337,60 @@ TEST(TddftOccTests, OccInputGivesTheExcitedStateDensity)
 	EXPECT_NEAR(r.natural.mo.occupation.sum(), 5.0, 1e-10);
 }
 
-TEST(TddftOccTests, RangeSeparatedAndMetaGgaKernelsAreRefused)
+TEST(TddftOccTests, RangeSeparatedAndMetaGgaKernelsAreBuilt)
 {
 	std::stringstream s;
 	s << std::ifstream(td_dir() / "water.xyz").rdbuf();
 	const auto mol = occ::io::molecule_from_xyz_string(s.str());
 	const auto basis = occ::gto::AOBasis::load(mol.atoms(), "def2-svp");
-	EXPECT_THROW(occ::dft::td_kernel("wb97x", basis), std::runtime_error);
-	EXPECT_THROW(occ::dft::td_kernel("r2scan", basis), std::runtime_error);
+	const occ::qm::cc::TDKernel k = occ::dft::td_kernel("wb97x", basis);
+	EXPECT_NEAR(k.lr_omega, 0.3, 1e-12);
+	EXPECT_GT(k.lr_factor, 0.8);
+	const occ::qm::cc::TDKernel m = occ::dft::td_kernel("r2scan", basis);
+	EXPECT_TRUE(m.fxc_ao && !m.fxc);
+}
+
+//Range-separated hybrids: exact exchange (alpha + beta) K - beta K_erf from a second engine with the erf operator,
+//in the dense matrices and the products alike (the Davidson check in check())
+TEST(TddftOccTests, WaterCamB3lypMatchesPyscf) { check("water", "cam-b3lyp", 1e-6, 1e-5, 1e-5); }
+//wB97X: occ's libxc 6.2.2 and PySCF's 7.1.2 give ground states 2.1e-6 Eh apart (CAM-B3LYP 4.5e-8, the same on
+//occ's 1202-point grid), and the roots inherit it (3e-6); hence 5e-6 for wB97X
+TEST(TddftOccTests, WaterWb97xMatchesPyscf) { check("water", "wb97x", 5e-6, 1e-5, 1e-5); }
+
+//Meta-GGAs through the products only (libxc's v2rhotau, v2sigmatau, v2tau2 on the trial kinetic-energy densities).
+//r2SCAN's roots are up to 4.2e-5 (singlets) and 9.1e-5 Eh (triplets) from PySCF's, f and charges 3.4e-5, with ground
+//states 6.4e-7 apart and the kernel products equal to the derivative of occ's own V_xc (below); not resolved, libxc
+//6.2.2 here and 7.1.2 in PySCF are the suspect (TPSS agrees to 7e-7); hence 1e-4 / 5e-5 for r2SCAN
+TEST(TddftOccTests, WaterTpssMatchesPyscf) { check("water", "tpss", 1e-6, 1e-5, 1e-5); }
+TEST(TddftOccTests, WaterR2scanMatchesPyscf) { check("water", "r2scan", 1e-4, 5e-5, 5e-5); }
+
+//The kernel products F_a[t] at rho_a = rho_b equal the central difference of occ's ground-state V_xc along the trial
+//density (step 1e-4), for a GGA and both meta-GGAs, to 1e-7 relative: fxc_ao is the derivative of the functional the
+//SCF uses
+TEST(TddftOccTests, KernelProductsAreTheDerivativeOfVxc)
+{
+	for (const char* method : { "pbe", "tpss", "r2scan" })
+	{
+		const occ::qm::Wavefunction w = ground("water.xyz", method);
+		const occ::qm::cc::TDKernel k = occ::dft::td_kernel(method, w.basis, dense_grid());
+		occ::dft::DFT dft(method, w.basis, dense_grid());
+		const int no = static_cast<int>(w.mo.n_alpha);
+		const occ::Mat Co = w.mo.C.leftCols(no), Cv = w.mo.C.rightCols(w.mo.C.cols() - no);
+		occ::Mat v = occ::Mat::Zero(no, Cv.cols());
+		v(no - 1, 0) = 1.0;
+		v(no - 2, 1) = 0.5;
+		v(no - 3, 3) = -0.3;
+		const occ::Mat T = Co * v * Cv.transpose(), Ts = 0.5 * (T + T.transpose()), D0 = Co * Co.transpose();
+		std::vector<occ::Mat> Fa, Fb;
+		k.fxc_ao(D0, D0, { Ts }, { Ts }, Fa, Fb);
+		const double e = 1e-4;
+		occ::qm::MolecularOrbitals mp = w.mo, mm = w.mo;
+		mp.D = D0 + e * Ts;
+		mm.D = D0 - e * Ts;
+		const occ::Mat dV = (dft.compute_vxc(mp, occ::Mat()) - dft.compute_vxc(mm, occ::Mat())) / (2 * e);
+		EXPECT_LT((Fa[0] - dV).norm(), 1e-7 * dV.norm()) << method;
+		EXPECT_LT((Fb[0] - Fa[0]).norm(), 1e-14 * Fa[0].norm()) << method;
+	}
 }
 
 //The -occ route writes <stem>.molden and <stem>.td_dens; the transition dipole of the exported AO transition density
@@ -470,3 +520,4 @@ TEST(TddftOccTests, RelaxedKeySelectsTheZVectorDensity)
 	std::error_code ec;
 	fs::remove_all(dir, ec);
 }
+

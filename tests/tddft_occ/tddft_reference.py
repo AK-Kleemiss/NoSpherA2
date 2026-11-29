@@ -14,6 +14,8 @@ from pyscf import gto, scf, dft, tdscf
 HERE = pathlib.Path(__file__).resolve().parent
 MOLS = {"water": "water.xyz", "formaldehyde": "formaldehyde.xyz", "ethylene": "ethylene.xyz"}
 METHODS = ["hf", "pbe", "pbe0"]
+# range-separated hybrids and meta-GGAs, water only: python tddft_reference.py rs
+RS_METHODS = ["cam-b3lyp", "wb97x", "tpss", "r2scan"]
 
 
 def run(mol, method):
@@ -66,11 +68,12 @@ def dense_tda_singlet(mol, mf, n=5):
 
 import sys
 ONLY = sys.argv[1:]
+RS = ONLY == ["rs"]
 for name, xyz in MOLS.items():
-    if ONLY and name not in ONLY:
+    if RS and name != "water" or ONLY and not RS and name not in ONLY:
         continue
     mol = gto.M(atom=str(HERE / xyz), basis="def2-svp", cart=False, verbose=0)
-    for method in METHODS:
+    for method in (RS_METHODS if RS else METHODS):
         mf = run(mol, method)
         out = ["energy %.12f" % mf.e_tot]
         for kind in ("tda", "rpa"):
@@ -92,5 +95,5 @@ for name, xyz in MOLS.items():
                     out.append("%s_%s_f %s" % (kind, spin, " ".join("%.12e" % v for v in f)))
                     q = diff_density_mulliken(mol, mf, np.asarray(x0), None if kind == "tda" else np.asarray(y0))
                     out.append("%s_%s_dq %s" % (kind, spin, " ".join("%.12e" % v for v in q)))
-        (HERE / ("ref_%s_%s.txt" % (name, method))).write_text("\n".join(out) + "\n")
+        (HERE / ("ref_%s_%s.txt" % (name, method.replace("-", "")))).write_text("\n".join(out) + "\n")
         print(name, method, "done")

@@ -253,6 +253,14 @@ code outside the target writes `core/<folder>/<file>`. The root keeps the CLI fr
 
 ## Current Validation Notes
 
+As of 2026-11-29 (CI-XCW prototype, production TD-DFT), XCW's coupling is pinned to occ's restricted (half) density for CI
+densities, `CI_XCW_solver` (no flag) fits CI weights at fixed orbitals and `fit_population` an excited-state population;
+`-occ` TD methods write `<stem>.molden` + `<stem>.td_dens` (transition and difference densities), take `td_solver` and
+`td_relaxed`, and occ's response runs as a Davidson on (A + B), (A - B) products (UKS, Z-vector, range-separated hybrids,
+meta-GGAs); the molden reader reads occ's moldens right. `CiXcwTests` (4) and 16 `TddftOccTests` are new.
+`ctest --preset release-linux-tests -j3` on a CPU-only 4-core VM reports **1536 passed, 0 failed, 24 skipped** (2 disabled)
+of 1562. See `UNIT_TESTS_STATUS.md`.
+
 As of 2026-11-28 (occ TD-DFT), occ has closed-shell TDA/RPA singlet and triplet linear response (`occ/qm/cc/tddft.h`) with
 an LDA/GGA/global-hybrid xc kernel from libxc (`occ/dft/fxc.h`), and `-occ` with `method = "cis"` / `"tda"` / `"tdhf"` /
 `"tddft"` gives the unrelaxed excited-state natural orbitals; `TddftOccTests` (11, against PySCF tdscf) are new.

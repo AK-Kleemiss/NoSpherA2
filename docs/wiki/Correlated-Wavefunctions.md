@@ -133,7 +133,8 @@ The `.ci_rdm2` is binary and in this machine's byte order.
 
 `method = "cis"`, `"tda"`, `"tdhf"` or `"tddft"` runs occ's linear response (`occ/qm/cc/tddft.h`) on a closed-shell
 SCF: CIS / TDA and TDHF / RPA on HF, TDA and RPA on the functional named by `td_functional` (LDA, GGA and global
-hybrids; range-separated and meta-GGA functionals are refused, their kernels are not implemented), singlets or with
+hybrids, range-separated hybrids with the long-range exchange from erf-attenuated integrals, and meta-GGAs
+without the laplacian through the Davidson only), singlets or with
 `td_triplet = true` triplets. The `-occ` wavefunction is the natural orbitals of the unrelaxed density of root
 `td_root`, D = D0 + dD with dD_ab = sum_i (X_ia X_ib + Y_ia Y_ib), dD_ij = -sum_a (X_ia X_ja + Y_ia Y_ja); the log
 lists every root with its excitation energy and oscillator strength. With `td_relaxed = true` the relaxed
@@ -186,7 +187,7 @@ correlated value with no further approximation.
 | ELI-D, ELI-q (and their α/β/triplet members) | **approximate**: the single-determinant formulas evaluated with the natural orbitals and their occupations; the log prints a WARNING when no 2-RDM was found | the correlated ELI needs the 2-RDM |
 | RGBI | **approximate**: a 1-RDM bond index on the natural orbitals | no 2-RDM behind it |
 | excited-state density (occ CIS / TDA / TD-DFT) | unrelaxed by default (exact for the CIS wavefunction itself); `td_relaxed = true` gives the relaxed (Z-vector) density of a singlet root | relaxed dipoles agree with PySCF finite-field derivatives to 1e-7 (HF) / 1e-6 (PBE, PBE0) |
-| range-separated or meta-GGA TD-DFT | **refused**, with a message | their response kernels are not implemented in occ |
+| range-separated and meta-GGA TD-DFT | run: CAM-B3LYP and TPSS within PySCF's tolerance, wB97X within 3e-6 Eh and r2SCAN within 9.1e-5 Eh of PySCF (libxc 6.2.2 against 7.1.2 suspected) | meta-GGAs that need the laplacian are refused |
 | E2 (second-order donor-acceptor energies) | **refused**, with a message | natural orbitals have no orbital energies; replaced by the density transfer and E2(D) ([section 7](#7-e2d-and-the-reference-scf--nbo_ref)) |
 | NRT | fed by E2(D) instead of E2 | |
 | ELIA | **exact** with an ORCA determinant print beside the gbw or occ's `.ci_rdm2` beside the molden, else **not available** | needs the αβ block of the 2-RDM, which no wfn/wfx/molden/fchk/gbw carries; `-eli_family` says so |
