@@ -63,6 +63,8 @@ private:
 	void save_F_calc() override;
 	void restore_F_calc() override;
 	bool grid_on_device() const override;
+	bool F_calc_of(const dMatrix2& dm_eff, cvec& F) override;
+	void evaluate_cryst_crit_from(const cvec& F) override;
 
 	// The full per-lambda Gaussian halting table (SCF log only), then the final estimate; once at the end of run()
 	void report_gaussian_halting_summary();

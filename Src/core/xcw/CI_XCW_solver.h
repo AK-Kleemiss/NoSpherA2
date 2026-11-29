@@ -48,7 +48,8 @@ private:
 	int iter_ = 0;
 	// E, g, F_calc, the fit and P at the CI vector c
 	void evaluate(const occ::Vec& c);
-	// The spin-summed 1-RDM c^T E_tu c of an unnormalised c
-	occ::Mat active_g(const occ::Vec& c) const;
-	occ::Vec hessian_times(const occ::Vec& c, const occ::Vec& v, const occ::qm::cc::ActiveSpace& a, const double theta);
+	std::shared_ptr<occ::qm::cc::CIOperator> op_;
+	// the Newton descent of run
+	bool descend(const bool use_guess);
+	occ::Vec hessian_times(const occ::Vec& c, const occ::Vec& v, const occ::Mat& dh, const double theta);
 };

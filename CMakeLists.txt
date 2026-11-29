@@ -850,6 +850,11 @@ else()
         COMPILE_DEFINITIONS "OCC_DENSITY_CBLAS;EIGEN_DONT_PARALLELIZE"
         COMPILE_OPTIONS "$<IF:$<BOOL:${MSVC}>,/openmp:experimental,-fopenmp>")
     target_link_libraries(occ_cc PUBLIC MKL::MKL)
+    #the TD-DFT kernel products (occ/src/dft/fxc.cpp): one serial MKL dgemm per grid batch inside the OpenMP batch loop
+    set_source_files_properties("${CMAKE_SOURCE_DIR}/occ/src/dft/fxc.cpp" TARGET_DIRECTORY occ_dft_obj PROPERTIES
+        COMPILE_DEFINITIONS "OCC_DENSITY_CBLAS;EIGEN_DONT_PARALLELIZE"
+        COMPILE_OPTIONS "$<IF:$<BOOL:${MSVC}>,/openmp:experimental,-fopenmp>")
+    target_link_libraries(occ_dft PUBLIC MKL::MKL)
 endif()
 
 

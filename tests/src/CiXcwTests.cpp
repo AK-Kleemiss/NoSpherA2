@@ -9,6 +9,7 @@
 #include "core/xcw/xcw_population.h"
 #include <occ/qm/cc/tddft.h>
 #include <random>
+#include <chrono>
 #include "core/xcw/structure_factors.h"
 #include "core/xcw/SCF_solver.h"
 #include "core/wfn/basis_set.h"
@@ -66,6 +67,18 @@ namespace
 		void save_F_calc() override { sf.save_F_calc(); }
 		void restore_F_calc() override { sf.restore_F_calc(); }
 		bool grid_on_device() const override { return false; }
+		bool F_calc_of(const dMatrix2& dm_eff, cvec& F) override
+		{
+			sf.calc_F_calc(dm_eff);
+			F = sf.scatter_data.F_calc;
+			return true;
+		}
+		void evaluate_cryst_crit_from(const cvec& F) override
+		{
+			sf.scatter_data.F_calc = F;
+			sf.eval_scale();
+			sf.calc_criteria();
+		}
 	};
 
 	struct atom_in { std::string label, symbol; double x, y, z; };
@@ -379,4 +392,46 @@ TEST(CiXcwTests, ExcitedStatePopulationIsRecovered)
 		EXPECT_NEAR(fp / fd, 1.0, 1e-5);
 		EXPECT_NEAR(r.p, p_true, noise == 0.0 ? 1e-5 : 5e-3);
 	}
+}
+
+//Cost of the CI pieces of a CI_XCW_solver Hessian product with the persistent CIOperator against the per-call
+//ci_state / ci_sigma, CAS(10,10) of ethylene (63504 determinants); NOS_CI_BENCH=1 runs it. transition_g is checked
+//against the 1-RDM of ci_state
+TEST(CiXcwTests, OperatorReuseCost)
+{
+	if (!std::getenv("NOS_CI_BENCH")) GTEST_SKIP() << "NOS_CI_BENCH not set";
+	p1_box box("c2h4", 8.0, ethylene(80.0));
+	box.write_hkl(0.8);
+	sf_setup s0(box);
+	const occ::qm::Wavefunction w = rhf(s0.basis);
+	occ::qm::cc::CIOptions ci;
+	ci.n_internal = 3;
+	ci.n_active = 10;
+	const auto as = occ::qm::cc::active_space(w, ci);
+	const auto r = occ::qm::cc::ci_solve(as, ci);
+	const occ::Vec c = r.roots[0].c;
+	auto t0 = std::chrono::steady_clock::now();
+	for (int i = 0; i < 10; i++) occ::qm::cc::ci_state(as, ci, c);
+	const double t_old = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() / 10;
+	t0 = std::chrono::steady_clock::now();
+	for (int i = 0; i < 10; i++) occ::qm::cc::ci_sigma(as, ci, c);
+	const double s_old = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() / 10;
+	occ::qm::cc::CIOperator op(as, ci);
+	t0 = std::chrono::steady_clock::now();
+	for (int i = 0; i < 10; i++) op.state(c);
+	const double t_new = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() / 10;
+	t0 = std::chrono::steady_clock::now();
+	for (int i = 0; i < 10; i++) op.sigma(c);
+	const double s_new = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() / 10;
+	t0 = std::chrono::steady_clock::now();
+	for (int i = 0; i < 10; i++) { op.state(c + 1e-3 * c); op.state(c - 1e-3 * c); }
+	const double g_old = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() / 10;
+	t0 = std::chrono::steady_clock::now();
+	for (int i = 0; i < 10; i++) op.transition_g(c, c);
+	const double g_new = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() / 10;
+	const occ::qm::cc::CIRoot st = op.state(c);
+	const occ::Mat g = op.transition_g(c, c);
+	for (int t = 0; t < 10; t++)
+		for (int u = 0; u < 10; u++) EXPECT_NEAR(0.5 * g(t, u), st.g1a[t * 10 + u] + st.g1b[t * 10 + u], 1e-12);
+	std::cerr << "CAS(10,10) dim " << c.size() << ": state " << t_old << " -> " << t_new << " s, sigma " << s_old << " -> " << s_new << " s, transition g (two states) " << g_old << " -> " << g_new << " s" << std::endl;
 }

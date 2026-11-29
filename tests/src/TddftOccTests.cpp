@@ -442,11 +442,43 @@ TEST(TddftOccTests, ExportedTransitionDensityGivesTheSolversDipole)
 	fs::remove_all(dir, ec);
 }
 
-
+//The response's four-centre integrals kept in memory between products give the products of the direct builds: water
+//PBE0 and CAM-B3LYP (the erf store too), TDA and RPA, roots within 1e-12 Eh; RI-J (def2-universal-jfit) is an option
+//with a fitting error, within 1e-3 Eh on ethylene PBE TDA (4.3e-4 measured)
+TEST(TddftOccTests, EriStoreReplaysTheDirectProducts)
+{
+	for (const char* method : { "pbe0", "cam-b3lyp" })
+	{
+		const occ::qm::Wavefunction w = ground("water.xyz", method);
+		occ::qm::cc::TDKernel k = occ::dft::td_kernel(method, w.basis, dense_grid());
+		for (const bool tda : { true, false })
+		{
+			occ::qm::cc::TDOptions o;
+			o.tda = tda;
+			o.solver = "davidson";
+			k.eri_store_mb = 4096;
+			const auto stored = occ::qm::cc::tddft(w, k, o);
+			k.eri_store_mb = 0;
+			const auto direct = occ::qm::cc::tddft(w, k, o);
+			for (int i = 0; i < 5; i++)
+				EXPECT_NEAR(stored.roots[i].omega, direct.roots[i].omega, 1e-12) << method << " root " << i;
+		}
+	}
+	const occ::qm::Wavefunction w = ground("ethylene.xyz", "pbe");
+	occ::qm::cc::TDKernel k = occ::dft::td_kernel("pbe", w.basis, dense_grid());
+	occ::qm::cc::TDOptions o;
+	o.tda = true;
+	o.solver = "davidson";
+	const auto exact = occ::qm::cc::tddft(w, k, o);
+	k.jfit = "def2-universal-jfit";
+	const auto ri = occ::qm::cc::tddft(w, k, o);
+	for (int i = 0; i < 5; i++)
+		EXPECT_NEAR(ri.roots[i].omega, exact.roots[i].omega, 1e-3) << "RI-J root " << i;
+}
 
 //Cost of the Davidson path on decane (32 atoms, def2-SVP, 8569 pairs) with occ's default grid; NOS_TDDFT_BENCH=1 runs
-//it (minutes): wall time, products, kernel share with the basis evaluated per product and unscreened against once and
-//screened, peak memory
+//it (minutes), NOS_TDDFT_BENCH=fast without the per-product unscreened kernel: wall time, products, kernel share with
+//the basis evaluated per product and unscreened against once and screened, peak memory
 TEST(TddftOccTests, DavidsonCostOnDecane)
 {
 	if (!std::getenv("NOS_TDDFT_BENCH")) GTEST_SKIP() << "NOS_TDDFT_BENCH not set";
@@ -478,7 +510,7 @@ TEST(TddftOccTests, DavidsonCostOnDecane)
 		for (int variant = 0; variant < 3; variant++)
 		{
 			const bool tda = variant < 2, fast = variant != 0;
-			if (!fast && std::string(method) != "pbe") continue;
+			if (!fast && (std::string(method) != "pbe" || std::string(std::getenv("NOS_TDDFT_BENCH")) == "fast")) continue;
 			occ::qm::cc::TDKernel k = occ::dft::td_kernel(method, w.basis);
 			k.grid->cache = fast;
 			k.grid->screen = fast ? 1e-10 : 0.0;

@@ -321,6 +321,19 @@ bool XCW_wrapper::grid_on_device() const {
 	return sf.XG.on_device;
 }
 
+bool XCW_wrapper::F_calc_of(const dMatrix2& dm_eff, cvec& F) {
+	if (sf.XG.ws) return false;
+	sf.calc_F_calc(dm_eff);
+	F = sf.scatter_data.F_calc;
+	return true;
+}
+
+void XCW_wrapper::evaluate_cryst_crit_from(const cvec& F) {
+	sf.scatter_data.F_calc = F;
+	sf.eval_scale();
+	sf.calc_criteria();
+}
+
 vec XCW_wrapper::ri_tshb_coefficients() {
 	const occ::qm::AOBasis& A = sf.XR.aux;
 	if (tshb_map_.empty()) {

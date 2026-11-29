@@ -226,6 +226,8 @@ occ::qm::cc::TDResult td_from_occ_input(const std::string &toml_path, occ::io::O
 	int z_it = 0;
 	try {
 		kernel = occ::dft::td_kernel(func, scf.basis, config.method.dft_grid);
+		kernel.jfit = t["td_jfit"].value_or(std::string());
+		kernel.eri_store_mb = static_cast<size_t>(t["td_eri_store_mb"].value_or(static_cast<int64_t>(kernel.eri_store_mb)));
 		r = occ::qm::cc::tddft(scf, kernel, o);
 		dD = relaxed ? occ::qm::cc::td_relaxed_difference_density(scf, kernel, r.roots[r.root], 1e-9, &z_it)
 			: occ::Mat(scf.mo.C * occ::qm::cc::td_difference_density(r.roots[r.root], r.n_occ, r.n_occ + r.n_vir) * scf.mo.C.transpose());
