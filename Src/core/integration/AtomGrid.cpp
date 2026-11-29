@@ -230,8 +230,11 @@ AtomGrid::AtomGrid(const double radial_precision,
 	const bool use_ta = ta && (!tz || proton_charge >= std::atoi(tz));
 	const double ta_s = ta && std::atof(ta) > 0.0 ? std::atof(ta) : 1.0,
 		xi = (tx && std::atof(tx) > 0.0 ? std::atof(tx) : 1.0) * (proton_charge >= 1 && proton_charge <= 36 ? ta_xi[proton_charge - 1] : 1.0);
+	//NOS_GRID_TA_N=a: at least a + 5 row shells whatever the basis, the per-row count of ORCA's DefGrids
+	const char* tn = tuning("NOS_GRID_TA_N");
+	const int row = proton_charge <= 2 ? 1 : proton_charge <= 10 ? 2 : proton_charge <= 18 ? 3 : proton_charge <= 36 ? 4 : proton_charge <= 54 ? 5 : proton_charge <= 86 ? 6 : 7;
 	if (use_ta)
-		num_radial = max(8, int(num_radial * ta_s));
+		num_radial = max(max(8, int(num_radial * ta_s)), tn ? std::atoi(tn) + 5 * row : 0);
 	radial_atom_grid_r_bohr_.reserve(num_radial);
 	radial_atom_grid_w_.reserve(num_radial);
 
