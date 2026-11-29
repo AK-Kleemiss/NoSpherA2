@@ -16,7 +16,8 @@ public:
 		const double alpha_min[],
 		std::ostream &file,
 		const double radial_step_scale = 1.0,
-		const bool generic_rotation = false);
+		const bool generic_rotation = false,
+		const int scheme = 0);
 
 	~AtomGrid();
 

@@ -41,6 +41,8 @@ struct GridConfiguration {
 	int angular_boost = 0;
 	//turn the Lebedev spheres off the molecular mirror planes (see AtomGrid); basin integration only
 	bool rotate_angular = false;
+	//tsc grids at accuracy 2 and 3: per-row radial and angular counts (AtomGrid scheme), -tune NOS_GRID_OLD restores the old ones
+	bool balanced = false;
 	int pbc = 0;
 	PartitionType partition_type = PartitionType::Hirshfeld;
 	bool debug = false;

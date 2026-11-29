@@ -145,9 +145,12 @@ AtomGrid::AtomGrid(const double radial_precision,
 	const double alpha_min[],
 	std::ostream &file,
 	const double radial_step_scale,
-	const bool generic_rotation)
+	const bool generic_rotation,
+	const int scheme)
 {
 	using namespace std;
+	//scheme 2/3: the balanced tsc grids of accuracy 2/3, the defaults below unless the knob is set
+	auto knob = [&](const char* k, const char* d) { const char* v = tuning(k); return v ? v : scheme ? d : nullptr; };
 	//The floor only acts inside R_Bragg/5. Up to Ar only the spherical 1s/2s2p core lives there: 6 points moved f by
 	//< 2e-10 against lebedev_low and saved 1.2-2.2x points (grid lab 05). From K on the valence d (or an ECP's
 	//pseudo-valence) reaches inside and wants lebedev_low: EMBIS on Rh with an ECP diverged with 6.
@@ -217,7 +220,7 @@ AtomGrid::AtomGrid(const double radial_precision,
 	num_radial_grid_points_ = 0;
 
 	//-tune NOS_GRID_PRUNE_C=c: the angular ramp reaches c R_Bragg/5
-	const char* tc = tuning("NOS_GRID_PRUNE_C"), * ta = tuning("NOS_GRID_TA");
+	const char* tc = knob("NOS_GRID_PRUNE_C", "5"), * ta = knob("NOS_GRID_TA", "0.01");
 	const double prune_c = tc && std::atof(tc) > 0.0 ? std::atof(tc) : 1.0;
 	const double rb = prune_c * constants::bragg_angstrom[proton_charge] / (5.0E10 * constants::a0);
 	//NOS_GRID_OUTER=k: shells beyond k R_Bragg drop NOS_GRID_OUTER_S (2) Lebedev orders, skipping 74/230/266 downwards
@@ -239,7 +242,7 @@ AtomGrid::AtomGrid(const double radial_precision,
 	const double ta_s = ta && std::atof(ta) > 0.0 ? std::atof(ta) : 1.0,
 		xi = (tx && std::atof(tx) > 0.0 ? std::atof(tx) : 1.0) * (proton_charge >= 1 && proton_charge <= 36 ? ta_xi[proton_charge - 1] : 1.0);
 	//NOS_GRID_TA_N=a: at least a + 5 row shells whatever the basis, the per-row count of ORCA's DefGrids; NOS_GRID_TA_R=b makes it a + b row, NOS_GRID_TA_H=d adds d per row past the third
-	const char* tn = tuning("NOS_GRID_TA_N"), * tr = tuning("NOS_GRID_TA_R"), * th = tuning("NOS_GRID_TA_H");
+	const char* tn = knob("NOS_GRID_TA_N", scheme == 3 ? "30" : "20"), * tr = tuning("NOS_GRID_TA_R"), * th = knob("NOS_GRID_TA_H", scheme == 3 ? "8" : nullptr);
 	const int row = proton_charge <= 2 ? 1 : proton_charge <= 10 ? 2 : proton_charge <= 18 ? 3 : proton_charge <= 36 ? 4 : proton_charge <= 54 ? 5 : proton_charge <= 86 ? 6 : 7;
 	if (use_ta)
 		num_radial = max(max(8, int(num_radial * ta_s)), tn ? std::atoi(tn) + (tr ? std::atoi(tr) : 5) * row + (th ? std::atoi(th) : 0) * max(0, row - 3) : 0);

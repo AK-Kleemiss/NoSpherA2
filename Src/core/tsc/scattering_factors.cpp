@@ -527,6 +527,7 @@ int make_atomic_grids_wrapper(
 	config.pbc = opt.pbc;
 	config.debug = opt.debug;
 	config.all_charges = opt.all_charges;
+	config.balanced = true;
 
 	GridManager local_manager(config);
 	GridManager& grid_manager = opt.grid_cache ? *opt.grid_cache : local_manager;
@@ -633,6 +634,7 @@ itsc_block calculate_scattering_factors_from_cube(
 	config.pbc = opt.pbc;
 	config.debug = opt.debug;
 	config.all_charges = opt.all_charges;
+	config.balanced = true;
 	config.no_density_eval = true;
 
 	GridManager grid_manager(config);

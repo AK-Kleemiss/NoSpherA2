@@ -1101,6 +1101,7 @@ void structure_factors::setup_grid(const occ::gto::AOBasis& aobasis) {
 	config.partition_type = share ? PartitionType::Hirshfeld : opt->partition_type;
 	config.no_density_eval = true;
 	config.spatial_order = false;
+	config.balanced = true;
 	config.pbc = opt->pbc;
 	config.debug = opt->debug;
 	config.all_charges = opt->all_charges;

@@ -19,11 +19,11 @@ XCW orbital basis set: sto-3g-basis
 Screened out 1802 unique pairs of mu, nu (33.64%) 
 GridManager: Setting up prototype grids for atom types...
 GridManager: Generating integration grids for atoms...
-GridManager: Generated total of 80442 grid points.
-GridManager: Grid pruned from 80442 to 80442 points (1e+02%)
-Total number of grid points after pruning: 80442
+GridManager: Generated total of 99070 grid points.
+GridManager: Grid pruned from 99070 to 96629 points (98%)
+Total number of grid points after pruning: 96629
 AO values calculated for all grids.
-XCW grid transform: Fourier-Bessel, L 12, 193 table nodes, 6 prototypes
+XCW grid transform: Fourier-Bessel, L 15, 275 table nodes, 6 prototypes
 More detailed output in SCF.log file...
 ____________________________________________________________________________________________________________________________
  Lambda		Criterion	GooF(F2)	R1(gt)		Total Energy		Perturbation	Target quantity		Crit(all)	R1(all)		wR2		wR2(all)

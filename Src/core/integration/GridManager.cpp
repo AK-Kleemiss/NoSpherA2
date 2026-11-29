@@ -522,7 +522,10 @@ void GridManager::setupPrototypeGrids(const WFN &wave, const ivec &atom_types, s
 		//-tune NOS_GRID_ANG=k steps both Lebedev orders up k entries, NOS_GRID_ANG_Z=z only from Z = z on and NOS_GRID_ANG_LO=j below; the table holds 32 orders, [32] is 0
 		const char* tg = tuning("NOS_GRID_ANG"), * tgz = tuning("NOS_GRID_ANG_Z"), * tgl = tuning("NOS_GRID_ANG_LO");
 		const bool heavy = !tgz || atom_type >= std::atoi(tgz);
-		const int ang_boost = config_.angular_boost + (tg && heavy ? std::atoi(tg) : 0) + (tgl && !heavy ? std::atoi(tgl) : 0);
+		//balanced tsc grids: accuracy 2 steps Z > 10 up 3 orders, accuracy 3 steps the third row 1 and Z > 18 2; NOS_GRID_ANG replaces the step
+		const int scheme = config_.balanced && (config_.accuracy == 2 || config_.accuracy == 3) && !tuning("NOS_GRID_OLD") ? config_.accuracy : 0;
+		const int row_step = atom_type <= 10 ? 0 : scheme == 2 ? 3 : scheme == 3 ? (atom_type > 18 ? 2 : 1) : 0;
+		const int ang_boost = config_.angular_boost + (tg ? (heavy ? std::atoi(tg) : 0) : row_step) + (tgl && !heavy ? std::atoi(tgl) : 0);
 		auto boosted = [&](const int n) {
 			int k = 0;
 			while (k + 1 < 32 && constants::lebedev_table[k] < n) k++;
@@ -540,7 +543,8 @@ void GridManager::setupPrototypeGrids(const WFN &wave, const ivec &atom_types, s
 			alpha_min.data(),
 			std::cout,
 			config_.radial_step_scale,
-			config_.rotate_angular
+			config_.rotate_angular,
+			scheme
 		);
 		if (config_.debug) {
 			file << std::setw(9) << atom_type << " | "

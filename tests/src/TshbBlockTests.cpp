@@ -1077,6 +1077,7 @@ static void density_following_shares(const std::string& scheme)
 	ASSERT_EQ(static_cast<int>(q.size()), w.get_ncen());
 	GridConfiguration config;
 	config.partition_type = scheme == "tfvc" ? PartitionType::TFVC : scheme == "mbis" ? PartitionType::MBIS : PartitionType::EMBIS;
+	config.balanced = true;
 	GridManager gm(config);
 	ivec atoms(w.get_ncen());
 	for (int a = 0; a < w.get_ncen(); a++) atoms[a] = a;
