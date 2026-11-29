@@ -155,6 +155,36 @@ namespace
 	}
 }
 
+//B3LYP through the product path: the exchange fraction (0.2) on the K builds of the transition densities and the
+//kernel of its semilocal part; the Davidson matches the dense matrices to 1e-8 Eh on water and formaldehyde
+TEST(TddftOccTests, B3lypProductsMatchTheDenseMatrices)
+{
+	for (const char* mol : { "water.xyz", "formaldehyde.xyz" })
+	{
+		const occ::qm::Wavefunction w = ground(mol, "b3lyp");
+		const occ::qm::cc::TDKernel k = occ::dft::td_kernel("b3lyp", w.basis, dense_grid());
+		EXPECT_NEAR(k.exchange_factor, 0.2, 1e-12);
+		for (int v = 0; v < 4; v++)
+		{
+			occ::qm::cc::TDOptions o;
+			o.tda = v < 2;
+			o.triplet = v % 2;
+			o.solver = "dense";
+			const auto r = occ::qm::cc::tddft(w, k, o);
+			o.solver = "davidson";
+			const auto rd = occ::qm::cc::tddft(w, k, o);
+			double dd = 0;
+			for (int i = 0; i < 5; i++)
+			{
+				EXPECT_NEAR(rd.roots[i].omega, r.roots[i].omega, 1e-8) << mol << " variant " << v << " root " << i;
+				EXPECT_NEAR(rd.roots[i].f, r.roots[i].f, 1e-7) << mol << " variant " << v << " f " << i;
+				dd = std::max(dd, std::abs(rd.roots[i].omega - r.roots[i].omega));
+			}
+			std::cout << "[davidson] " << mol << " b3lyp " << (o.tda ? "tda" : "rpa") << (o.triplet ? " triplet" : " singlet") << " max|dE| " << dd << " omega0 " << std::setprecision(10) << r.roots[0].omega << std::setprecision(6) << "\n";
+		}
+	}
+}
+
 TEST(TddftOccTests, WaterHfMatchesPyscf) { check("water", "hf", 1e-6, 1e-5, 1e-5); }
 TEST(TddftOccTests, FormaldehydeHfMatchesPyscf) { check("formaldehyde", "hf", 1e-6, 1e-5, 1e-5); }
 TEST(TddftOccTests, EthyleneHfMatchesPyscf) { check("ethylene", "hf", 1e-6, 1e-5, 1e-5); }
