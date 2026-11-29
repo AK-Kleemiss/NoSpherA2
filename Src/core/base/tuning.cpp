@@ -63,6 +63,7 @@ static const std::vector<std::pair<std::string, std::string>> documented_knobs =
 	{"NOS_GRID_OLD_FLOOR", "off"},
 	{"NOS_GRID_PRUNE_C=<c>", "1"},
 	{"NOS_GRID_TA=<s>", "off"},
+	{"NOS_GRID_TA_N=<a>", "off"},
 	{"NOS_GRID_TA_XI=<f>", "1"},
 	{"NOS_GRID_TA_ZMIN=<z>", "1"},
 	{"NOS_RI_GRID_ACC=<n>", "2"},
