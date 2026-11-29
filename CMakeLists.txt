@@ -865,6 +865,11 @@ add_subdirectory(
     BasisSetGenerator
     "${CMAKE_BINARY_DIR}/tools/BasisSetConverter"
 )
+#the converter runs mid-build: GCC >= 13.2 headers make <iostream> need GLIBCXX_3.4.32, which the host
+#libstdc++ may lack (Rocky 9: 3.4.29) when the conda toolchain brings a newer one. Static, as the library
+if(LINUX)
+    target_link_options(BasisSetConverter PRIVATE -static-libstdc++)
+endif()
 
 # ---------------------------------------------------------------------------
 # Function to include GoogleTest
