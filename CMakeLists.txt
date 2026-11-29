@@ -611,9 +611,11 @@ endif()
 # rewrites its CXXDependInfo.json, which recompiles all of tbb
 set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 
-#Android: oneTBB static, so the APK ships one executable and no libtbb.so.12 (a versioned SONAME
-#cannot live in jniLibs). occ's own CPMAddPackage(oneTBB) then reuses this one.
-if(ANDROID)
+#Android and Linux: oneTBB static. The APK ships one executable and no libtbb.so.12 (a versioned SONAME
+#cannot live in jniLibs); on Linux a shared libtbb built by a newer toolchain carries its GLIBCXX floor
+#(3.4.32 from the conda clang, Rocky 9 has 3.4.29). PIC from CMAKE_POSITION_INDEPENDENT_CODE, hidden in
+#libNoSpherA2.so by exports.map. occ's own CPMAddPackage(oneTBB) then reuses this one.
+if(ANDROID OR LINUX)
     include("${CMAKE_CURRENT_SOURCE_DIR}/occ/cmake/CPM.cmake")
     set(_nos_bsl ${BUILD_SHARED_LIBS})
     set(BUILD_SHARED_LIBS OFF)
@@ -861,15 +863,16 @@ endif()
 # ---------------------------------------------------------------------------
 # Basis Set Generation
 # ---------------------------------------------------------------------------
+#Linux: every target from here on (converter, launcher, library, tests) links libstdc++ statically.
+#GCC >= 13.2 headers make <iostream> need GLIBCXX_3.4.32, which the host libstdc++ may lack (Rocky 9:
+#3.4.29) when the conda toolchain brings a newer one; the converter runs mid-build and fails first
+if(LINUX)
+    add_link_options($<HOST_LINK:-static-libstdc++>)
+endif()
 add_subdirectory(
     BasisSetGenerator
     "${CMAKE_BINARY_DIR}/tools/BasisSetConverter"
 )
-#the converter runs mid-build: GCC >= 13.2 headers make <iostream> need GLIBCXX_3.4.32, which the host
-#libstdc++ may lack (Rocky 9: 3.4.29) when the conda toolchain brings a newer one. Static, as the library
-if(LINUX)
-    target_link_options(BasisSetConverter PRIVATE -static-libstdc++)
-endif()
 
 # ---------------------------------------------------------------------------
 # Function to include GoogleTest

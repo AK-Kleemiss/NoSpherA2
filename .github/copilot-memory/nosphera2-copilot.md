@@ -12,7 +12,7 @@
 - Linux quick build: `cmake --preset release-linux && cmake --build --preset release-linux`.
 - Windows quick build (from an x64 VS dev shell): `cmake --preset release-windows && cmake --build --preset release-windows`.
 - Windows/OCC integration validation: configure with `-DNOSPHERA2_BUILD_TESTS=ON` and run `ctest --preset release-windows`.
-- OCC uses shared oneTBB at runtime. Artifacts must include `tbb12.dll`, `libtbb.so*`, or `libtbb.dylib`; do not add `tbbmalloc_proxy`.
+- oneTBB is static on Linux/Android, shared on Windows/macOS: artifacts there must include `tbb12.dll` or `libtbb.dylib`; do not add `tbbmalloc_proxy`.
 
 ## Prompting Rules For This Repo
 
