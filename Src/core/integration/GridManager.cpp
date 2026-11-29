@@ -519,13 +519,14 @@ void GridManager::setupPrototypeGrids(const WFN &wave, const ivec &atom_types, s
 		err_checkf(config_.accuracy >= 0, "Negative accuracy is not defined!", std::cout);
 		// Get Lebedev grid parameters using the constexpr function
 		const auto grid_params = getLebedevGridParams(config_.accuracy, atom_type, max_l_temp);
-		//-tune NOS_GRID_ANG=k steps both Lebedev orders up k entries, NOS_GRID_ANG_Z=z only from Z = z on; the table holds 32 orders, [32] is 0
-		const char* tg = tuning("NOS_GRID_ANG"), * tgz = tuning("NOS_GRID_ANG_Z");
-		const int ang_boost = config_.angular_boost + (tg && (!tgz || atom_type >= std::atoi(tgz)) ? std::atoi(tg) : 0);
+		//-tune NOS_GRID_ANG=k steps both Lebedev orders up k entries, NOS_GRID_ANG_Z=z only from Z = z on and NOS_GRID_ANG_LO=j below; the table holds 32 orders, [32] is 0
+		const char* tg = tuning("NOS_GRID_ANG"), * tgz = tuning("NOS_GRID_ANG_Z"), * tgl = tuning("NOS_GRID_ANG_LO");
+		const bool heavy = !tgz || atom_type >= std::atoi(tgz);
+		const int ang_boost = config_.angular_boost + (tg && heavy ? std::atoi(tg) : 0) + (tgl && !heavy ? std::atoi(tgl) : 0);
 		auto boosted = [&](const int n) {
 			int k = 0;
 			while (k + 1 < 32 && constants::lebedev_table[k] < n) k++;
-			return constants::lebedev_table[std::min(31, k + ang_boost)];
+			return constants::lebedev_table[std::clamp(k + ang_boost, 0, 31)];
 		};
 
 		// Create the prototype grid with the determined parameters
