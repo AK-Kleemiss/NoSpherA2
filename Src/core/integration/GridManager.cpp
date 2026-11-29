@@ -1569,7 +1569,7 @@ void GridManager::pruneGrid() {
 		std::cout << "GridManager: Pruning grid..." << std::endl;
 	}
 
-	const double cutoff = config_.getCutoff();
+	const double cut0 = config_.getCutoff();
 	const int original_size = grid_data_.total_points;
 
 	//Choose grids to consider for pruning
@@ -1603,6 +1603,9 @@ void GridManager::pruneGrid() {
 		const int n = (*num_points)[g];
 		int p;
 		const auto &_grid = (*grid)[g];
+		//The weight alone is no bound on rho*w: next to a nucleus rho reaches ~Z^3
+		const double z = atom_type_list_[grid_proto_[g]];
+		const double cutoff = cut0 / std::max(1.0, z * z * z);
 		if (config_.debug || config_.all_charges) {
 			const double *w_Becke = _grid[GridData::GridIndex::BECKE_WEIGHT].data();
 			const double *w_TFVC = _grid[GridData::GridIndex::TFVC_WEIGHT].data();
