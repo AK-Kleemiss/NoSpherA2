@@ -100,9 +100,11 @@ first two columns are also the table `-tune list` prints (`documented_knobs` in
 | `NOS_SF_FB_EXACT` | off | Fourier-Bessel without the \|k\| interpolation table; forces every atom onto Fourier-Bessel. | `sf_kernels.cpp` |
 | `NOS_SF_FB_FORCE` | off | Fourier-Bessel for every atom, also where the direct sum would be faster. | `sf_kernels.cpp` |
 | `NOS_GRID_OLD_FLOOR` | off | `lebedev_low` as the innermost angular floor for every element, not only from K on. | `AtomGrid.cpp` |
+| `NOS_GRID_FLOOR_Z=<z>` | 18 | `lebedev_low` as the innermost angular floor only for Z > z. | `AtomGrid.cpp` |
 | `NOS_GRID_PRUNE_C=<c>` | 1 | Experimental: the angular order ramps up linearly to c·R_Bragg/5 instead of R_Bragg/5 (20 reaches 4 R_Bragg); the ramp skips the negative-weight Lebedev sets 74, 230 and 266. | `AtomGrid.cpp` |
 | `NOS_GRID_TA=<s>` | off | Experimental: Treutler–Ahlrichs M4 radial grid with s times the LMG shell count. | `AtomGrid.cpp` |
 | `NOS_GRID_TA_N=<a>` | off | Experimental: with `NOS_GRID_TA`, at least a + 5·row(Z) radial shells whatever the basis (ORCA DefGrid form); `NOS_GRID_TA=0.01` makes it the whole count. | `AtomGrid.cpp` |
+| `NOS_GRID_TA_R=<b>` | 5 | Experimental: the `NOS_GRID_TA_N` floor becomes a + b·row(Z). | `AtomGrid.cpp` |
 | `NOS_GRID_TA_XI=<f>` | 1 | Experimental: scales the Treutler–Ahlrichs ξ (tabulated H–Kr, 1 beyond). | `AtomGrid.cpp` |
 | `NOS_GRID_TA_ZMIN=<z>` | 1 | Experimental: elements below Z = z keep the log radial grid when `NOS_GRID_TA` is set. | `AtomGrid.cpp` |
 | `NOS_GRID_ANG=<k>` | 0 | Experimental: steps both Lebedev orders of every atom grid up k table entries. | `GridManager.cpp` |

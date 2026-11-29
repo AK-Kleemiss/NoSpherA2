@@ -151,8 +151,9 @@ AtomGrid::AtomGrid(const double radial_precision,
 	//The floor only acts inside R_Bragg/5. Up to Ar only the spherical 1s/2s2p core lives there: 6 points moved f by
 	//< 2e-10 against lebedev_low and saved 1.2-2.2x points (grid lab 05). From K on the valence d (or an ECP's
 	//pseudo-valence) reaches inside and wants lebedev_low: EMBIS on Rh with an ECP diverged with 6.
-	//-tune NOS_GRID_OLD_FLOOR restores lebedev_low everywhere.
-	const int min_num_angular_points_closest = proton_charge > 18 || tuning("NOS_GRID_OLD_FLOOR")
+	//-tune NOS_GRID_OLD_FLOOR restores lebedev_low everywhere, NOS_GRID_FLOOR_Z=z from Z > z on.
+	const char* tfz = tuning("NOS_GRID_FLOOR_Z");
+	const int min_num_angular_points_closest = proton_charge > (tfz ? std::atoi(tfz) : 18) || tuning("NOS_GRID_OLD_FLOOR")
 		? constants::get_closest_num_angular(min_num_angular_points) : constants::lebedev_table[0];
 	const int max_num_angular_points_closest =
 		constants::get_closest_num_angular(max_num_angular_points);
@@ -237,11 +238,11 @@ AtomGrid::AtomGrid(const double radial_precision,
 	const bool use_ta = ta && (!tz || proton_charge >= std::atoi(tz));
 	const double ta_s = ta && std::atof(ta) > 0.0 ? std::atof(ta) : 1.0,
 		xi = (tx && std::atof(tx) > 0.0 ? std::atof(tx) : 1.0) * (proton_charge >= 1 && proton_charge <= 36 ? ta_xi[proton_charge - 1] : 1.0);
-	//NOS_GRID_TA_N=a: at least a + 5 row shells whatever the basis, the per-row count of ORCA's DefGrids
-	const char* tn = tuning("NOS_GRID_TA_N");
+	//NOS_GRID_TA_N=a: at least a + 5 row shells whatever the basis, the per-row count of ORCA's DefGrids; NOS_GRID_TA_R=b makes it a + b row
+	const char* tn = tuning("NOS_GRID_TA_N"), * tr = tuning("NOS_GRID_TA_R");
 	const int row = proton_charge <= 2 ? 1 : proton_charge <= 10 ? 2 : proton_charge <= 18 ? 3 : proton_charge <= 36 ? 4 : proton_charge <= 54 ? 5 : proton_charge <= 86 ? 6 : 7;
 	if (use_ta)
-		num_radial = max(max(8, int(num_radial * ta_s)), tn ? std::atoi(tn) + 5 * row : 0);
+		num_radial = max(max(8, int(num_radial * ta_s)), tn ? std::atoi(tn) + (tr ? std::atoi(tr) : 5) * row : 0);
 	radial_atom_grid_r_bohr_.reserve(num_radial);
 	radial_atom_grid_w_.reserve(num_radial);
 
