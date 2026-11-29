@@ -38,6 +38,14 @@ else()
     set(NOSPHERA2_OPENBLAS OFF)
 endif()
 
+#Windows x64: static CRT (/MT) in every target, so no output needs the VC redistributable (Olex2 installs
+#14.40, older than the STL we compile against); the default also reaches libxc's and gtest's older policy
+#ranges. ARM64 keeps /MD for ArmPL.
+if(MSVC AND NOT NOSPHERA2_OPENBLAS)
+    set(CMAKE_POLICY_DEFAULT_CMP0091 NEW)
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+endif()
+
 option(NOSPHERA2_BUILD_TESTS "Build NoSpherA2 tests" OFF)
 option(NOSPHERA2_DEPENDENCIES_ONLY "Build dependencies without building NoSpherA2" OFF)
 option(NOSPHERA2_PROFILE_SYMBOLS "Release code with a PDB, so VTune and the VS profiler resolve functions (scripts/profile_cpu.ps1)" OFF)
@@ -611,23 +619,20 @@ endif()
 # rewrites its CXXDependInfo.json, which recompiles all of tbb
 set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 
-#Android and Linux: oneTBB static. The APK ships one executable and no libtbb.so.12 (a versioned SONAME
-#cannot live in jniLibs); on Linux a shared libtbb built by a newer toolchain carries its GLIBCXX floor
-#(3.4.32 from the conda clang, Rocky 9 has 3.4.29). PIC from CMAKE_POSITION_INDEPENDENT_CODE, hidden in
-#libNoSpherA2.so by exports.map. occ's own CPMAddPackage(oneTBB) then reuses this one.
-if(ANDROID OR LINUX)
-    include("${CMAKE_CURRENT_SOURCE_DIR}/occ/cmake/CPM.cmake")
-    set(_nos_bsl ${BUILD_SHARED_LIBS})
-    set(BUILD_SHARED_LIBS OFF)
-    CPMAddPackage(
-        NAME oneTBB
-        GITHUB_REPOSITORY "uxlfoundation/oneTBB"
-        VERSION "2022.2.0"
-        OPTIONS "TBB_TEST OFF" "TBB_EXAMPLES OFF" "TBB_STRICT OFF" "BUILD_SHARED_LIBS OFF"
-                "TBB_DISABLE_HWLOC_AUTOMATIC_SEARCH ON"
-    )
-    set(BUILD_SHARED_LIBS ${_nos_bsl})
-endif()
+#oneTBB static everywhere, so no tbb12.dll / libtbb.12.dylib / libtbb.so.12 ships. The APK cannot carry a
+#versioned SONAME in jniLibs; on Linux a shared libtbb built by a newer toolchain carries its GLIBCXX floor
+#(3.4.32 from the conda clang, Rocky 9 has 3.4.29); on Windows it would be the one /MD module left. PIC from
+#CMAKE_POSITION_INDEPENDENT_CODE, hidden in the library by exports.map / exports_macos.txt. occ's own
+#CPMAddPackage(oneTBB) then reuses this one.
+include("${CMAKE_CURRENT_SOURCE_DIR}/occ/cmake/CPM.cmake")
+set(BUILD_SHARED_LIBS OFF)
+CPMAddPackage(
+    NAME oneTBB
+    GITHUB_REPOSITORY "uxlfoundation/oneTBB"
+    VERSION "2022.2.0"
+    OPTIONS "TBB_TEST OFF" "TBB_EXAMPLES OFF" "TBB_STRICT OFF" "BUILD_SHARED_LIBS OFF"
+            "TBB_DISABLE_HWLOC_AUTOMATIC_SEARCH ON"
+)
 
 set(USE_SYSTEM_LIBCINT ON)
 set(BUILD_FPIC ON)
@@ -884,8 +889,12 @@ function(enable_googletests)
     googletest
     URL https://github.com/google/googletest/archive/03597a01ee50ed33e9dfd640b249b4be3799d395.zip
     )
-    # For Windows: Prevent overriding the parent project's compiler/linker settings
-    set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
+    #Windows: gtest follows CMAKE_MSVC_RUNTIME_LIBRARY (/MT) where it is set, the shared CRT elsewhere
+    if(DEFINED CMAKE_MSVC_RUNTIME_LIBRARY)
+        set(gtest_force_shared_crt OFF CACHE BOOL "" FORCE)
+    else()
+        set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
+    endif()
     FetchContent_MakeAvailable(googletest)
     #gtest builds with -WX on clang-cl too, and clang 20 flags its char8_t printer
     if(MSVC AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang")

@@ -264,7 +264,7 @@ if(NOSPHERA2_USE_HIP)
     endif()
     if(NOSPHERA2_HIP_CLANG)
         #MSVC host: each .cu becomes an object through ROCm's clang, with the same runtime
-        #library as the rest of the build (-fms-runtime-lib is clang's /MD), and the object
+        #library as the rest of the build (-fms-runtime-lib=static is clang's /MT), and the object
         #joins the archive like one cl.exe produced. The depfile keeps a header edit
         #rebuilding the kernels under Ninja; the launcher is sccache when the CI sets it.
         set(_hip_arch_flags "")
@@ -287,7 +287,7 @@ if(NOSPHERA2_USE_HIP)
                 COMMAND ${CMAKE_HIP_COMPILER_LAUNCHER} "${NOSPHERA2_HIP_CLANG}"
                     -x hip ${_hip_arch_flags} -std=c++17
                     "$<IF:$<CONFIG:Debug>,-O0,-O3>" "$<$<CONFIG:Debug>:-g>"
-                    "-fms-runtime-lib=$<IF:$<CONFIG:Debug>,dll_dbg,dll>"
+                    "-fms-runtime-lib=$<IF:$<CONFIG:Debug>,static_dbg,static>"
                     -DNOSPHERA2_USE_GPU -DNOSPHERA2_USE_HIP -D__HIP_PLATFORM_AMD__=1 ${_hip_ns_flags}
                     ${_hip_inc_flags} -I "${PROJECT_SOURCE_DIR}/Src"
                     -isystem "${hip_INCLUDE_DIR}"

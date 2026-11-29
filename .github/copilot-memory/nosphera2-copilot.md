@@ -12,7 +12,8 @@
 - Linux quick build: `cmake --preset release-linux && cmake --build --preset release-linux`.
 - Windows quick build (from an x64 VS dev shell): `cmake --preset release-windows && cmake --build --preset release-windows`.
 - Windows/OCC integration validation: configure with `-DNOSPHERA2_BUILD_TESTS=ON` and run `ctest --preset release-windows`.
-- oneTBB is static on Linux/Android, shared on Windows/macOS: artifacts there must include `tbb12.dll` or `libtbb.dylib`; do not add `tbbmalloc_proxy`.
+- oneTBB is static on every platform, so artifacts carry no TBB library; Windows x64 is `/MT` throughout (only `libiomp5md.dll` ships beside it); do not add `tbbmalloc_proxy`.
+- A `/MT` NoSpherA2.dll has its own CRT environment, copied at load: read or set variables a host changes later (`RAYON_NUM_THREADS`) through `GetEnvironmentVariableA`/`SetEnvironmentVariableA`, not `getenv`/`_putenv`.
 
 ## Prompting Rules For This Repo
 

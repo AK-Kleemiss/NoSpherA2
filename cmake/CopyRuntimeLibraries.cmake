@@ -82,7 +82,7 @@ function(nosphera2_copy_runtime_libraries target)
         )
     endif()
 
-    # static TBB (Linux) is inside the binary: nothing to ship for it
+    # static TBB (the top-level CMakeLists.txt) is inside the binary: nothing to ship for it
     get_target_property(_tbb_type TBB::tbb TYPE)
     unset(_copy_commands)
     if(NOT _tbb_type STREQUAL "STATIC_LIBRARY")
