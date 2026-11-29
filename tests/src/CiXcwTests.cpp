@@ -6,6 +6,9 @@
 
 #include "core/base/convenience.h"
 #include "core/xcw/CI_XCW_solver.h"
+#include "core/xcw/xcw_population.h"
+#include <occ/qm/cc/tddft.h>
+#include <random>
 #include "core/xcw/structure_factors.h"
 #include "core/xcw/SCF_solver.h"
 #include "core/wfn/basis_set.h"
@@ -314,4 +317,66 @@ TEST(CiXcwTests, TwistedEthyleneWeightsMoveTowardsTheGeneratingOnes)
 	EXPECT_LT(dev1, 0.1 * dev0);
 	EXPECT_NEAR(rows.back().doubly, d_true, 2e-3);
 	for (int k = 1; k < static_cast<int>(rows.size()); k++) EXPECT_LE(std::abs(rows[k].doubly - d_true), std::abs(rows[k - 1].doubly - d_true) + 1e-6);
+}
+
+namespace
+{
+	//Water (sto-3g) in a 7 A box: F^2 of (1 - p) D0 + p D_exc, D_exc the unrelaxed CIS density of the first singlet, with
+	//noise of rel_noise I when given; the fitted p from p = 0
+	population_fit population_case(const double p_true, const double rel_noise, double& dcrit_fd, double& dcrit_P)
+	{
+		p1_box box("h2o", 7.0, { { "O1", "O", 0, 0, 0.1173 }, { "H1", "H", 0, 0.7572, -0.4692 }, { "H2", "H", 0, -0.7572, -0.4692 } });
+		box.write_hkl(0.8);
+		std::vector<i3> rows;
+		vec I;
+		dMatrix2 D0, Dx;
+		{
+			sf_setup s0(box);
+			const occ::qm::Wavefunction w = rhf(s0.basis);
+			occ::qm::cc::TDOptions o;
+			o.tda = true;
+			o.nroots = 1;
+			const occ::qm::cc::TDResult td = occ::qm::cc::tddft(w, occ::qm::cc::TDKernel{}, o);
+			const int no = td.n_occ, nmo = no + td.n_vir, nbf = static_cast<int>(w.mo.C.rows());
+			const occ::Mat d0 = w.mo.C.leftCols(no) * w.mo.C.leftCols(no).transpose();
+			const occ::Mat dx = d0 + 0.5 * w.mo.C * occ::qm::cc::td_difference_density(td.roots[0], no, nmo) * w.mo.C.transpose();
+			D0 = to_dm(d0);
+			Dx = to_dm(dx);
+			dMatrix2 D(nbf, nbf);
+			for (int i = 0; i < nbf; i++)
+				for (int j = 0; j < nbf; j++) D(i, j) = (1.0 - p_true) * d0(i, j) + p_true * dx(i, j);
+			s0.sf->calc_F_calc(D);
+			rows.assign(s0.sf->scatter_data.hkl.begin(), s0.sf->scatter_data.hkl.end());
+			std::mt19937 gen(11);
+			std::normal_distribution<double> nd;
+			for (size_t r = 0; r < rows.size(); r++) {
+				const double i0 = std::norm(s0.sf->scatter_data.F_calc[r]);
+				I.push_back(i0 * (1.0 + rel_noise * nd(gen)));
+			}
+		}
+		box.write_hkl(0.8, rows, I);
+		sf_setup s(box);
+		sf_coupling coupling(*s.sf);
+		double g = 0, gp = 0, gm = 0;
+		const double h = 1e-5, x = 0.2;
+		const double cp = population_criterion(coupling, D0, Dx, x + h, gp), cm = population_criterion(coupling, D0, Dx, x - h, gm);
+		population_criterion(coupling, D0, Dx, x, g);
+		dcrit_fd = (cp - cm) / (2 * h);
+		dcrit_P = g;
+		return fit_population(coupling, D0, Dx);
+	}
+}
+
+//The population fit recovers p = 0.05 and 0.3 from noise-free F^2 (two-decimal intensities) to 1e-5 and from F^2 with
+//1 % Gaussian noise to 5e-3; d criterion / dp from P matches central differences to 1e-5 relative
+TEST(CiXcwTests, ExcitedStatePopulationIsRecovered)
+{
+	for (int k = 0; k < 4; k++) {
+		const double p_true = k < 2 ? 0.05 : 0.3, noise = k % 2 ? 0.01 : 0.0;
+		double fd = 0, fp = 0;
+		const population_fit r = population_case(p_true, noise, fd, fp);
+		std::cerr << "population: p_true " << p_true << ", noise " << noise << ": p = " << std::setprecision(8) << r.p << ", criterion " << r.criterion << ", " << r.iterations << " evaluations; dcrit/dp " << fp << " vs central difference " << fd << std::endl;
+		EXPECT_NEAR(fp / fd, 1.0, 1e-5);
+		EXPECT_NEAR(r.p, p_true, noise == 0.0 ? 1e-5 : 5e-3);
+	}
 }
