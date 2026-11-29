@@ -136,8 +136,8 @@ SCF: CIS / TDA and TDHF / RPA on HF, TDA and RPA on the functional named by `td_
 hybrids; range-separated and meta-GGA functionals are refused, their kernels are not implemented), singlets or with
 `td_triplet = true` triplets. The `-occ` wavefunction is the natural orbitals of the unrelaxed density of root
 `td_root`, D = D0 + dD with dD_ab = sum_i (X_ia X_ib + Y_ia Y_ib), dD_ij = -sum_a (X_ia X_ja + Y_ia Y_ja); the log
-lists every root with its excitation energy and oscillator strength. No orbital response (Z-vector): the relaxed
-density is not implemented.
+lists every root with its excitation energy and oscillator strength. With `td_relaxed = true` the relaxed
+(Z-vector, Furche-Ahlrichs) density of a singlet root is used instead.
 
 The MP2/MPn/CC natural orbitals are not written to a file, so the analysis tools (`-fba`, `-nbo`, `-eli_analysis`,
 `-topology`) cannot read them. `-fchk` does write the wavefunction, but an fchk has no occupation field and the
@@ -185,7 +185,7 @@ correlated value with no further approximation.
 | delocalisation index DI and localisation index λ | **exact** with an ORCA determinant print beside the gbw (below) or occ's `.ci_rdm2` beside the molden, else **approximate**: Müller pair density, √(n_i n_j) | the exact DI needs the 2-RDM; see [section 9](#9-how-good-the-müller-di-is) |
 | ELI-D, ELI-q (and their α/β/triplet members) | **approximate**: the single-determinant formulas evaluated with the natural orbitals and their occupations; the log prints a WARNING when no 2-RDM was found | the correlated ELI needs the 2-RDM |
 | RGBI | **approximate**: a 1-RDM bond index on the natural orbitals | no 2-RDM behind it |
-| excited-state density (occ CIS / TDA / TD-DFT) | **approximate**: unrelaxed (no Z-vector orbital response); exact for the CIS wavefunction itself | the relaxed density needs the Z-vector, not implemented |
+| excited-state density (occ CIS / TDA / TD-DFT) | unrelaxed by default (exact for the CIS wavefunction itself); `td_relaxed = true` gives the relaxed (Z-vector) density of a singlet root | relaxed dipoles agree with PySCF finite-field derivatives to 1e-7 (HF) / 1e-6 (PBE, PBE0) |
 | range-separated or meta-GGA TD-DFT | **refused**, with a message | their response kernels are not implemented in occ |
 | E2 (second-order donor-acceptor energies) | **refused**, with a message | natural orbitals have no orbital energies; replaced by the density transfer and E2(D) ([section 7](#7-e2d-and-the-reference-scf--nbo_ref)) |
 | NRT | fed by E2(D) instead of E2 | |

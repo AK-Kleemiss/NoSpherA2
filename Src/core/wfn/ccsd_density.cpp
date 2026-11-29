@@ -212,6 +212,8 @@ occ::qm::cc::TDResult td_from_occ_input(const std::string &toml_path, occ::io::O
 	o.solver = occ::util::to_lower_copy(t["td_solver"].value_or(o.solver));
 	err_checkf(o.solver == "auto" || o.solver == "dense" || o.solver == "davidson", "td_solver must be auto, dense or davidson", log);
 	o.tda = method == "cis" || method == "tda";
+	const bool relaxed = t["td_relaxed"].value_or(false);
+	err_checkf(!relaxed || !o.triplet, "td_relaxed needs a singlet root (td_triplet = false)", log);
 	const std::string func = method == "cis" || method == "tdhf" ? "hf" : occ::util::to_lower_copy(t["td_functional"].value_or(std::string("hf")));
 	err_checkf(config.electronic.multiplicity == 1 && config.electronic.spinorbital_kind == occ::qm::SpinorbitalKind::Restricted,
 		"CIS/TDA/TD-DFT needs a closed-shell reference (multiplicity = 1, not unrestricted)", log);
@@ -221,20 +223,31 @@ occ::qm::cc::TDResult td_from_occ_input(const std::string &toml_path, occ::io::O
 	occ::qm::cc::TDResult r;
 	occ::qm::cc::TDKernel kernel;
 	occ::Mat dD;
+	int z_it = 0;
 	try {
 		kernel = occ::dft::td_kernel(func, scf.basis, config.method.dft_grid);
 		r = occ::qm::cc::tddft(scf, kernel, o);
-		dD = scf.mo.C * occ::qm::cc::td_difference_density(r.roots[r.root], r.n_occ, r.n_occ + r.n_vir) * scf.mo.C.transpose();
+		dD = relaxed ? occ::qm::cc::td_relaxed_difference_density(scf, kernel, r.roots[r.root], 1e-9, &z_it)
+			: occ::Mat(scf.mo.C * occ::qm::cc::td_difference_density(r.roots[r.root], r.n_occ, r.n_occ + r.n_vir) * scf.mo.C.transpose());
 	}
 	catch (const std::exception &e) { err_checkf(false, e.what(), log); }
 	const occ::Mat Co = scf.mo.C.leftCols(r.n_occ), Cv = scf.mo.C.rightCols(r.n_vir), D0 = 2.0 * Co * Co.transpose();
+	//the relaxed density's natural orbitals: C^T S (D0 + dD) S C in the orthonormal MOs
+	if (relaxed) {
+		const occ::Mat SC = occ::qm::HartreeFock(scf.basis).compute_overlap_matrix() * scf.mo.C;
+		Eigen::SelfAdjointEigenSolver<occ::Mat> nat(SC.transpose() * (D0 + dD) * SC);
+		r.occupations = nat.eigenvalues().reverse();
+		r.natural.mo.C = scf.mo.C * nat.eigenvectors().rowwise().reverse();
+		r.natural.mo.occupation = 0.5 * r.occupations;
+		r.natural.mo.D = 0.5 * r.natural.mo.C * r.occupations.asDiagonal() * r.natural.mo.C.transpose();
+	}
 	log << "\n" << (o.tda ? "TDA" : "RPA") << " " << (o.triplet ? "triplet" : "singlet") << " excitations of " << func << " (" << r.n_occ << " x " << r.n_vir << " pairs, " << r.solver;
 	if (r.solver == "davidson") log << ": " << r.info.iterations << " iterations, " << r.info.products << " products";
 	log << "):\n";
 	for (size_t k = 0; k < r.roots.size(); k++)
 		log << "  root " << k << ": " << std::fixed << std::setprecision(8) << r.roots[k].omega << " Eh = " << std::setprecision(4) << r.roots[k].omega * 27.211386245988
 			<< " eV, f = " << std::setprecision(6) << r.roots[k].f << (static_cast<int>(k) == r.root ? "  (density)" : "") << "\n";
-	log << "  unrelaxed density of root " << r.root << ", natural occupations either side of the ground state's gap: " << std::setprecision(6) << r.occupations(r.n_occ - 1) << " " << r.occupations(r.n_occ) << "\n";
+	log << "  " << (relaxed ? "relaxed (Z-vector, " + std::to_string(z_it) + " CG iterations)" : std::string("unrelaxed")) << " density of root " << r.root << ", natural occupations either side of the ground state's gap: " << std::setprecision(6) << r.occupations(r.n_occ - 1) << " " << r.occupations(r.n_occ) << "\n";
 	//the natural orbitals and the root's transition and difference densities beside the toml
 	std::filesystem::path base(toml_path);
 	base.replace_extension("");

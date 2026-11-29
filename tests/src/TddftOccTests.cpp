@@ -217,6 +217,60 @@ TEST(TddftOccTests, MethylRadicalUhfMatchesPyscf) { check_uks("hf", 1e-7); }
 TEST(TddftOccTests, MethylRadicalUksPbeMatchesPyscf) { check_uks("pbe", 2e-6); }
 TEST(TddftOccTests, MethylRadicalUksPbe0MatchesPyscf) { check_uks("pbe0", 2e-6); }
 
+namespace
+{
+	std::map<std::string, std::map<std::string, double>> read_relaxed()
+	{
+		std::map<std::string, std::map<std::string, double>> r;
+		std::ifstream in(td_dir() / "ref_water_relaxed.txt");
+		for (std::string line; std::getline(in, line);)
+		{
+			std::stringstream l(line);
+			std::string key, k;
+			double v;
+			l >> key;
+			while (l >> k >> v) r[key][k] = v;
+		}
+		return r;
+	}
+
+	double dz_of(const occ::qm::Wavefunction& w, const occ::Mat& dP)
+	{
+		occ::qm::IntegralEngine engine(w.basis);
+		occ::qm::MolecularOrbitals m = w.mo;
+		m.D = dP;
+		return -0.5 * engine.multipole(1, m)(2);
+	}
+}
+
+//The Z-vector relaxed difference density of water's first singlet (HF to 1e-7, PBE and PBE0 to 1e-6: the grids): tr(dP z) equals d omega / dF_z of PySCF's
+//finite-field roots (tests/tddft_occ/tddft_relaxed_reference.py), and the unrelaxed one PySCF's unrelaxed value
+TEST(TddftOccTests, RelaxedDensityMatchesFiniteField)
+{
+	const auto ref = read_relaxed();
+	ASSERT_FALSE(ref.empty());
+	for (const char* method : { "hf", "pbe", "pbe0" })
+	{
+		const occ::qm::Wavefunction w = ground("water.xyz", method);
+		const occ::qm::cc::TDKernel k = occ::dft::td_kernel(method, w.basis, dense_grid());
+		for (const char* kind : { "tda", "rpa" })
+		{
+			occ::qm::cc::TDOptions o;
+			o.tda = std::string(kind) == "tda";
+			o.nroots = 3;
+			const occ::qm::cc::TDResult r = occ::qm::cc::tddft(w, k, o);
+			int it = 0;
+			const occ::Mat dP = occ::qm::cc::td_relaxed_difference_density(w, k, r.roots[0], 1e-9, &it);
+			const occ::Mat du = w.mo.C * occ::qm::cc::td_difference_density(r.roots[0], r.n_occ, r.n_occ + r.n_vir) * w.mo.C.transpose();
+			const auto& e = ref.at(std::string(method) + "_" + kind);
+			const double rel = dz_of(w, dP), unrel = dz_of(w, du);
+			std::cout << "[relaxed] water " << method << " " << kind << " omega " << r.roots[0].omega << " (PySCF " << e.at("omega") << ") relaxed dz " << std::setprecision(10) << rel << " (finite field " << e.at("relaxed_dz") << ") unrelaxed " << unrel << " (" << e.at("unrelaxed_dz") << "), " << it << " CG iterations" << std::setprecision(6) << "\n";
+			EXPECT_NEAR(unrel, e.at("unrelaxed_dz"), 1e-6) << method << " " << kind;
+			EXPECT_NEAR(rel, e.at("relaxed_dz"), std::string(method) == "hf" ? 1e-7 : 1e-6) << method << " " << kind;
+		}
+	}
+}
+
 //B3LYP through the product path: the exchange fraction (0.2) on the K builds of the transition densities and the
 //kernel of its semilocal part; the Davidson matches the dense matrices to 1e-8 Eh on water and formaldehyde
 TEST(TddftOccTests, B3lypProductsMatchTheDenseMatrices)
@@ -392,4 +446,27 @@ TEST(TddftOccTests, DavidsonCostOnDecane)
 			std::cout << std::setprecision(6) << std::endl;
 		}
 	}
+}
+
+//td_relaxed = true: the -occ route writes the relaxed density (CIS on water, so no grid enters): the exported dD gives
+//PySCF's finite-field d omega / dF_z to 2e-6 (the toml's default SCF convergence, 6e-7 off) and its natural orbitals hold the 10 electrons
+TEST(TddftOccTests, RelaxedKeySelectsTheZVectorDensity)
+{
+	const fs::path dir = fs::temp_directory_path() / ("nos_tddft_relaxed_" + std::to_string(std::chrono::high_resolution_clock::now().time_since_epoch().count()));
+	fs::create_directories(dir);
+	fs::copy_file(td_dir() / "water.xyz", dir / "water.xyz");
+	std::ofstream(dir / "w.toml") << "threads = 2\n[scf]\ninput = \"" << (dir / "water.xyz").generic_string()
+		<< "\"\nmethod = \"cis\"\nbasis = \"def2-svp\"\nmultiplicity = 1\nspherical = true\ntd_roots = 3\ntd_relaxed = true\n";
+	const occ::io::OccInput config = occ::io::read_occ_input_file((dir / "w.toml").string());
+	std::ostringstream log;
+	const occ::qm::cc::TDResult r = td_from_occ_input((dir / "w.toml").string(), config, log);
+	WFN wave(dir / "w.molden");
+	TdDensity t;
+	std::ostringstream llog;
+	ASSERT_TRUE(load_td_density(wave, t, llog)) << llog.str();
+	EXPECT_NE(log.str().find("relaxed (Z-vector"), std::string::npos) << log.str();
+	EXPECT_NEAR(dz_of(r.natural, t.dD), read_relaxed().at("hf_tda").at("relaxed_dz"), 2e-6);
+	EXPECT_NEAR(r.occupations.sum(), 10.0, 1e-8);
+	std::error_code ec;
+	fs::remove_all(dir, ec);
 }
