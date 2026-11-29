@@ -478,9 +478,10 @@ void GridManager::setupPrototypeGrids(const WFN &wave, const ivec &atom_types, s
 		unsigned int max_l = 0;
 		vec alpha_min(12, 1e8);  //l here is the true l + 1 and the AtomGrid constructor reads alpha_min up to max_l inclusive, so l = 10 reads [11]
 
+		int core = 0;
 		for (int i = 0; i < wave.get_ncen(); i++) {
 			if (wave.get_atom_charge(i) != atom_type) continue;
-
+			core = std::max(core, wave.get_atom_ECP_electrons(i));
 			for (int b = 0; b < wave.get_nex(); b++) {
 				if (wave.get_center(b) != i + 1) continue;
 
@@ -544,7 +545,8 @@ void GridManager::setupPrototypeGrids(const WFN &wave, const ivec &atom_types, s
 			std::cout,
 			config_.radial_step_scale,
 			config_.rotate_angular,
-			scheme
+			scheme,
+			core
 		);
 		if (config_.debug) {
 			file << std::setw(9) << atom_type << " | "

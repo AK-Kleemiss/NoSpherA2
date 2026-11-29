@@ -115,6 +115,8 @@ first two columns are also the table `-tune list` prints (`documented_knobs` in
 | `NOS_GRID_ANG_LO=<j>` | 0 | Experimental: steps the Lebedev orders of elements below `NOS_GRID_ANG_Z` by j entries (negative = fewer points). | `GridManager.cpp` |
 | `NOS_GRID_OUTER=<k>` | off | Experimental: radial shells beyond k·R_Bragg use the Lebedev order `NOS_GRID_OUTER_S` entries below the maximum (never 74, 230 or 266, never below the floor). | `AtomGrid.cpp` |
 | `NOS_GRID_OUTER_S=<s>` | 2 | Experimental: Lebedev table steps `NOS_GRID_OUTER` drops. | `AtomGrid.cpp` |
+| `NOS_GRID_ECP=<r>` | off | Experimental: at tsc accuracy 2/3 an ECP atom sizes its radial grid by the row of its Z − n_core electrons, at least row r (3); implies `NOS_GRID_ECP_CORE`. | `AtomGrid.cpp`, `GridManager.cpp` |
+| `NOS_GRID_ECP_CORE` | off | Experimental: MBIS and EMBIS take the restored spherical ECP core off the molecular grid and integrate it on a 400-point radial grid of its own atom (EMBIS: times a 110-point Lebedev sphere). | `AtomGrid.cpp` |
 | `NOS_RI_GRID_ACC=<n>` | 2 | Accuracy of the partition grid behind the RI multipole restraints, which ignores `-acc`. | `integrator.cpp` |
 | `NOS_MBIS_BECKE` | off | MBIS/EMBIS moments summed over every grid with Becke weights instead of each atom's own grid with the atom weights. | `AtomGrid.cpp`, `GridManager.cpp` |
 | `NOS_EXP_CRT` | off | The CRT `exp` in MBIS/EMBIS instead of the four-wide `exp_kernel` (within 1 ulp). | `AtomGrid.cpp` |

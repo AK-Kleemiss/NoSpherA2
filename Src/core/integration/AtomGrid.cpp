@@ -146,7 +146,8 @@ AtomGrid::AtomGrid(const double radial_precision,
 	std::ostream &file,
 	const double radial_step_scale,
 	const bool generic_rotation,
-	const int scheme)
+	const int scheme,
+	const int core_electrons)
 {
 	using namespace std;
 	//scheme 2/3: the balanced tsc grids of accuracy 2/3, the defaults below unless the knob is set
@@ -244,7 +245,10 @@ AtomGrid::AtomGrid(const double radial_precision,
 		xi = (tx && std::atof(tx) > 0.0 ? std::atof(tx) : 1.0) * (proton_charge >= 1 && proton_charge <= 36 ? ta_xi[proton_charge - 1] : 1.0);
 	//NOS_GRID_TA_N=a: at least a + 5 row shells whatever the basis, the per-row count of ORCA's DefGrids; NOS_GRID_TA_R=b makes it a + b row, NOS_GRID_TA_H=d adds d per row past the third
 	const char* tn = knob("NOS_GRID_TA_N", scheme == 3 ? "30" : "20"), * tr = tuning("NOS_GRID_TA_R"), * th = knob("NOS_GRID_TA_H", scheme == 3 ? "3" : nullptr);
-	const int row = proton_charge <= 2 ? 1 : proton_charge <= 10 ? 2 : proton_charge <= 18 ? 3 : proton_charge <= 36 ? 4 : proton_charge <= 54 ? 5 : proton_charge <= 86 ? 6 : 7;
+	//NOS_GRID_ECP=r: an ECP atom takes the row of its Z - n_core electrons, at least row r (3)
+	const char* te = scheme ? tuning("NOS_GRID_ECP") : nullptr;
+	const int ze = te && core_electrons > 0 ? proton_charge - core_electrons : proton_charge;
+	const int row = max(te && core_electrons > 0 ? (std::atoi(te) > 1 ? std::atoi(te) : 3) : 1, ze <= 2 ? 1 : ze <= 10 ? 2 : ze <= 18 ? 3 : ze <= 36 ? 4 : ze <= 54 ? 5 : ze <= 86 ? 6 : 7);
 	if (use_ta)
 		num_radial = max(max(8, int(num_radial * ta_s)), tn ? std::atoi(tn) + (tr ? std::atoi(tr) : 5) * row + (th ? std::atoi(th) : 0) * max(0, row - 3) : 0);
 	radial_atom_grid_r_bohr_.reserve(num_radial);
@@ -1080,6 +1084,37 @@ struct anderson_mix {
 	void reset() { x.clear(); g.clear(); }
 };
 
+//-tune NOS_GRID_ECP_CORE (or NOS_GRID_ECP): MBIS/EMBIS take the spherical ECP core of an atom off the molecular grid and hand it
+//to that atom's own shells on r = e^x, x uniform from ln 1e-5 to ln 40 bohr, weights 4 pi r^3 h rho_core(r)
+static bool ECP_core_grid(const WFN &wavy, vec2 &core_r, vec2 &core_w, const bool debug, std::ostream &file)
+{
+	if (!tuning("NOS_GRID_ECP_CORE") && !tuning("NOS_GRID_ECP"))
+		return false;
+	const int ncen = wavy.get_ncen(), n = 400;
+	const double x0 = log(1E-5), h = (log(40.0) - x0) / (n - 1);
+	core_r.assign(ncen, vec());
+	core_w.assign(ncen, vec());
+	for (int j = 0; j < ncen; j++) {
+		const int ecp = wavy.get_atom_ECP_electrons(j), c = wavy.get_atom_charge(j);
+		if (ecp == 0)
+			continue;
+		Thakkar core(c, wavy.get_ECP_mode());
+		Spherical_Gaussian_Density corr(c, wavy.get_ECP_mode());
+		double sum = 0.0;
+		for (int k = 0; k < n; k++) {
+			const double r = exp(x0 + k * h), w = constants::FOUR_PI * r * r * r * h * (core.get_core_density(r, ecp) + corr.get_radial_density(r));
+			if (abs(w) < 1E-16)
+				continue;
+			core_r[j].push_back(r);
+			core_w[j].push_back(w);
+			sum += w;
+		}
+		if (debug)
+			file << "ECP core of atom " << j << ": " << core_r[j].size() << " radial points, " << sum << " electrons\n";
+	}
+	return true;
+}
+
 // grids here are the total_grid in the SF calculator functions, just as a not to myself and future me
 //Implemented according to the modified Multiwfn version by FJR and Anker
 std::vector<std::pair<vec, vec>> make_MBIS_vectors(
@@ -1128,6 +1163,11 @@ std::vector<std::pair<vec, vec>> make_MBIS_vectors(
 	const bool becke = tuning("NOS_MBIS_BECKE") != nullptr;
 	//NOS_EXP_CRT: the CRT exp instead of exp_kernel, to measure the two against each other
 	const bool crt_exp = tuning("NOS_EXP_CRT") != nullptr;
+	vec2 core_r, core_w;
+	const bool core1d = ECP_core_grid(wavy, core_r, core_w, debug, file);
+	if (core1d)
+		for (int j = 0; j < ncen; j++)
+			ECP_els[j] = 0;
 	for (size_t it = 0; it < 2000; it++) {
 		if (sweeps) *sweeps = static_cast<int>(it) + 1;
 		const sp_vec last_input = anderson > 0 ? copy_of_input : sp_vec();
@@ -1178,7 +1218,7 @@ std::vector<std::pair<vec, vec>> make_MBIS_vectors(
 						dist_j = &dists[j];
 						*dist_j = std::sqrt(dist_sq);
 						ECP_els_j = &ECP_els[j];
-						if (atoms[j].get_ECP_electrons() > 0) {
+						if (*ECP_els_j > 0) {
 							density += (ECP_electron_helper[j].get_core_density(*dist_j, *ECP_els_j) + ECP_correction_helper[j].get_radial_density(*dist_j)) * bw;
 						}
 
@@ -1238,6 +1278,23 @@ std::vector<std::pair<vec, vec>> make_MBIS_vectors(
 					sig_pop_vector[j].second[shell] += pop_part[t][j * 6 + shell];
 				}
 		}
+		//the 1D core splits over the atom's own shells only: the other atoms' promolecular density is negligible inside the core
+		for (int j = 0; core1d && j < ncen; j++)
+			for (int k = 0; k < static_cast<int>(core_r[j].size()); k++) {
+				const double r = core_r[j][k], *si = copy_of_input[j].first.data(), *pop = copy_of_input[j].second.data();
+				double r0[6], rho0 = 0.0;
+				for (int shell = 0; shell < nshell_cache[j]; shell++) {
+					r0[shell] = pop[shell] * constants::INV_EIGHT_PI / (si[shell] * si[shell] * si[shell]) * exp(-r / si[shell]);
+					rho0 += r0[shell];
+				}
+				if (rho0 == 0.0)
+					continue;
+				for (int shell = 0; shell < nshell_cache[j]; shell++) {
+					const double t = core_w[j][k] * r0[shell] / rho0;
+					sig_pop_vector[j].first[shell] += t * r;
+					sig_pop_vector[j].second[shell] += t;
+				}
+			}
 		//back to the cycle main loop, we updated sig and pop based on information loss :)
 
 		for (int i = 0; i < ncen; i++) {
@@ -1339,6 +1396,15 @@ std::vector<std::pair<vec2, vec>> make_EMBIS_tensors(
 		ECP_correction_helper.emplace_back(c, wavy.get_ECP_mode());
 		ECP_els[j] = atoms[j].get_ECP_electrons();
 		has_ECP[j] = (atoms[j].get_ECP_electrons() > 0);
+	}
+	vec2 core_r, core_w;
+	const bool core1d = ECP_core_grid(wavy, core_r, core_w, debug, file);
+	vec lx(110), ly(110), lz(110), lw(110);
+	if (core1d) {
+		for (int j = 0; j < ncen; j++)
+			has_ECP[j] = 0;
+		lebedev_sphere ls;
+		ls.ld_by_order(110, lx.data(), ly.data(), lz.data(), lw.data());
 	}
 	vec2 corrected_dens(ncen);
 #pragma omp parallel for schedule(dynamic,1)
@@ -1555,6 +1621,43 @@ std::vector<std::pair<vec2, vec>> make_EMBIS_tensors(
 					sig_alpha[4] += alpha_local[alpha_offset + 4];
 					sig_alpha[5] += alpha_local[alpha_offset + 5];
 					sig_pop_vector[j].second[shell] += pop_local[j * 6 + shell];
+				}
+			}
+		}
+		//the 1D core on a 110-point Lebedev sphere per radius, own shells only; d = r u gives alpha += t r/q u u^T with q = sqrt(u^T alpha u)
+		for (int j = 0; core1d && j < ncen; j++) {
+			if (core_r[j].empty())
+				continue;
+			const int nshell = nshell_cache[j];
+			double dp[6], q[6], r0[6];
+			for (int shell = 0; shell < nshell; shell++) {
+				const double *a = copy_of_input[j].first[shell].data();
+				dp[shell] = copy_of_input[j].second[shell] * constants::INV_EIGHT_PI * sqrt(a[0] * a[3] * a[5] - a[0] * a[4] * a[4] - a[3] * a[2] * a[2] - a[5] * a[1] * a[1] + 2 * a[1] * a[2] * a[4]);
+				if (!(abs(dp[shell]) >= constants::cutoff))
+					dp[shell] = 0.0;
+			}
+			for (int l = 0; l < 110; l++) {
+				const double u[6] = { lx[l] * lx[l], lx[l] * ly[l], lx[l] * lz[l], ly[l] * ly[l], ly[l] * lz[l], lz[l] * lz[l] };
+				for (int shell = 0; shell < nshell; shell++) {
+					const double *a = copy_of_input[j].first[shell].data();
+					q[shell] = sqrt(a[0] * u[0] + a[3] * u[3] + a[5] * u[5] + 2 * (a[1] * u[1] + a[2] * u[2] + a[4] * u[4]));
+				}
+				for (int k = 0; k < static_cast<int>(core_r[j].size()); k++) {
+					const double r = core_r[j][k];
+					double rho0 = 0.0;
+					for (int shell = 0; shell < nshell; shell++) {
+						r0[shell] = dp[shell] * exp(-r * q[shell]);
+						rho0 += r0[shell];
+					}
+					if (rho0 == 0.0)
+						continue;
+					for (int shell = 0; shell < nshell; shell++) {
+						const double t = core_w[j][k] * lw[l] * r0[shell] / rho0;
+						double *a = sig_pop_vector[j].first[shell].data();
+						for (int c = 0; c < 6; c++)
+							a[c] += t * r / q[shell] * u[c];
+						sig_pop_vector[j].second[shell] += t;
+					}
 				}
 			}
 		}

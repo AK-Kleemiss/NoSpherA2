@@ -76,6 +76,8 @@ static const std::vector<std::pair<std::string, std::string>> documented_knobs =
 	{"NOS_GRID_ANG_LO=<j>", "0"},
 	{"NOS_GRID_OUTER=<k>", "off"},
 	{"NOS_GRID_OUTER_S=<s>", "2"},
+	{"NOS_GRID_ECP=<r>", "off"},
+	{"NOS_GRID_ECP_CORE", "off"},
 	{"NOS_RI_GRID_ACC=<n>", "2"},
 	{"NOS_MBIS_BECKE", "off"},
 	{"NOS_EXP_CRT", "off"},

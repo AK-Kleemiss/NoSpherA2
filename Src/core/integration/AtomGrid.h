@@ -17,7 +17,8 @@ public:
 		std::ostream &file,
 		const double radial_step_scale = 1.0,
 		const bool generic_rotation = false,
-		const int scheme = 0);
+		const int scheme = 0,
+		const int core_electrons = 0);
 
 	~AtomGrid();
 
