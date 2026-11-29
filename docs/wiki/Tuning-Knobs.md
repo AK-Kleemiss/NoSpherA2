@@ -99,7 +99,7 @@ first two columns are also the table `-tune list` prints (`documented_knobs` in
 | `NOS_SF_FB_L=<L>` | D/2 | Fourier-Bessel expansion order instead of half the prototype's largest Lebedev degree; forces every atom onto Fourier-Bessel. | `sf_kernels.cpp` |
 | `NOS_SF_FB_EXACT` | off | Fourier-Bessel without the \|k\| interpolation table; forces every atom onto Fourier-Bessel. | `sf_kernels.cpp` |
 | `NOS_SF_FB_FORCE` | off | Fourier-Bessel for every atom, also where the direct sum would be faster. | `sf_kernels.cpp` |
-| `NOS_GRID_OLD` | off | The tsc grids of accuracy 2 and 3 as before 29 Nov 2026. By default those take Treutler–Ahlrichs shells and steps the Lebedev orders by row: accuracy 2 `NOS_GRID_PRUNE_C=5`, `NOS_GRID_TA=0.01`, `NOS_GRID_TA_N=20` and 3 orders up from Na on; accuracy 3 the same with `NOS_GRID_TA_N=30`, `NOS_GRID_TA_H=8` and 1 order up for Na–Ar, 2 from K on; both with `NOS_GRID_FLOOR_N=14`. A knob set by hand replaces its part; `NOS_GRID_ANG` replaces the row steps. Accuracy 1, 4 and 5, XCW and the analysis grids are unchanged. | `GridManager.cpp`, `AtomGrid.cpp` |
+| `NOS_GRID_OLD` | off | The tsc grids of accuracy 2 and 3 as before 29 Nov 2026. By default those take Treutler–Ahlrichs shells and steps the Lebedev orders by row: accuracy 2 `NOS_GRID_PRUNE_C=5`, `NOS_GRID_TA=0.01`, `NOS_GRID_TA_N=20` and 3 orders up from Na on; accuracy 3 the same with `NOS_GRID_TA_N=30`, `NOS_GRID_TA_H=3` and 1 order up for Na–Ar, 2 from K on; both with `NOS_GRID_FLOOR_N=14`. A knob set by hand replaces its part; `NOS_GRID_ANG` replaces the row steps. The XCW F_calc grid takes the same scheme; accuracy 1, 4 and 5 and the analysis grids are unchanged. | `GridManager.cpp`, `AtomGrid.cpp` |
 | `NOS_GRID_OLD_FLOOR` | off | `lebedev_low` as the innermost angular floor for every element, not only from K on. | `AtomGrid.cpp` |
 | `NOS_GRID_FLOOR_Z=<z>` | 18 | The floor of `NOS_GRID_FLOOR_N` (else `lebedev_low`) only for Z > z; the 6-point sphere below. | `AtomGrid.cpp` |
 | `NOS_GRID_FLOOR_N=<n>` | lebedev_low, tsc acc 2/3: 14 | The Lebedev set closest to n points as the innermost angular floor from Z > `NOS_GRID_FLOOR_Z` on; `NOS_GRID_OLD_FLOOR` wins over it. | `AtomGrid.cpp` |
@@ -107,7 +107,7 @@ first two columns are also the table `-tune list` prints (`documented_knobs` in
 | `NOS_GRID_TA=<s>` | off, tsc acc 2/3: 0.01 | Experimental: Treutler–Ahlrichs M4 radial grid with s times the LMG shell count. | `AtomGrid.cpp` |
 | `NOS_GRID_TA_N=<a>` | off, tsc acc 2: 20, acc 3: 30 | Experimental: with `NOS_GRID_TA`, at least a + 5·row(Z) radial shells whatever the basis (ORCA DefGrid form); `NOS_GRID_TA=0.01` makes it the whole count. | `AtomGrid.cpp` |
 | `NOS_GRID_TA_R=<b>` | 5 | Experimental: the `NOS_GRID_TA_N` floor becomes a + b·row(Z). | `AtomGrid.cpp` |
-| `NOS_GRID_TA_H=<d>` | 0, tsc acc 3: 8 | Experimental: adds d·(row(Z) − 3) shells to the `NOS_GRID_TA_N` floor from the fourth row on. | `AtomGrid.cpp` |
+| `NOS_GRID_TA_H=<d>` | 0, tsc acc 3: 3 | Experimental: adds d·(row(Z) − 3) shells to the `NOS_GRID_TA_N` floor from the fourth row on. | `AtomGrid.cpp` |
 | `NOS_GRID_TA_XI=<f>` | 1 | Experimental: scales the Treutler–Ahlrichs ξ (tabulated H–Kr, 1 beyond). | `AtomGrid.cpp` |
 | `NOS_GRID_TA_ZMIN=<z>` | 1 | Experimental: elements below Z = z keep the log radial grid when `NOS_GRID_TA` is set. | `AtomGrid.cpp` |
 | `NOS_GRID_ANG=<k>` | 0 | Experimental: steps both Lebedev orders of every atom grid up k table entries. | `GridManager.cpp` |
