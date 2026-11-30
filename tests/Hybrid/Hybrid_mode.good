@@ -35,7 +35,7 @@ GridManager: Setting up prototype grids for atom types...
 GridManager: Generating integration grids for atoms...
 GridManager: Generated total of 45536 grid points.
 Starting MBIS iterations...
-MBIS converged after 19 iterations with max charge change: 0.00 and max sig change: 0.00
+MBIS converged with max charge change: 7.64e-08, max sig change: 5.06e-09, residual: 7.78e-08 and L: -180.6846126
 Promolecular charges:
 Atom   0: -0.18
 Atom   1: -0.12
@@ -63,7 +63,7 @@ Atom  22: 0.10
 Atom  23: 0.10
 Atom  24: 0.08
 Starting EMBIS iterations...
-EMBIS converged after 40 iterations with max charge change: 0.00 and max sig change: 0.00
+EMBIS converged with max charge change: 2.38e-07, max alpha change: 4.73e-06, residual: 2.71e-07 and L: -180.6079995
 Promolecular charges:
 Atom   0: -0.25
 Atom   1: -0.21
@@ -144,50 +144,50 @@ GridManager: Setting up prototype grids for atom types...
 GridManager: Generating integration grids for atoms...
 GridManager: Generated total of 45928 grid points.
 Starting MBIS iterations...
-MBIS converged after 19 iterations with max charge change: 0.000053 and max sig change: 0.000001
+MBIS converged with max charge change: 7.279996e-08, max sig change: 4.830829e-09, residual: 7.454277e-08 and L: -181.3868356
 Promolecular charges:
-Atom   0: -0.169766
-Atom   1: -0.104421
+Atom   0: -0.169764
+Atom   1: -0.104417
 Atom   2: -0.496104
-Atom   3: -0.192295
-Atom   4: -0.337040
-Atom   5: -0.359779
-Atom   6: 0.423225
-Atom   7: -0.046187
-Atom   8: 0.049349
-Atom   9: 0.378303
-Atom  10: 0.014821
-Atom  11: -0.256263
-Atom  12: -0.143419
-Atom  13: -0.300611
-Atom  14: 0.333923
-Atom  15: 0.325295
-Atom  16: 0.079026
-Atom  17: 0.092860
+Atom   3: -0.192297
+Atom   4: -0.337034
+Atom   5: -0.359789
+Atom   6: 0.423214
+Atom   7: -0.046172
+Atom   8: 0.049334
+Atom   9: 0.378308
+Atom  10: 0.014872
+Atom  11: -0.256275
+Atom  12: -0.143427
+Atom  13: -0.300579
+Atom  14: 0.333922
+Atom  15: 0.325293
+Atom  16: 0.079011
+Atom  17: 0.092845
 Atom  18: 0.110803
 Atom  19: 0.123536
-Atom  20: 0.089840
-Atom  21: 0.082055
-Atom  22: 0.104771
-Atom  23: 0.102977
-Atom  24: 0.098875
+Atom  20: 0.089841
+Atom  21: 0.082056
+Atom  22: 0.104762
+Atom  23: 0.102968
+Atom  24: 0.098868
 Starting EMBIS iterations...
-EMBIS converged after 37 iterations with max charge change: 0.000001 and max sig change: 0.000003
+EMBIS converged with max charge change: 3.802573e-08, max alpha change: 2.132798e-06, residual: 9.962968e-08 and L: -181.3134074
 Promolecular charges:
 Atom   0: -0.231098
 Atom   1: -0.203368
 Atom   2: -0.409741
-Atom   3: -0.323896
-Atom   4: -0.156892
-Atom   5: -0.177234
-Atom   6: 0.233842
-Atom   7: -0.035753
-Atom   8: 0.152047
-Atom   9: 0.332804
-Atom  10: -0.040979
-Atom  11: -0.209925
-Atom  12: -0.152026
-Atom  13: -0.280706
+Atom   3: -0.323900
+Atom   4: -0.156888
+Atom   5: -0.177235
+Atom   6: 0.233836
+Atom   7: -0.035746
+Atom   8: 0.152042
+Atom   9: 0.332808
+Atom  10: -0.040978
+Atom  11: -0.209926
+Atom  12: -0.152024
+Atom  13: -0.280707
 Atom  14: 0.337511
 Atom  15: 0.293580
 Atom  16: 0.082438

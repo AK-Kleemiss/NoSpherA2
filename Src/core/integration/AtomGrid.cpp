@@ -1011,11 +1011,11 @@ std::pair<vec, vec> get_shsig_shpop(const int &atom_type) {
 	case 5:
 		shsig[0] = 1.0 / (2 * atom_type);
 		shpop[0] = 2;
-		shsig[1] = 1.0 / (2 * pow(atom_type, 0.25));
+		shsig[1] = 1.0 / (2 * pow(atom_type, 0.75));
 		shpop[1] = 8;
 		shsig[2] = 1.0 / (2 * pow(atom_type, 0.5));
 		shpop[2] = 8;
-		shsig[3] = 1.0 / (2 * pow(atom_type, 0.75));
+		shsig[3] = 1.0 / (2 * pow(atom_type, 0.25));
 		shpop[3] = 18;
 		shsig[4] = 0.5;
 		shpop[4] = atom_type - 36;
@@ -1023,13 +1023,13 @@ std::pair<vec, vec> get_shsig_shpop(const int &atom_type) {
 	case 6:
 		shsig[0] = 1.0 / (2 * atom_type);
 		shpop[0] = 2;
-		shsig[1] = 1.0 / (2 * pow(atom_type, 0.2));
+		shsig[1] = 1.0 / (2 * pow(atom_type, 0.8));
 		shpop[1] = 8;
-		shsig[2] = 1.0 / (2 * pow(atom_type, 0.4));
+		shsig[2] = 1.0 / (2 * pow(atom_type, 0.6));
 		shpop[2] = 8;
-		shsig[3] = 1.0 / (2 * pow(atom_type, 0.6));
+		shsig[3] = 1.0 / (2 * pow(atom_type, 0.4));
 		shpop[3] = 18;
-		shsig[4] = 1.0 / (2 * pow(atom_type, 0.8));
+		shsig[4] = 1.0 / (2 * pow(atom_type, 0.2));
 		shpop[4] = 18;
 		shsig[5] = 0.5;
 		shpop[5] = atom_type - 54;
@@ -1054,35 +1054,65 @@ vec2 sigma_to_alpha(const std::pair<vec, vec> &sigma) {
 
 	return shalpha;
 }
-
-//Anderson mixing of a fixed point x = G(x) over the last m steps: x' = G(x) - Sum_j c_j dG_j, c minimising
-//|f - Sum_j c_j df_j| for f = G(x) - x; false (and the history dropped) when there is none yet
-struct anderson_mix {
-	int m = 0;
-	std::vector<vec> x, g;
-	bool step(const vec& xi, const vec& gi, vec& out)
+//SQUAREM (Varadhan, Roland, Scand. J. Stat. 35, 335 (2008)) on a fixed point x = F(x) that raises L: x1 = F(x0), x2 = F(x1), r = x1 - x0,
+//v = x2 - 2 x1 + x0, x' = x0 - 2 a r + a^2 v with a = -|W r| / |W v| in [-amax, -1]. x' starts the next cycle (F(x') its x1) only if
+//L(x') >= L(x1), else x2 does. kind: 0 free, 1 kept positive, 2 taken from x2. e = |W r| / |W v| ~ 1 / (1 - rate) scales |x2 - x1| to |x2 - x*|
+struct squarem {
+	int phase = 0;
+	double amax = 1.0, L1 = 0.0, e = 1.0;
+	vec x0, x2;
+	//x the input of a pass, f = F(x), L = L(x); out the next input; true when x was an x1, the passes a convergence test may read
+	bool step(const vec& x, const vec& f, const vec& w, const double L, const ivec& kind, vec& out)
 	{
-		x.push_back(xi);
-		g.push_back(gi);
-		if (static_cast<int>(x.size()) > m + 1) { x.erase(x.begin()); g.erase(g.begin()); }
-		const int k = static_cast<int>(x.size()) - 1, n = static_cast<int>(xi.size());
-		if (k < 1) return false;
-		Eigen::MatrixXd dF(n, k), dG(n, k);
-		Eigen::VectorXd f(n);
+		const int n = static_cast<int>(x.size());
+		if (phase == 2) {
+			if (L >= L1) x0 = x, out = f, phase = 1;
+			else amax = std::max(1.0, amax / 4.0), out = x2, phase = 0;
+			return false;
+		}
+		if (phase == 0) {
+			x0 = x, out = f, phase = 1;
+			return false;
+		}
+		x2 = f, L1 = L;
+		vec r(n), v(n);
+		double nr = 0.0, nv = 0.0;
 		for (int i = 0; i < n; i++) {
-			f(i) = g[k][i] - x[k][i];
-			for (int j = 0; j < k; j++) {
-				dG(i, j) = g[j + 1][i] - g[j][i];
-				dF(i, j) = dG(i, j) - (x[j + 1][i] - x[j][i]);
+			r[i] = x[i] - x0[i];
+			v[i] = f[i] - 2.0 * x[i] + x0[i];
+			nr += w[i] * w[i] * r[i] * r[i];
+			nv += w[i] * w[i] * v[i] * v[i];
+		}
+		e = nv > 0.0 ? std::max(1.0, sqrt(nr / nv)) : amax;
+		double a = -std::min(e, amax);
+		if (a == -amax) amax *= 4.0;
+		out.resize(n);
+		for (int k = 0; k < 30; k++, a = (a - 1.0) / 2.0) {
+			bool ok = true;
+			for (int i = 0; ok && i < n; i++) {
+				out[i] = kind[i] == 2 ? f[i] : x0[i] - 2.0 * a * r[i] + a * a * v[i];
+				ok = std::isfinite(out[i]) && (kind[i] != 1 || out[i] > 0.0);
+			}
+			if (ok) {
+				phase = 2;
+				return true;
 			}
 		}
-		const Eigen::VectorXd c = dF.completeOrthogonalDecomposition().solve(f);
-		const Eigen::VectorXd o = Eigen::Map<const Eigen::VectorXd>(gi.data(), n) - dG * c;
-		out.assign(o.data(), o.data() + n);
+		out = f, phase = 0;
 		return true;
 	}
-	void reset() { x.clear(); g.clear(); }
 };
+//log (or exp) of a packed symmetric 3x3 (11 12 13 22 23 33) through its eigenvalues
+static void sym3_map(const double *a, double *o, const bool to_log)
+{
+	Eigen::Matrix3d m;
+	m << a[0], a[1], a[2], a[1], a[3], a[4], a[2], a[4], a[5];
+	const Eigen::SelfAdjointEigenSolver<Eigen::Matrix3d> es(m);
+	Eigen::Vector3d l = es.eigenvalues();
+	for (int i = 0; i < 3; i++) l(i) = to_log ? std::log(l(i)) : std::exp(l(i));
+	const Eigen::Matrix3d r = es.eigenvectors() * l.asDiagonal() * es.eigenvectors().transpose();
+	o[0] = r(0, 0); o[1] = r(0, 1); o[2] = r(0, 2); o[3] = r(1, 1); o[4] = r(1, 2); o[5] = r(2, 2);
+}
 
 //-tune NOS_GRID_ECP_CORE (or NOS_GRID_ECP): MBIS/EMBIS take the spherical ECP core of an atom off the molecular grid and hand it
 //to that atom's own shells on r = e^x, x uniform from ln 1e-5 to ln 40 bohr, weights 4 pi r^3 h rho_core(r)
@@ -1115,6 +1145,17 @@ static bool ECP_core_grid(const WFN &wavy, vec2 &core_r, vec2 &core_w, const boo
 	return true;
 }
 
+static double tuning_or(const char *v, const double d) { return v && *v ? atof(v) : d; }
+//log radial grid of the per-atom residual Int |rho_A(out) - rho_A(in)|: r = e^x from 1e-5 to 100 bohr, weights r^3 h
+static void residual_grid(vec &r, vec &w)
+{
+	const int n = 150;
+	const double x0 = log(1E-5), h = (log(100.0) - x0) / (n - 1);
+	r.resize(n), w.resize(n);
+	for (int k = 0; k < n; k++)
+		r[k] = exp(x0 + k * h), w[k] = r[k] * r[k] * r[k] * h;
+}
+
 // grids here are the total_grid in the SF calculator functions, just as a not to myself and future me
 //Implemented according to the modified Multiwfn version by FJR and Anker
 std::vector<std::pair<vec, vec>> make_MBIS_vectors(
@@ -1124,13 +1165,17 @@ std::vector<std::pair<vec, vec>> make_MBIS_vectors(
 	const bool debug,
 	std::ostream &file,
 	const std::vector<std::pair<vec, vec>> &start,
-	const double crit,
+	const double crit0,
 	int *sweeps,
-	const int anderson,
+	const int mix0,
 	std::ostream *trace)
 {
 	using sp_vec = std::vector<std::pair<vec, vec>>;
-	anderson_mix mix{ anderson };
+	const double crit = tuning_or(tuning("NOS_MBIS_CRIT"), crit0), f0 = tuning_or(tuning("NOS_MBIS_START"), 1.0);
+	const int mix = static_cast<int>(tuning_or(tuning("NOS_MBIS_MIX"), mix0)), maxit = static_cast<int>(tuning_or(tuning("NOS_MBIS_MAXIT"), 2000));
+	const double lstall = tuning_or(tuning("NOS_MBIS_LSTALL"), 1E-7);
+	const bool or_test = tuning("NOS_MBIS_OR") != nullptr;
+	squarem sq;
 	std::ostream *tr = debug ? &file : trace;
 	const auto atoms = wavy.get_atoms();
 	vec charges(atoms.size(), 0.0);
@@ -1140,9 +1185,15 @@ std::vector<std::pair<vec, vec>> make_MBIS_vectors(
 	if (start.empty())
 		for (const auto &atom : atoms) {
 			sig_pop_vector.emplace_back(get_shsig_shpop(atom.get_charge()));
+			for (int s = 0; s < static_cast<int>(sig_pop_vector.back().first.size()); s++)
+				sig_pop_vector.back().first[s] *= f0;
 		}
 	sp_vec copy_of_input = sig_pop_vector;
-	double varmax = 0, varsig = 0;
+	sp_vec best;
+	double varmax = 0, varsig = 0, res = 0, Lq = 0.0, best_L = 0.0, L_ref = std::numeric_limits<double>::lowest();
+	int ra = 0, reseeds = 0, it_ref = 0;
+	vec rr, rw, l1(atoms.size());
+	residual_grid(rr, rw);
 	// Cache atom coordinates and charges to avoid repeated function calls
 	const int ncen = wavy.get_ncen();
 	vec atom_coords(ncen * 3);
@@ -1170,24 +1221,24 @@ std::vector<std::pair<vec, vec>> make_MBIS_vectors(
 	if (core1d)
 		for (int j = 0; j < ncen; j++)
 			ECP_els[j] = 0;
-	for (size_t it = 0; it < 2000; it++) {
-		if (sweeps) *sweeps = static_cast<int>(it) + 1;
-		const sp_vec last_input = anderson > 0 ? copy_of_input : sp_vec();
+	for (int it = 0; it < maxit; it++) {
+		if (sweeps) *sweeps = it + 1;
 		for (int j = 0; j < ncen; j++) {
 			std::fill(sig_pop_vector[j].first.begin(), sig_pop_vector[j].first.end(), 0.0);
 			std::fill(sig_pop_vector[j].second.begin(), sig_pop_vector[j].second.end(), 0.0);
 		}
 		if (it == 0) file << "Starting MBIS iterations..." << std::endl;
-		else if (tr) *tr << "MBIS iteration: " << it << " max change: " << varmax << std::endl;
-		varmax = 0.0, varsig = 0.0;
+		else if (tr) *tr << "MBIS iteration: " << it << " max charge change: " << varmax << " residual: " << res << " at atom " << ra << " L: " << std::setprecision(10) << Lq << std::setprecision(6) << std::endl;
+		varmax = 0.0, varsig = 0.0, res = 0.0;
 		//one parallel region per iteration: per-thread partial sums over all grids, merged in thread order after it
 		const int nthr = omp_get_max_threads();
 		vec2 si_part(nthr), pop_part(nthr);
+		vec lq_part(nthr, 0.0);
 #pragma omp parallel
 		{
 			vec rho0shell(ncen * 6, 0.0), dists(ncen, 0.0), pre(ncen * 6), arg(ncen * 6), ex(ncen * 6);
 			ivec slot(ncen * 6);
-			double tmp = 0.0, density = 0.0, rho0 = 0.0, temp_res = 0.0, r0s = 0.0, sigval, dist_sq, bw, _x, _y, _z;
+			double tmp = 0.0, density = 0.0, rho0 = 0.0, temp_res = 0.0, r0s = 0.0, sigval, dist_sq, bw, _x, _y, _z, rt, lq = 0.0;
 			int j, shell, nshell, *ECP_els_j;
 			double dx[3], *dist_j, *pop, *si;
 			vec si_local(ncen * 6, 0.0), pop_local(ncen * 6, 0.0);
@@ -1195,7 +1246,7 @@ std::vector<std::pair<vec, vec>> make_MBIS_vectors(
 			for (int i = 0; i < ncen; i++) {
 				const int end = num_grid_points[i];
 				//5 is the becke weight, 3 the atom weight, 7 the electron density, GridIndex X = 0, Y = 1, Z = 2
-				const double *b_weight = grid[i][becke ? 5 : 3].data(), *dens = grid[i][7].data(), *gx = grid[i][0].data(), *gy = grid[i][1].data(), *gz = grid[i][2].data();
+				const double *b_weight = grid[i][becke ? 5 : 3].data(), *dens = grid[i][7].data(), *bk = (grid[i][5].size() ? grid[i][5] : grid[i][3]).data(), *gx = grid[i][0].data(), *gy = grid[i][1].data(), *gz = grid[i][2].data();
 				const int j0 = becke ? 0 : i, j1 = becke ? ncen : i + 1;
 #pragma omp for schedule(static, 16) nowait
 				for (int point = 0; point < end; point++) {
@@ -1203,7 +1254,7 @@ std::vector<std::pair<vec, vec>> make_MBIS_vectors(
 					std::fill(dists.begin() + j0, dists.begin() + j1, 0.0);
 					std::fill(rho0shell.begin() + j0 * 6, rho0shell.begin() + j1 * 6, 0.0);
 					bw = b_weight[point];
-					density = bw * dens[point];
+					rt = dens[point];
 					int n = 0;
 					_x = gx[point];
 					_y = gy[point];
@@ -1222,7 +1273,7 @@ std::vector<std::pair<vec, vec>> make_MBIS_vectors(
 						*dist_j = std::sqrt(dist_sq);
 						ECP_els_j = &ECP_els[j];
 						if (*ECP_els_j > 0) {
-							density += (ECP_electron_helper[j].get_core_density(*dist_j, *ECP_els_j) + ECP_correction_helper[j].get_radial_density(*dist_j)) * bw;
+							rt += ECP_electron_helper[j].get_core_density(*dist_j, *ECP_els_j) + ECP_correction_helper[j].get_radial_density(*dist_j);
 						}
 
 						nshell = nshell_cache[j];
@@ -1254,6 +1305,8 @@ std::vector<std::pair<vec, vec>> make_MBIS_vectors(
 					}
 					if (rho0 == 0.0)
 						continue; // Avoid division by zero, if rho0 is zero, the point does not contribute to the integral
+					density = bw * rt;
+					lq += bk[point] * rt * log(rho0);
 					for (j = j0; j < j1; j++) {
 						nshell = nshell_cache[j];
 						dist_j = &dists[j];
@@ -1272,8 +1325,12 @@ std::vector<std::pair<vec, vec>> make_MBIS_vectors(
 			}
 			si_part[omp_get_thread_num()].swap(si_local);
 			pop_part[omp_get_thread_num()].swap(pop_local);
+			lq_part[omp_get_thread_num()] = lq;
 		}
+		//L = Int rho ln rho0 - N0 at the input, the objective each EM step raises
+		Lq = 0.0;
 		for (int t = 0; t < nthr; t++) {
+			Lq += lq_part[t];
 			if (si_part[t].empty()) continue;
 			for (int j = 0; j < ncen; j++)
 				for (int shell = 0; shell < nshell_cache[j]; shell++) {
@@ -1292,6 +1349,7 @@ std::vector<std::pair<vec, vec>> make_MBIS_vectors(
 				}
 				if (rho0 == 0.0)
 					continue;
+				Lq += core_w[j][k] * log(rho0);
 				for (int shell = 0; shell < nshell_cache[j]; shell++) {
 					const double t = core_w[j][k] * r0[shell] / rho0;
 					sig_pop_vector[j].first[shell] += t * r;
@@ -1299,49 +1357,130 @@ std::vector<std::pair<vec, vec>> make_MBIS_vectors(
 				}
 			}
 		//back to the cycle main loop, we updated sig and pop based on information loss :)
+		for (int j = 0; j < ncen; j++)
+			Lq -= vec_sum(copy_of_input[j].second);
 
 		for (int i = 0; i < ncen; i++) {
 			for (int shell = 0; shell < nshell_cache[i]; shell++) {
-				if (sig_pop_vector[i].second[shell] != 0)
-					sig_pop_vector[i].first[shell] /= 3.0 * sig_pop_vector[i].second[shell];
-				varsig = std::max(varsig, std::abs(sig_pop_vector[i].first[shell] - copy_of_input[i].first[shell]));
+				double &s = sig_pop_vector[i].first[shell];
+				const double p = sig_pop_vector[i].second[shell], s_in = copy_of_input[i].first[shell];
+				s = p > 0 ? s / (3.0 * p) : s_in;
+				varsig = std::max(varsig, std::abs(s - s_in));
 			}
-			charges[i] = wavy.get_atom_charge(i) - vec_sum(sig_pop_vector[i].second) + wavy.get_atom_ECP_electrons(i);
+			//the populations hold the ECP core, so Z - N is the charge
+			charges[i] = wavy.get_atom_charge(i) - vec_sum(sig_pop_vector[i].second);
 			varmax = std::max(varmax, std::abs(charges[i] - last_charges[i]));
 			err_checkf(std::isfinite(charges[i]), "MBIS diverged: the charge of atom " + std::to_string(i) + " is not finite", file);
 			if (debug)
 				file << "Atom " << std::setw(3) << i << " charge: " << charges[i] << "\n";
 		}
-		if (varmax < crit || varsig < crit) {
-			file << "MBIS converged after " << it << " iterations with max charge change: " << varmax << " and max sig change: " << varsig << std::endl;
+		//res: the largest change of a pro-atom density, Int |rho_A(out) - rho_A(in)| in electrons (4 pi / 8 pi = 0.5); it bounds
+		//the change of the charge and is blind to shells trading population at equal density and to the width of an empty shell
+#pragma omp parallel for
+		for (int i = 0; i < ncen; i++) {
+			l1[i] = 0.0;
+			for (int k = 0; k < static_cast<int>(rr.size()); k++) {
+				double d = 0.0;
+				for (int shell = 0; shell < nshell_cache[i]; shell++) {
+					const double so = sig_pop_vector[i].first[shell], si = copy_of_input[i].first[shell];
+					d += sig_pop_vector[i].second[shell] / (so * so * so) * exp(-rr[k] / so) - copy_of_input[i].second[shell] / (si * si * si) * exp(-rr[k] / si);
+				}
+				l1[i] += rw[k] * std::abs(d);
+			}
+			l1[i] *= 0.5;
+		}
+		for (int i = 0; i < ncen; i++)
+			if (l1[i] > res) res = l1[i], ra = i;
+		//ln sigma and population of every shell, the ln sigma rows weighed by the population so an empty shell drops out and keeps its EM step.
+		//Only the pass from an x1 is tested, against e res: res alone stops plain EM early where it crawls. A flat maximum keeps e res up
+		//long after L stopped: res below 10 crit and L up by less than lstall in 100 iterations stop it as well
+		vec xo;
+		bool test = mix == 0;
+		if (mix > 0) {
+			vec x, f, w;
+			ivec kind;
+			for (int j = 0; j < ncen; j++)
+				for (int shell = 0; shell < nshell_cache[j]; shell++) {
+					const double p = sig_pop_vector[j].second[shell];
+					x.push_back(log(copy_of_input[j].first[shell])); x.push_back(copy_of_input[j].second[shell]);
+					f.push_back(log(sig_pop_vector[j].first[shell])); f.push_back(p);
+					w.push_back(p); w.push_back(1.0);
+					kind.push_back(p > 1E-8 ? 0 : 2); kind.push_back(p > 1E-8 ? 1 : 2);
+				}
+			test = sq.step(x, f, w, Lq, kind, xo);
+		}
+		if (or_test ? varmax < crit || varsig < crit : test && (sq.e * res < crit || (res < 10 * crit && it - it_ref >= 100 && Lq - L_ref < lstall))) {
+			//two shells of one atom at one width keep the ratio of their responsibilities under EM and never part, a lower maximum or a saddle
+			//(SMEM, Ueda et al., Neural Comput. 12, 2109 (2000)): merge them, split the widest shell with the freed one, iterate on, keep the higher L
+			bool split = false;
+			if (!best.empty() && Lq <= best_L) {
+				sig_pop_vector = best, Lq = best_L;
+				for (int i = 0; i < ncen; i++)
+					charges[i] = wavy.get_atom_charge(i) - vec_sum(sig_pop_vector[i].second);
+			}
+			else if (!or_test && reseeds < 3) {
+				sp_vec t = sig_pop_vector;
+				for (int j = 0; j < ncen; j++) {
+					vec &si = t[j].first, &pop = t[j].second;
+					const int n = nshell_cache[j];
+					for (int a = 0; a < n; a++)
+						for (int b = a + 1; b < n; b++)
+							if (std::abs(log(si[a] / si[b])) < 1E-2) {
+								int o = 0;
+								for (int s = 1; s < n; s++)
+									if (s != b && si[s] > si[o]) o = s;
+								pop[a] += pop[b];
+								pop[b] = pop[o] /= 2.0;
+								si[b] = si[o] * 1.2, si[o] /= 1.2;
+								split = true, a = b = n;
+							}
+				}
+				if (split) {
+					if (tr) *tr << "MBIS: shells of one width merged and the widest split at L: " << std::setprecision(10) << Lq << std::setprecision(6) << std::endl;
+					best = sig_pop_vector, best_L = Lq, reseeds++;
+					L_ref = std::numeric_limits<double>::lowest(), it_ref = it;
+					copy_of_input = t;
+					last_charges = charges;
+					sq = squarem();
+					continue;
+				}
+			}
+			if (tr) *tr << "MBIS converged after " << it << " iterations\n";
+			const std::streamsize pr = file.precision();
+			file << "MBIS converged with max charge change: " << std::scientific << varmax << ", max sig change: " << varsig << ", residual: " << res << std::fixed << std::setprecision(7) << " and L: " << Lq << std::setprecision(pr) << std::endl;
 			file << "Promolecular charges:\n";
 			for (int i = 0; i < wavy.get_ncen(); i++) {
 				file << "Atom " << std::setw(3) << i << ": " << charges[i] << "\n";
 			}
+			if (tr)
+				for (int j = 0; j < ncen; j++) {
+					*tr << "Atom " << j << " sigma/pop:";
+					for (int shell = 0; shell < nshell_cache[j]; shell++) *tr << " " << sig_pop_vector[j].first[shell] << "/" << sig_pop_vector[j].second[shell];
+					*tr << "\n";
+				}
 			return sig_pop_vector;
 		}
+		if (test && it - it_ref >= 100)
+			L_ref = Lq, it_ref = it;
 		copy_of_input = sig_pop_vector;
-		if (anderson > 0) {
-			//sigma and population of every shell, the mixed step kept only while all stay positive
-			vec xi, gi, xo;
-			for (int j = 0; j < ncen; j++)
-				for (int shell = 0; shell < nshell_cache[j]; shell++) {
-					xi.push_back(last_input[j].first[shell]); xi.push_back(last_input[j].second[shell]);
-					gi.push_back(sig_pop_vector[j].first[shell]); gi.push_back(sig_pop_vector[j].second[shell]);
-				}
-			bool ok = mix.step(xi, gi, xo);
-			for (int t = 1; ok && t < static_cast<int>(xo.size()); t += 2) ok = xo[t - 1] > 0.0 && xo[t] >= 0.0;
-			if (!ok && xo.size()) mix.reset();
-			for (int j = 0, t = 0; ok && j < ncen; j++)
-				for (int shell = 0; shell < nshell_cache[j]; shell++, t += 2) {
-					copy_of_input[j].first[shell] = xo[t];
-					copy_of_input[j].second[shell] = xo[t + 1];
-				}
-		}
+		for (int j = 0, t = 0; mix > 0 && j < ncen; j++)
+			for (int shell = 0; shell < nshell_cache[j]; shell++, t += 2) {
+				copy_of_input[j].first[shell] = exp(xo[t]);
+				copy_of_input[j].second[shell] = xo[t + 1];
+			}
 		last_charges = charges;
 
 	}
-	file << "MBIS NOT converged after " << 2000 << " iterations with max charge change: " << varmax << " and max sig change: " << varsig << std::endl << "Returning last iteration results." << std::endl << "BE CAREFUL WITH THESE RESULTS, THEY MIGHT NOT BE RELIABLE!" << std::endl;
+	if (!best.empty() && best_L >= Lq)
+		sig_pop_vector = best, Lq = best_L;
+	const std::streamsize pr = file.precision();
+	file << "MBIS NOT converged after " << maxit << " iterations with max charge change: " << std::scientific << varmax << ", max sig change: " << varsig << ", residual: " << res << std::fixed << std::setprecision(7) << " and L: " << Lq << std::setprecision(pr) << std::endl << "Returning last iteration results." << std::endl << "BE CAREFUL WITH THESE RESULTS, THEY MIGHT NOT BE RELIABLE!" << std::endl;
+	if (tr)
+		for (int j = 0; j < ncen; j++) {
+			*tr << "Atom " << j << " sigma/pop:";
+			for (int shell = 0; shell < nshell_cache[j]; shell++) *tr << " " << sig_pop_vector[j].first[shell] << "/" << sig_pop_vector[j].second[shell];
+			*tr << "\n";
+		}
 	return sig_pop_vector;
 }
 
@@ -1355,18 +1494,26 @@ std::vector<std::pair<vec2, vec>> make_EMBIS_tensors(
 	const std::vector<std::pair<vec, vec>> MBIS_vectors,
 	std::ostream &file,
 	const std::vector<std::pair<vec2, vec>> &start,
-	const double crit,
+	const double crit0,
 	int *sweeps,
-	const int anderson,
+	const int mix0,
 	std::ostream *trace)
 {
 	using sp_vec = std::vector<std::pair<vec2, vec>>;
-	anderson_mix mix{ anderson };
+	const double crit = tuning_or(tuning("NOS_MBIS_CRIT"), crit0), f0 = tuning_or(tuning("NOS_MBIS_START"), 1.0);
+	const int mix = static_cast<int>(tuning_or(tuning("NOS_MBIS_MIX"), mix0)), maxit = static_cast<int>(tuning_or(tuning("NOS_MBIS_MAXIT"), 2000));
+	const double lstall = tuning_or(tuning("NOS_MBIS_LSTALL"), 1E-7);
+	const bool or_test = tuning("NOS_MBIS_OR") != nullptr;
+	squarem sq;
 	std::ostream *tr = debug ? &file : trace;
 	auto atoms = wavy.get_atoms();
 	vec charges(atoms.size(), 0.0);
 	vec last_charges(atoms.size(), 0.0);
-	double varmax = 0, varsig = 0;
+	double varmax = 0, varsig = 0, res = 0, Lq = 0.0, L_ref = std::numeric_limits<double>::lowest();
+	int it_ref = 0;
+	int ra = 0;
+	vec rr, rw, l1(atoms.size());
+	residual_grid(rr, rw);
 	sp_vec sig_pop_vector = start;
 	vec zeros_6(6, 0.0);
 	sp_vec tens1, tens2;
@@ -1381,6 +1528,11 @@ std::vector<std::pair<vec2, vec>> make_EMBIS_tensors(
 			sig_pop_vector.emplace_back(std::make_pair(sigma_to_alpha(vector), vector.second));
 		}
 	}
+	//NOS_MBIS_START=f scales the start widths by f, alpha by 1/f^2
+	for (int j = 0; start.empty() && j < static_cast<int>(sig_pop_vector.size()); j++)
+		for (int s = 0; s < static_cast<int>(sig_pop_vector[j].first.size()); s++)
+			for (int c = 0; c < 6; c++)
+				sig_pop_vector[j].first[s][c] /= f0 * f0;
 	sp_vec copy_of_input = sig_pop_vector;
 
 	const int ncen = wavy.get_ncen();
@@ -1405,12 +1557,10 @@ std::vector<std::pair<vec2, vec>> make_EMBIS_tensors(
 	vec2 core_r, core_w;
 	const bool core1d = ECP_core_grid(wavy, core_r, core_w, debug, file);
 	vec lx(110), ly(110), lz(110), lw(110);
-	if (core1d) {
-		for (int j = 0; j < ncen; j++)
-			has_ECP[j] = 0;
-		lebedev_sphere ls;
-		ls.ld_by_order(110, lx.data(), ly.data(), lz.data(), lw.data());
-	}
+	lebedev_sphere ls;
+	ls.ld_by_order(110, lx.data(), ly.data(), lz.data(), lw.data());
+	for (int j = 0; core1d && j < ncen; j++)
+		has_ECP[j] = 0;
 	vec2 corrected_dens(ncen);
 #pragma omp parallel for schedule(dynamic,1)
 	for (int i = 0; i < ncen; i++) {
@@ -1459,24 +1609,24 @@ std::vector<std::pair<vec2, vec>> make_EMBIS_tensors(
 	//as in make_MBIS_vectors: A's own grid with the atom weights, unless NOS_MBIS_BECKE
 	const bool becke = tuning("NOS_MBIS_BECKE") != nullptr;
 	const bool crt_exp = tuning("NOS_EXP_CRT") != nullptr;
-	for (size_t it = 0; it < 2000; it++) {
-		if (sweeps) *sweeps = static_cast<int>(it) + 1;
-		const sp_vec last_input = anderson > 0 ? copy_of_input : sp_vec();
+	for (int it = 0; it < maxit; it++) {
+		if (sweeps) *sweeps = it + 1;
 		for (int j = 0; j < ncen; j++) {
 			std::fill(sig_pop_vector[j].first.begin(), sig_pop_vector[j].first.end(), zeros_6);
 			std::fill(sig_pop_vector[j].second.begin(), sig_pop_vector[j].second.end(), 0.0);
 		}
 		if (it == 0) file << "Starting EMBIS iterations..." << std::endl;
-		else if (tr) *tr << "EMBIS iteration: " << std::setw(4) << it << " max charge/alpha change: " << varsig << "/" << varmax << std::endl;
-		varmax = 0.0, varsig = 0.0;
+		else if (tr) *tr << "EMBIS iteration: " << std::setw(4) << it << " max charge/alpha change: " << varmax << "/" << varsig << " residual: " << res << " at atom " << ra << " L: " << std::setprecision(10) << Lq << std::setprecision(6) << std::endl;
+		varmax = 0.0, varsig = 0.0, res = 0.0;
 		//one parallel region per iteration: per-thread partial sums over all grids, merged in thread order after it
 		const int nthr = omp_get_max_threads();
 		vec2 alpha_part(nthr), pop_part(nthr);
+		vec lq_part(nthr, 0.0);
 #pragma omp parallel
 		{
 			vec rho0shell(ncen * 6, 0.0), pre(ncen * 6), arg(ncen * 6), ex(ncen * 6);
 			ivec slot(ncen * 6);
-			double tmp = 0.0, density = 0.0, rho0 = 0.0, temp_res = 0.0, r0s = 0.0, g, det;
+			double tmp = 0.0, density = 0.0, rho0 = 0.0, temp_res = 0.0, r0s = 0.0, g, det, lq = 0.0;
 			int j, shell, nshell, ind;
 			double *alpha, *d_local, *pop_p;
 			vec dx(ncen * 3);
@@ -1503,7 +1653,7 @@ std::vector<std::pair<vec2, vec>> make_EMBIS_tensors(
 			for (int i = 0; i < ncen; i++) {
 				const int end = num_grid_points[i];
 				//5 is the becke weight, 3 the atom weight, corrected_dens the ECP-corrected electron density, GridIndex X = 0, Y = 1, Z = 2
-				const double *b_weight = grid[i][becke ? 5 : 3].data(), *dens = corrected_dens[i].data(), *gx = grid[i][0].data(), *gy = grid[i][1].data(), *gz = grid[i][2].data();
+				const double *b_weight = grid[i][becke ? 5 : 3].data(), *dens = corrected_dens[i].data(), *bk = (grid[i][5].size() ? grid[i][5] : grid[i][3]).data(), *gx = grid[i][0].data(), *gy = grid[i][1].data(), *gz = grid[i][2].data();
 				const int j0 = becke ? 0 : i, j1 = becke ? ncen : i + 1;
 #pragma omp for schedule(static, 16) nowait
 				for (int point = 0; point < end; point++) {
@@ -1576,6 +1726,7 @@ std::vector<std::pair<vec2, vec>> make_EMBIS_tensors(
 					} //We first need to finish building total rho0 before we can calculate the contributions to the sigmas and populations
 					if (rho0 == 0.0)
 						continue; // Avoid division by zero, if rho0 is zero, the point does not contribute to the integral
+					lq += bk[point] * dens[point] * log(rho0);
 					const double dens_rho0_inv = density / rho0;
 					for (j = j0; j < j1; j++) {
 						d_local = dx.data() + (j * 3);
@@ -1610,9 +1761,12 @@ std::vector<std::pair<vec2, vec>> make_EMBIS_tensors(
 				}
 			}
 			alpha_part[omp_get_thread_num()].swap(alpha_local);
+			lq_part[omp_get_thread_num()] = lq;
 			pop_part[omp_get_thread_num()].swap(pop_local);
 		}
+		Lq = 0.0;
 		for (int t = 0; t < nthr; t++) {
+			Lq += lq_part[t];
 			if (alpha_part[t].empty()) continue;
 			const double *alpha_local = alpha_part[t].data(), *pop_local = pop_part[t].data();
 			for (int j = 0; j < ncen; j++) {
@@ -1657,6 +1811,7 @@ std::vector<std::pair<vec2, vec>> make_EMBIS_tensors(
 					}
 					if (rho0 == 0.0)
 						continue;
+					Lq += core_w[j][k] * lw[l] * log(rho0);
 					for (int shell = 0; shell < nshell; shell++) {
 						const double t = core_w[j][k] * lw[l] * r0[shell] / rho0;
 						double *a = sig_pop_vector[j].first[shell].data();
@@ -1668,71 +1823,107 @@ std::vector<std::pair<vec2, vec>> make_EMBIS_tensors(
 			}
 		}
 		//back to the cycle main loop, we updated sig and pop based on information loss :)
-
+		for (int j = 0; j < ncen; j++)
+			Lq -= vec_sum(copy_of_input[j].second);
+		//alpha = pop adj(M) / det(M); a shell with no population or a singular M keeps its input
 		for (int i = 0; i < ncen; i++) {
 			for (int shell = 0; shell < constants::MBIS_function[wavy.get_atom_charge(i)]; shell++) {
-				const double det = 1 / (sig_pop_vector[i].first[shell][0] * sig_pop_vector[i].first[shell][3] * sig_pop_vector[i].first[shell][5] -
-					sig_pop_vector[i].first[shell][0] * sig_pop_vector[i].first[shell][4] * sig_pop_vector[i].first[shell][4] -
-					sig_pop_vector[i].first[shell][3] * sig_pop_vector[i].first[shell][2] * sig_pop_vector[i].first[shell][2] -
-					sig_pop_vector[i].first[shell][5] * sig_pop_vector[i].first[shell][1] * sig_pop_vector[i].first[shell][1] +
-					2 * sig_pop_vector[i].first[shell][1] * sig_pop_vector[i].first[shell][2] * sig_pop_vector[i].first[shell][4]);
-				if (det < 1E-14)
-					continue;
-				const vec sigmas = sig_pop_vector[i].first[shell];
-				//                0   1   2   X   3   4   X   X   5
-				// Order here is 11, 12, 13, 21, 22, 23, 31, 32, 33
-				sig_pop_vector[i].first[shell][0] = (sigmas[3] * sigmas[5] - sigmas[4] * sigmas[4]) * det;
-				sig_pop_vector[i].first[shell][1] = (sigmas[2] * sigmas[4] - sigmas[1] * sigmas[5]) * det;
-				sig_pop_vector[i].first[shell][2] = (sigmas[1] * sigmas[4] - sigmas[2] * sigmas[3]) * det;
-				sig_pop_vector[i].first[shell][3] = (sigmas[0] * sigmas[5] - sigmas[2] * sigmas[2]) * det;
-				sig_pop_vector[i].first[shell][4] = (sigmas[2] * sigmas[1] - sigmas[0] * sigmas[4]) * det;
-				sig_pop_vector[i].first[shell][5] = (sigmas[0] * sigmas[3] - sigmas[1] * sigmas[1]) * det;
-
-				if (sig_pop_vector[i].second[shell] != 0)
-					for (int n = 0; n < 6; n++)
-						sig_pop_vector[i].first[shell][n] *= sig_pop_vector[i].second[shell];
+				double *s = sig_pop_vector[i].first[shell].data();
+				const double *a_in = copy_of_input[i].first[shell].data(), p = sig_pop_vector[i].second[shell];
+				const double D = s[0] * s[3] * s[5] - s[0] * s[4] * s[4] - s[3] * s[2] * s[2] - s[5] * s[1] * s[1] + 2 * s[1] * s[2] * s[4];
+				if (!(D > 0) || !(p > 0))
+					for (int n = 0; n < 6; n++) s[n] = a_in[n];
+				else {
+					const double m[6] = { s[0], s[1], s[2], s[3], s[4], s[5] }, f = p / D;
+					//                0   1   2   X   3   4   X   X   5
+					// Order here is 11, 12, 13, 21, 22, 23, 31, 32, 33
+					s[0] = (m[3] * m[5] - m[4] * m[4]) * f;
+					s[1] = (m[2] * m[4] - m[1] * m[5]) * f;
+					s[2] = (m[1] * m[4] - m[2] * m[3]) * f;
+					s[3] = (m[0] * m[5] - m[2] * m[2]) * f;
+					s[4] = (m[2] * m[1] - m[0] * m[4]) * f;
+					s[5] = (m[0] * m[3] - m[1] * m[1]) * f;
+				}
 				for (int n = 0; n < 6; n++)
-					varsig = std::max(varsig, std::abs(sig_pop_vector[i].first[shell][n] - copy_of_input[i].first[shell][n]));
+					varsig = std::max(varsig, std::abs(s[n] - a_in[n]));
 			}
-			charges[i] = wavy.get_atom_charge(i) - vec_sum(sig_pop_vector[i].second) + wavy.get_atom_ECP_electrons(i);
+			charges[i] = wavy.get_atom_charge(i) - vec_sum(sig_pop_vector[i].second);
 			varmax = std::max(varmax, std::abs(charges[i] - last_charges[i]));
 			err_checkf(std::isfinite(charges[i]), "EMBIS diverged: the charge of atom " + std::to_string(i) + " is not finite", file);
 			if (debug)
 				file << "Atom " << std::setw(3) << i << " charge: " << charges[i] << "\n";
 		}
-		if (varmax < crit || varsig < crit) {
-			file << "EMBIS converged after " << it << " iterations with max charge change: " << varmax << " and max sig change: " << varsig << std::endl;
+		//res as in MBIS, on the 110 Lebedev directions times the radial grid: a shell is dp exp(-r q) with q = sqrt(u^T alpha u)
+#pragma omp parallel for schedule(dynamic,1)
+		for (int i = 0; i < ncen; i++) {
+			const int nshell = nshell_cache[i];
+			double dp[12], q[12];
+			for (int s = 0; s < 2 * nshell; s++) {
+				const double *a = (s < nshell ? sig_pop_vector[i].first[s] : copy_of_input[i].first[s - nshell]).data();
+				dp[s] = (s < nshell ? sig_pop_vector[i].second[s] : -copy_of_input[i].second[s - nshell]) * sqrt(a[0] * a[3] * a[5] - a[0] * a[4] * a[4] - a[3] * a[2] * a[2] - a[5] * a[1] * a[1] + 2 * a[1] * a[2] * a[4]);
+			}
+			l1[i] = 0.0;
+			for (int l = 0; l < 110; l++) {
+				const double u[6] = { lx[l] * lx[l], lx[l] * ly[l], lx[l] * lz[l], ly[l] * ly[l], ly[l] * lz[l], lz[l] * lz[l] };
+				for (int s = 0; s < 2 * nshell; s++) {
+					const double *a = (s < nshell ? sig_pop_vector[i].first[s] : copy_of_input[i].first[s - nshell]).data();
+					q[s] = sqrt(a[0] * u[0] + a[3] * u[3] + a[5] * u[5] + 2 * (a[1] * u[1] + a[2] * u[2] + a[4] * u[4]));
+				}
+				for (int k = 0; k < static_cast<int>(rr.size()); k++) {
+					double d = 0.0;
+					for (int s = 0; s < 2 * nshell; s++)
+						d += dp[s] * exp(-rr[k] * q[s]);
+					l1[i] += lw[l] * rw[k] * std::abs(d);
+				}
+			}
+			l1[i] *= 0.5;
+		}
+		for (int i = 0; i < ncen; i++)
+			if (l1[i] > res) res = l1[i], ra = i;
+		//matrix log of alpha (positive definite after the step) and population of every shell, weighed and tested as in MBIS
+		vec xo;
+		bool test = mix == 0;
+		if (mix > 0) {
+			vec x, f, w;
+			ivec kind;
+			double l[6];
+			for (int j = 0; j < ncen; j++)
+				for (int shell = 0; shell < nshell_cache[j]; shell++) {
+					const double p = sig_pop_vector[j].second[shell];
+					sym3_map(copy_of_input[j].first[shell].data(), l, true); x.insert(x.end(), l, l + 6);
+					sym3_map(sig_pop_vector[j].first[shell].data(), l, true); f.insert(f.end(), l, l + 6);
+					x.push_back(copy_of_input[j].second[shell]);
+					f.push_back(p);
+					w.insert(w.end(), 6, p);
+					w.push_back(1.0);
+					kind.insert(kind.end(), 6, p > 1E-8 ? 0 : 2);
+					kind.push_back(p > 1E-8 ? 1 : 2);
+				}
+			test = sq.step(x, f, w, Lq, kind, xo);
+		}
+		if (or_test ? varmax < crit || varsig < crit : test && (sq.e * res < crit || (res < 10 * crit && it - it_ref >= 100 && Lq - L_ref < lstall))) {
+			if (tr) *tr << "EMBIS converged after " << it << " iterations\n";
+			const std::streamsize pr = file.precision();
+			file << "EMBIS converged with max charge change: " << std::scientific << varmax << ", max alpha change: " << varsig << ", residual: " << res << std::fixed << std::setprecision(7) << " and L: " << Lq << std::setprecision(pr) << std::endl;
 			file << "Promolecular charges:\n";
 			for (int i = 0; i < wavy.get_ncen(); i++) {
 				file << "Atom " << std::setw(3) << i << ": " << charges[i] << "\n";
 			}
 			return sig_pop_vector;
 		}
+		if (test && it - it_ref >= 100)
+			L_ref = Lq, it_ref = it;
 		copy_of_input = sig_pop_vector;
-		if (anderson > 0) {
-			//the six alpha and the population of every shell, the mixed step kept only while each alpha stays positive definite
-			vec xi, gi, xo;
-			for (int j = 0; j < ncen; j++)
-				for (int shell = 0; shell < nshell_cache[j]; shell++) {
-					for (int c = 0; c < 6; c++) { xi.push_back(last_input[j].first[shell][c]); gi.push_back(sig_pop_vector[j].first[shell][c]); }
-					xi.push_back(last_input[j].second[shell]); gi.push_back(sig_pop_vector[j].second[shell]);
-				}
-			bool ok = mix.step(xi, gi, xo);
-			for (int t = 0; ok && t < static_cast<int>(xo.size()); t += 7) {
-				const double* a = xo.data() + t;
-				ok = a[0] > 0.0 && a[0] * a[3] - a[1] * a[1] > 0.0 && a[0] * a[3] * a[5] - a[0] * a[4] * a[4] - a[3] * a[2] * a[2] - a[5] * a[1] * a[1] + 2 * a[1] * a[2] * a[4] > 0.0 && a[6] >= 0.0;
+		for (int j = 0, t = 0; mix > 0 && j < ncen; j++)
+			for (int shell = 0; shell < nshell_cache[j]; shell++, t += 7) {
+				sym3_map(xo.data() + t, copy_of_input[j].first[shell].data(), false);
+				copy_of_input[j].second[shell] = xo[t + 6];
 			}
-			if (!ok && xo.size()) mix.reset();
-			for (int j = 0, t = 0; ok && j < ncen; j++)
-				for (int shell = 0; shell < nshell_cache[j]; shell++, t += 7) {
-					for (int c = 0; c < 6; c++) copy_of_input[j].first[shell][c] = xo[t + c];
-					copy_of_input[j].second[shell] = xo[t + 6];
-				}
-		}
 		last_charges = charges;
 
 	}
-	file << "EMBIS NOT converged after " << 2000 << " iterations with max charge change: " << varmax << " and max sig change: " << varsig << std::endl << "Returning last iteration results." << std::endl << "BE CAREFUL WITH THESE RESULTS, THEY MIGHT NOT BE RELIABLE!" << std::endl;
+	const std::streamsize pr = file.precision();
+	file << "EMBIS NOT converged after " << maxit << " iterations with max charge change: " << std::scientific << varmax << ", max alpha change: " << varsig << ", residual: " << res << std::fixed << std::setprecision(7) << " and L: " << Lq << std::setprecision(pr) << std::endl << "Returning last iteration results." << std::endl << "BE CAREFUL WITH THESE RESULTS, THEY MIGHT NOT BE RELIABLE!" << std::endl;
 	return sig_pop_vector;
 }
 

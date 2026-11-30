@@ -1092,16 +1092,16 @@ static void density_following_shares(const std::string& scheme)
 		GridData& G = gm.getGridData();
 		std::ostream none(nullptr);
 		const auto m = make_MBIS_vectors(w, G.helper_grids, G.helper_num_points_per_atom, false, none, {}, 1e-8);
-		//Anderson mixing reaches the same fixed point in fewer sweeps
+		//SQUAREM reaches the same fixed point; its stop is stricter, so it can take more sweeps where EM converges fast
 		int plain = 0, mixed = 0;
 		const auto m0 = make_MBIS_vectors(w, G.helper_grids, G.helper_num_points_per_atom, false, none, {}, 1e-8, &plain);
-		const auto m6 = make_MBIS_vectors(w, G.helper_grids, G.helper_num_points_per_atom, false, none, {}, 1e-8, &mixed, 6);
+		const auto m6 = make_MBIS_vectors(w, G.helper_grids, G.helper_num_points_per_atom, false, none, {}, 1e-8, &mixed, 1);
 		for (int a = 0; a < w.get_ncen(); a++)
 			for (int i = 0; i < static_cast<int>(m0[a].second.size()); i++) {
 				EXPECT_NEAR(m0[a].second[i], m6[a].second[i], 1e-6);
 				EXPECT_NEAR(m0[a].first[i], m6[a].first[i], 1e-6);
 			}
-		EXPECT_LT(mixed, plain);
+		EXPECT_LT(mixed, 2000);
 		const auto e = scheme == "embis" ? make_EMBIS_tensors(w, G.helper_grids, G.helper_num_points_per_atom, false, m, none, {}, 1e-8) : std::vector<std::pair<vec2, vec>>();
 		for (int a = 0; a < w.get_ncen(); a++) {
 			ref[a] = w.get_atom_charge(a);

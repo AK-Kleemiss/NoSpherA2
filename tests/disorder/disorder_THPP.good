@@ -35,63 +35,63 @@ GridManager: Setting up prototype grids for atom types...
 GridManager: Generating integration grids for atoms...
 GridManager: Generated total of 32280 grid points.
 Starting MBIS iterations...
-MBIS converged after 15 iterations with max charge change: 0.000048 and max sig change: 0.000001
+MBIS converged with max charge change: 1.406348e-07, max sig change: 1.051014e-08, residual: 1.472122e-07 and L: -199.7530734
 Promolecular charges:
-Atom   0: -0.067950
-Atom   1: -0.109894
-Atom   2: -0.293962
-Atom   3: -0.488345
-Atom   4: 0.109251
-Atom   5: 0.345581
-Atom   6: -0.344725
-Atom   7: 0.353809
-Atom   8: -0.223653
-Atom   9: 0.095150
-Atom  10: 0.211786
-Atom  11: -0.150534
-Atom  12: 0.121903
-Atom  13: 0.108718
-Atom  14: 0.119778
-Atom  15: -0.056396
-Atom  16: 0.108905
-Atom  17: 0.115647
-Atom  18: -0.310171
-Atom  19: -0.085712
-Atom  20: 0.112414
-Atom  21: 0.123436
-Atom  22: -0.181161
-Atom  23: 0.144826
-Atom  24: 0.115039
-Atom  25: 0.117382
+Atom   0: -0.067948
+Atom   1: -0.109897
+Atom   2: -0.293946
+Atom   3: -0.488367
+Atom   4: 0.109224
+Atom   5: 0.345625
+Atom   6: -0.344761
+Atom   7: 0.353827
+Atom   8: -0.223646
+Atom   9: 0.095137
+Atom  10: 0.211789
+Atom  11: -0.150499
+Atom  12: 0.121896
+Atom  13: 0.108711
+Atom  14: 0.119770
+Atom  15: -0.056375
+Atom  16: 0.108900
+Atom  17: 0.115642
+Atom  18: -0.310172
+Atom  19: -0.085709
+Atom  20: 0.112411
+Atom  21: 0.123433
+Atom  22: -0.181184
+Atom  23: 0.144831
+Atom  24: 0.115044
+Atom  25: 0.117387
 Starting EMBIS iterations...
-EMBIS converged after 35 iterations with max charge change: 0.000001 and max sig change: 0.000008
+EMBIS converged with max charge change: 9.325614e-07, max alpha change: 4.846423e-06, residual: 9.386247e-07 and L: -199.6674311
 Promolecular charges:
-Atom   0: -0.090237
+Atom   0: -0.090238
 Atom   1: -0.131380
-Atom   2: -0.198314
-Atom   3: -0.484015
-Atom   4: -0.002445
-Atom   5: 0.231281
-Atom   6: -0.252287
-Atom   7: 0.407087
-Atom   8: 0.033062
-Atom   9: 0.095034
-Atom  10: -0.126467
-Atom  11: -0.157392
+Atom   2: -0.198329
+Atom   3: -0.484008
+Atom   4: -0.002411
+Atom   5: 0.231266
+Atom   6: -0.252282
+Atom   7: 0.407081
+Atom   8: 0.033015
+Atom   9: 0.095048
+Atom  10: -0.126429
+Atom  11: -0.157393
 Atom  12: 0.125165
 Atom  13: 0.101937
 Atom  14: 0.124875
-Atom  15: -0.070820
-Atom  16: 0.111236
+Atom  15: -0.070823
+Atom  16: 0.111237
 Atom  17: 0.102950
-Atom  18: -0.143167
-Atom  19: -0.081339
-Atom  20: 0.114532
-Atom  21: 0.108622
-Atom  22: -0.213774
-Atom  23: 0.149051
+Atom  18: -0.143183
+Atom  19: -0.081336
+Atom  20: 0.114531
+Atom  21: 0.108623
+Atom  22: -0.213769
+Atom  23: 0.149050
 Atom  24: 0.116779
-Atom  25: 0.117025
+Atom  25: 0.117024
 GridManager: Grid pruned from 32280 to 32280 points (100%)
 Table of Charges in electrons
       Atom     Becke Hirshfeld      TFVC      MBIS     EMBIS
@@ -106,7 +106,7 @@ Table of Charges in electrons
        C10    -0.076    -0.046     0.537    -0.224     0.033
         C1    -0.284     0.065     0.809     0.095     0.095
        C11    -0.150     0.019     0.528     0.212    -0.126
-       C13    -0.101    -0.031     1.113    -0.151    -0.157
+       C13    -0.101    -0.031     1.113    -0.150    -0.157
       H13A     0.098     0.056    -0.168     0.122     0.125
       H13B     0.080     0.051    -0.198     0.109     0.102
       H13C     0.095     0.055    -0.171     0.120     0.125
@@ -126,7 +126,7 @@ Total number of electrons:
  Hirshfeld: 116.001758
  TVFC:      115.992808
  MBIS:      116.008874
- EMBIS:     116.012998
+ EMBIS:     116.012997
 [                Calculating Scattering Factors               ]
 [=============================================================] 100% 
 [NoSpherA2] Kleemiss et al., Chem. Sci. 12 (2021) 1675, DOI 10.1039/D0SC05526C
@@ -147,61 +147,61 @@ GridManager: Setting up prototype grids for atom types...
 GridManager: Generating integration grids for atoms...
 GridManager: Generated total of 32280 grid points.
 Starting MBIS iterations...
-MBIS converged after 15 iterations with max charge change: 0.000050 and max sig change: 0.000001
+MBIS converged with max charge change: 4.090592e-07, max sig change: 2.994095e-08, residual: 4.257742e-07 and L: -199.4053736
 Promolecular charges:
-Atom   0: -0.066930
-Atom   1: -0.110733
-Atom   2: -0.289115
-Atom   3: -0.485353
-Atom   4: 0.123082
-Atom   5: 0.338974
-Atom   6: -0.342469
-Atom   7: 0.347720
-Atom   8: -0.232068
-Atom   9: 0.100098
-Atom  10: 0.211422
-Atom  11: -0.155945
-Atom  12: 0.119988
-Atom  13: 0.109318
-Atom  14: 0.124544
-Atom  15: -0.312133
-Atom  16: -0.187759
-Atom  17: 0.141719
-Atom  18: 0.121118
-Atom  19: 0.123817
-Atom  20: -0.049621
-Atom  21: 0.114757
-Atom  22: 0.094182
-Atom  23: -0.064838
-Atom  24: 0.117261
-Atom  25: 0.104764
+Atom   0: -0.066928
+Atom   1: -0.110736
+Atom   2: -0.289085
+Atom   3: -0.485377
+Atom   4: 0.123047
+Atom   5: 0.339024
+Atom   6: -0.342518
+Atom   7: 0.347739
+Atom   8: -0.232059
+Atom   9: 0.100084
+Atom  10: 0.211425
+Atom  11: -0.155909
+Atom  12: 0.119981
+Atom  13: 0.109309
+Atom  14: 0.124537
+Atom  15: -0.312135
+Atom  16: -0.187779
+Atom  17: 0.141723
+Atom  18: 0.121122
+Atom  19: 0.123821
+Atom  20: -0.049562
+Atom  21: 0.114745
+Atom  22: 0.094170
+Atom  23: -0.064874
+Atom  24: 0.117266
+Atom  25: 0.104769
 Starting EMBIS iterations...
-EMBIS converged after 39 iterations with max charge change: 0.000001 and max sig change: 0.000001
+EMBIS converged with max charge change: 9.843070e-07, max alpha change: 5.215444e-06, residual: 9.909315e-07 and L: -199.3193359
 Promolecular charges:
 Atom   0: -0.088783
-Atom   1: -0.132490
-Atom   2: -0.187161
-Atom   3: -0.487824
-Atom   4: 0.005416
-Atom   5: 0.229555
-Atom   6: -0.237882
-Atom   7: 0.406353
-Atom   8: 0.036152
-Atom   9: 0.093558
-Atom  10: -0.131134
-Atom  11: -0.162506
+Atom   1: -0.132491
+Atom   2: -0.187170
+Atom   3: -0.487819
+Atom   4: 0.005436
+Atom   5: 0.229545
+Atom   6: -0.237878
+Atom   7: 0.406348
+Atom   8: 0.036128
+Atom   9: 0.093567
+Atom  10: -0.131115
+Atom  11: -0.162507
 Atom  12: 0.124709
 Atom  13: 0.102573
 Atom  14: 0.128427
-Atom  15: -0.143816
-Atom  16: -0.223170
+Atom  15: -0.143825
+Atom  16: -0.223168
 Atom  17: 0.146109
 Atom  18: 0.125453
 Atom  19: 0.122663
-Atom  20: -0.066675
+Atom  20: -0.066677
 Atom  21: 0.100919
-Atom  22: 0.093363
-Atom  23: -0.069951
+Atom  22: 0.093364
+Atom  23: -0.069948
 Atom  24: 0.104391
 Atom  25: 0.103851
 GridManager: Grid pruned from 32280 to 32280 points (100%)

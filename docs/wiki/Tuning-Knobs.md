@@ -70,7 +70,7 @@ first two columns are also the table `-tune list` prints (`documented_knobs` in
 | `NOSPHERA2_XCW_WEIGHT_DTOL` | `1e-3` | Density move that refits the shares inside a solve; `0` refits between solves only. | `XCW_wrapper.cpp` |
 | `NOSPHERA2_XCW_WEIGHT_FTOL` | `1e-5` | A step is solved again while the refit moves F by more than this fraction of max \|F\|. | `XCW_wrapper.cpp` |
 | `NOSPHERA2_XCW_WEIGHT_TOL` | `1e-6` | Convergence of the MBIS/EMBIS fits (never tighter than the grid's own). | `xcw_weights.cpp` |
-| `NOSPHERA2_XCW_WEIGHT_MIX` | `6` | Anderson depth of the MBIS/EMBIS fits; `0` the plain fixed point. | `xcw_weights.cpp` |
+| `NOSPHERA2_XCW_WEIGHT_MIX` | `1` | SQUAREM on the MBIS/EMBIS fits; `0` the plain fixed point. | `xcw_weights.cpp` |
 | `NOSPHERA2_XCW_WEIGHT_CHECK` | off | How far the shares move F and R1 over a step. | `XCW_wrapper.cpp` |
 | `NOSPHERA2_XCW_TFVC_OLD` | off | The stand-alone Becke + TFVC weight pass (the reference) instead of the TFVC-only one. | `xcw_weights.cpp` |
 | `NOSPHERA2_XCW_CHI_FALLBACK` | off | `make_chi`'s chi = 1 for a bond whose line density has no minimum, instead of d_A/d_B at the line's inflection. Changes the shares. | `xcw_weights.cpp` |
@@ -119,6 +119,12 @@ first two columns are also the table `-tune list` prints (`documented_knobs` in
 | `NOS_GRID_ECP_CORE` | off | Experimental: MBIS and EMBIS take the restored spherical ECP core off the molecular grid and integrate it on a 400-point radial grid of its own atom (EMBIS: times a 110-point Lebedev sphere). | `AtomGrid.cpp` |
 | `NOS_RI_GRID_ACC=<n>` | 2 | Accuracy of the partition grid behind the RI multipole restraints, which ignores `-acc`. | `integrator.cpp` |
 | `NOS_MBIS_BECKE` | off | MBIS/EMBIS moments summed over every grid with Becke weights instead of each atom's own grid with the atom weights. | `AtomGrid.cpp`, `GridManager.cpp` |
+| `NOS_MBIS_CRIT=<c>` | 1e-6 | MBIS/EMBIS stop once the largest change of a pro-atom density in one iteration, the integral of its absolute change in electrons, falls below c. | `AtomGrid.cpp` |
+| `NOS_MBIS_MIX=<m>` | 1 | SQUAREM extrapolation (Varadhan and Roland 2008) of the MBIS/EMBIS iteration over the log widths (EMBIS: matrix log of alpha) and the populations, the widths weighed by their population, a step kept only when it raises the MBIS objective L; 0 is the plain fixed point. | `AtomGrid.cpp` |
+| `NOS_MBIS_MAXIT=<n>` | 2000 | Iteration cap of MBIS/EMBIS. | `AtomGrid.cpp` |
+| `NOS_MBIS_LSTALL=<l>` | 1e-7 | MBIS/EMBIS also stop once the residual is below ten times the criterion and the objective L rose by less than l over the last 100 iterations; a flat maximum otherwise keeps the extrapolated distance up long after L stopped moving. | `AtomGrid.cpp` |
+| `NOS_MBIS_START=<f>` | 1 | Scales the start widths of MBIS/EMBIS by f, to check the result does not depend on the start. | `AtomGrid.cpp` |
+| `NOS_MBIS_OR` | off | The old test: stop once either the largest charge change or the largest width change falls below the criterion. | `AtomGrid.cpp` |
 | `NOS_EXP_CRT` | off | The CRT `exp` in MBIS/EMBIS instead of the four-wide `exp_kernel` (within 1 ulp). | `AtomGrid.cpp` |
 | `NOSPHERA2_CHI_DEBUG` | off | Print a checksum of the TFVC chi matrix. | `AtomGrid.cpp` |
 | `NOS_DENSITY_ACCURACY` | `5e-5` | Accuracy the primitive screening of the density holds, in (0, 1). Looser values move ELI-D basin populations. | `wfn_io.cpp` |

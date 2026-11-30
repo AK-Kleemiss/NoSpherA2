@@ -36,99 +36,99 @@ GridManager: Setting up prototype grids for atom types...
 GridManager: Generating integration grids for atoms...
 GridManager: Generated total of 83258 grid points.
 Starting MBIS iterations...
-MBIS converged after 17 iterations with max charge change: 0.00 and max sig change: 0.00
+MBIS converged with max charge change: 8.20e-08, max sig change: 7.37e-09, residual: 8.90e-08 and L: -310.6964303
 Promolecular charges:
-Atom   0: 1.63
-Atom   1: 1.48
+Atom   0: -0.37
+Atom   1: -0.52
 Atom   2: 0.39
-Atom   3: 1.43
+Atom   3: -0.57
 Atom   4: 0.42
-Atom   5: 1.43
+Atom   5: -0.57
 Atom   6: 0.41
-Atom   7: 1.46
+Atom   7: -0.54
 Atom   8: 0.41
-Atom   9: 1.64
-Atom  10: 1.44
+Atom   9: -0.36
+Atom  10: -0.56
 Atom  11: 0.43
-Atom  12: 1.44
+Atom  12: -0.56
 Atom  13: 0.41
-Atom  14: 1.47
+Atom  14: -0.53
 Atom  15: 0.41
-Atom  16: 1.46
+Atom  16: -0.54
 Atom  17: 0.43
-Atom  18: 1.62
-Atom  19: 2.03
+Atom  18: -0.38
+Atom  19: 0.03
 Atom  20: 0.12
-Atom  21: 1.91
+Atom  21: -0.09
 Atom  22: 0.14
 Atom  23: 0.11
-Atom  24: 2.06
+Atom  24: 0.06
 Atom  25: 0.12
-Atom  26: 2.05
+Atom  26: 0.05
 Atom  27: 0.12
-Atom  28: 1.94
+Atom  28: -0.06
 Atom  29: 0.13
-Atom  30: 2.34
+Atom  30: 0.34
 Atom  31: 0.09
-Atom  32: 2.36
-Atom  33: 1.85
+Atom  32: 0.36
+Atom  33: -0.15
 Atom  34: 0.11
 Atom  35: 0.13
-Atom  36: 2.01
+Atom  36: 0.01
 Atom  37: 0.14
-Atom  38: 2.04
+Atom  38: 0.04
 Atom  39: 0.12
-Atom  40: 2.03
+Atom  40: 0.03
 Atom  41: 0.11
-Atom  42: 1.90
+Atom  42: -0.10
 Atom  43: 0.13
 Atom  44: 0.11
 Starting EMBIS iterations...
-EMBIS converged after 31 iterations with max charge change: 0.00 and max sig change: 0.00
+EMBIS converged with max charge change: 6.24e-07, max alpha change: 3.04e-05, residual: 7.61e-07 and L: -310.5435524
 Promolecular charges:
-Atom   0: 1.55
-Atom   1: 1.49
+Atom   0: -0.45
+Atom   1: -0.51
 Atom   2: 0.37
-Atom   3: 1.40
+Atom   3: -0.60
 Atom   4: 0.39
-Atom   5: 1.44
+Atom   5: -0.56
 Atom   6: 0.38
-Atom   7: 1.44
+Atom   7: -0.56
 Atom   8: 0.38
-Atom   9: 1.54
-Atom  10: 1.44
+Atom   9: -0.46
+Atom  10: -0.56
 Atom  11: 0.41
-Atom  12: 1.41
+Atom  12: -0.59
 Atom  13: 0.38
-Atom  14: 1.45
+Atom  14: -0.55
 Atom  15: 0.39
-Atom  16: 1.44
+Atom  16: -0.56
 Atom  17: 0.41
-Atom  18: 1.62
-Atom  19: 2.00
+Atom  18: -0.38
+Atom  19: 0.00
 Atom  20: 0.13
-Atom  21: 1.96
+Atom  21: -0.04
 Atom  22: 0.12
 Atom  23: 0.12
-Atom  24: 2.10
+Atom  24: 0.10
 Atom  25: 0.14
-Atom  26: 2.12
+Atom  26: 0.12
 Atom  27: 0.15
-Atom  28: 1.99
+Atom  28: -0.01
 Atom  29: 0.13
-Atom  30: 2.32
+Atom  30: 0.32
 Atom  31: 0.11
-Atom  32: 2.32
-Atom  33: 1.92
+Atom  32: 0.32
+Atom  33: -0.08
 Atom  34: 0.13
 Atom  35: 0.12
-Atom  36: 2.14
+Atom  36: 0.14
 Atom  37: 0.13
-Atom  38: 2.14
+Atom  38: 0.14
 Atom  39: 0.14
-Atom  40: 1.98
+Atom  40: -0.02
 Atom  41: 0.12
-Atom  42: 1.95
+Atom  42: -0.05
 Atom  43: 0.12
 Atom  44: 0.13
 GridManager: Grid pruned from 83258 to 83226 points (99.9616%)
@@ -161,8 +161,8 @@ Table of Charges in electrons
         C3    -0.183     0.001     1.183     0.060     0.100
        H3a     0.113     0.045    -0.616     0.104     0.132
         C4    -0.186    -0.002     1.157     0.053     0.113
-       H4a     0.122     0.055    -0.592     0.110     0.138
-        C5    -0.188    -0.011     1.122    -0.064    -0.013
+       H4a     0.122     0.055    -0.592     0.109     0.138
+        C5    -0.188    -0.011     1.122    -0.065    -0.013
        H5a     0.116     0.056    -0.588     0.118     0.117
         C6    -0.183     0.073     1.657     0.321     0.302
         H6     0.121     0.050    -0.612     0.075     0.104
@@ -175,7 +175,7 @@ Table of Charges in electrons
        C10    -0.186     0.001     1.185     0.041     0.136
       H10a     0.122     0.053    -0.604     0.110     0.130
        C11    -0.158    -0.002     1.093     0.031    -0.019
-       H11     0.107     0.051    -0.609     0.103     0.106
+       H11     0.107     0.051    -0.609     0.104     0.106
        C12    -0.201    -0.048     1.559    -0.109    -0.063
       H12a     0.100     0.056    -0.524     0.121     0.112
       H12b     0.095     0.049    -0.532     0.104     0.119

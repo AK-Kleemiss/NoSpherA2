@@ -40,13 +40,13 @@ GridManager: Setting up prototype grids for atom types...
 GridManager: Generating integration grids for atoms...
 GridManager: Generated total of 4432 grid points.
 Starting MBIS iterations...
-MBIS converged after 9 iterations with max charge change: 0.00 and max sig change: 0.00
+MBIS converged with max charge change: 9.17e-08, max sig change: 1.61e-08, residual: 2.81e-07 and L: -17.5222261
 Promolecular charges:
 Atom   0: -0.84
 Atom   1: 0.42
 Atom   2: 0.42
 Starting EMBIS iterations...
-EMBIS converged after 11 iterations with max charge change: 0.00 and max sig change: 0.00
+EMBIS converged with max charge change: 3.15e-07, max alpha change: 5.89e-05, residual: 8.13e-07 and L: -17.5164621
 Promolecular charges:
 Atom   0: -0.78
 Atom   1: 0.39
