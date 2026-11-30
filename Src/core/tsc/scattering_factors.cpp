@@ -370,6 +370,17 @@ std::vector<HE_Spherical_Atom> make_he_evaluators(const salted_part_prep& sph,
 	return out;
 }
 
+//loud on purpose: Olex2 looks for "NOT described by the SALTED model" in the log and warns after the refinement
+static void warn_spherical_fill(std::ostream& file, const size_t n)
+{
+	if (n == 0)
+		return;
+	const std::string bar(100, '!');
+	file << bar << "\n!!! WARNING: " << n << " atom(s) are NOT described by the SALTED model but by spherical (Thakkar) densities\n"
+		<< "!!! their form factors are IAM quality; use a model that covers these elements and environments\n"
+		<< bar << std::endl;
+}
+
 //the filled atoms of a part into the run's .tshb: the whole atom (every occupied orbital) as Slater records in the charge
 //state make_he_evaluators gives the streamed table, Z on each, and the fitted delta_k or GTO differences as Gaussians
 void fill_tshb(const salted_part_prep& sph, WFN& fill_wavy, options& opt, std::ostream& file)
@@ -810,8 +821,8 @@ tsc_block_type calculate_scattering_factors(
 		file,
 		opt.debug,
 		//a -mtc part whose new atoms the model all dropped (a lone metal or isolated ion in its own PART) predicts
-		//nothing; stream_mtc_salted gives it only its spherical rows
-		opt.allow_empty_asym || (prep_out && opt.needs_Thakkar_fill && std::is_same_v<calculator_type, SALTEDPredictor&>));
+		//nothing; it gets only its spherical rows or records (COD 2018514)
+		opt.allow_empty_asym || (opt.needs_Thakkar_fill && std::is_same_v<calculator_type, SALTEDPredictor&>));
 
 	cif_input.close();
 
@@ -827,12 +838,67 @@ tsc_block_type calculate_scattering_factors(
 		opt.m_hkl_list = hkl;
 	}
 
+	//-tshb: the fitted densities go into the run's .tshb (opt.tshb, set by the caller once the run qualifies) and no
+	//table is made; olex2.refine evaluates them at any reflection. The fill call and the -mtc preparation never decide it
+	const bool tshb_only = opt.tshb != nullptr && !opt.iam_switch
+		&& (std::is_same_v<calculator_type, SALTEDPredictor &> || opt.partition_type == PartitionType::RI)
+		&& prep_out == NULL && !opt.spherical_fill;
+	//the atoms the model erased, as spherical records in the .tshb or as rows appended to blocky
+	auto spherical_remainder = [&](tsc_block_type& blocky)
+	{
+		file << "Performing the remaining calculation of spherical atoms..." << std::endl;
+		opt.needs_Thakkar_fill = false;
+		const auto t_fill = std::chrono::steady_clock::now();
+		std::vector<WFN> tempy;
+		const int fill_nr = build_fill_wavefunctions(opt, nr, tempy);
+		const auto t_wfn = std::chrono::steady_clock::now();
+		//no_date is not part of spherical_fill_scope: only this caller suppresses the banner
+		const bool no_date_was = opt.no_date;
+		opt.no_date = true;
+		//the atoms of earlier parts too: the table and the .tshb keep the first copy of a key, so a fill of them was discarded
+		svec fill_known(known_atoms);
+		fill_known.insert(fill_known.end(), labels.begin(), labels.end());
+		if (tshb_only)
+		{
+			//the atoms alone: their records need no reflections
+			salted_part_prep spherical;
+			{
+				const spherical_fill_scope fill(opt, hkl);
+				calculate_scattering_factors<itsc_block, std::vector<WFN> &>(opt, tempy, file, fill_known, fill_nr, kpts, &spherical);
+			}
+			opt.no_date = no_date_was;
+			const auto t_atoms = std::chrono::steady_clock::now();
+			fill_tshb(spherical, tempy[fill_nr], opt, file);
+			warn_spherical_fill(file, spherical.asym_atom_list.size());
+			if (ProgressBar::report_counts)
+				std::cout << "[stages] fill: wavefunctions " << std::chrono::duration<double>(t_wfn - t_fill).count()
+						  << " s, atoms " << std::chrono::duration<double>(t_atoms - t_wfn).count()
+						  << " s, records " << std::chrono::duration<double>(std::chrono::steady_clock::now() - t_atoms).count() << " s" << endl;
+		}
+		else
+		{
+			tsc_block<int, cdouble> blocky_thakkar;
+			{
+				const spherical_fill_scope fill(opt, hkl);
+				blocky_thakkar = calculate_scattering_factors<itsc_block, std::vector<WFN> &>(opt, tempy, file, fill_known, fill_nr);
+			}
+			opt.no_date = no_date_was;
+			warn_spherical_fill(file, blocky_thakkar.scatterer_size());
+			if (!blocky_thakkar.is_empty())
+				blocky.append(std::move(blocky_thakkar), file);
+		}
+		time_points.push_back(get_time());
+		time_descriptions.push_back("Spherical Atoms");
+	};
 	//empty only means a broken CIF unless the caller allowed it: a spherical fill of an already covered part finds nothing.
 	//After the hkl list, which the later parts take from part 0 even when part 0 is the empty one (COD 2018514)
 	if (asym_atom_list.empty())
 	{
 		if (prep_out) *prep_out = salted_part_prep();
-		return tsc_block_type();
+		tsc_block_type blocky;
+		if (prep_out == NULL && opt.needs_Thakkar_fill)
+			spherical_remainder(blocky);
+		return blocky;
 	}
 
 	if (opt.debug)
@@ -880,11 +946,6 @@ tsc_block_type calculate_scattering_factors(
 		&& opt.binary_tsc && !opt.old_tsc;
 	if (block_reflections > 0 && !stream_tsc && (!opt.binary_tsc || opt.old_tsc))
 		file << "Text tsc requested: the table is kept in memory instead of streamed in blocks" << std::endl;
-	//-tshb: the fitted densities go into the run's .tshb (opt.tshb, set by the caller once the run qualifies) and no
-	//table is made; olex2.refine evaluates them at any reflection. The fill call and the -mtc preparation never decide it
-	const bool tshb_only = opt.tshb != nullptr && !opt.iam_switch
-		&& (std::is_same_v<calculator_type, SALTEDPredictor &> || opt.partition_type == PartitionType::RI)
-		&& prep_out == NULL && !opt.spherical_fill;
 	cvec2 sf;
 	if (!stream_tsc && !tshb_only)
 	{
@@ -1079,6 +1140,7 @@ tsc_block_type calculate_scattering_factors(
 					spheres = make_he_evaluators(spherical, tempy[fill_nr], opt, file);
 					file << "Spherical remainder: " << spherical.asym_atom_list.size()
 						 << " atom(s) the model cannot predict" << endl;
+					warn_spherical_fill(file, spherical.asym_atom_list.size());
 				}
 				opt.needs_Thakkar_fill = false;   // emitted here, not appended later
 			}
@@ -1285,49 +1347,7 @@ tsc_block_type calculate_scattering_factors(
 
 
 	if (opt.needs_Thakkar_fill)
-	{
-		file << "Performing the remaining calculation of spherical atoms..." << std::endl;
-		opt.needs_Thakkar_fill = false;
-		const auto t_fill = std::chrono::steady_clock::now();
-		std::vector<WFN> tempy;
-		const int fill_nr = build_fill_wavefunctions(opt, nr, tempy);
-		const auto t_wfn = std::chrono::steady_clock::now();
-		//no_date is not part of spherical_fill_scope: only this caller suppresses the banner
-		const bool no_date_was = opt.no_date;
-		opt.no_date = true;
-		//the atoms of earlier parts too: the table and the .tshb keep the first copy of a key, so a fill of them was discarded
-		svec fill_known(known_atoms);
-		fill_known.insert(fill_known.end(), labels.begin(), labels.end());
-		if (tshb_only)
-		{
-			//the atoms alone: their records need no reflections
-			salted_part_prep spherical;
-			{
-				const spherical_fill_scope fill(opt, hkl);
-				calculate_scattering_factors<itsc_block, std::vector<WFN> &>(opt, tempy, file, fill_known, fill_nr, kpts, &spherical);
-			}
-			opt.no_date = no_date_was;
-			const auto t_atoms = std::chrono::steady_clock::now();
-			fill_tshb(spherical, tempy[fill_nr], opt, file);
-			if (ProgressBar::report_counts)
-				std::cout << "[stages] fill: wavefunctions " << std::chrono::duration<double>(t_wfn - t_fill).count()
-						  << " s, atoms " << std::chrono::duration<double>(t_atoms - t_wfn).count()
-						  << " s, records " << std::chrono::duration<double>(std::chrono::steady_clock::now() - t_atoms).count() << " s" << endl;
-		}
-		else
-		{
-			tsc_block<int, cdouble> blocky_thakkar;
-			{
-				const spherical_fill_scope fill(opt, hkl);
-				blocky_thakkar = calculate_scattering_factors<itsc_block, std::vector<WFN> &>(opt, tempy, file, fill_known, fill_nr);
-			}
-			opt.no_date = no_date_was;
-			if (!blocky_thakkar.is_empty())
-				blocky.append(std::move(blocky_thakkar), file);
-		}
-		time_points.push_back(get_time());
-		time_descriptions.push_back("Spherical Atoms");
-	}
+		spherical_remainder(blocky);
 
 	time_points.push_back(get_time());
 	time_descriptions.push_back("tsc calculation");
@@ -1445,6 +1465,7 @@ bool stream_mtc_salted(options& opt, std::vector<WFN>& wavy, std::ostream& file,
 		}
 		file << "Spherical remainder: " << n_filled
 			 << " atom(s) the model cannot predict" << std::endl;
+		warn_spherical_fill(file, n_filled);
 		lap("spherical fill");
 	}
 
