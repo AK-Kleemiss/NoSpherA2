@@ -2,8 +2,8 @@ name: "NoSpherA2 CodeQL configuration"
 
 # Scan what we can actually fix.
 #
-# occ/, libcint/ and featomic/ are submodules of upstream projects, and
-# occ/src/3rdparty/ is vendored inside one of them. Findings there are not ours
+# bite/, dusk/ and featomic/ are submodules of their own projects, and
+# 3rdparty/ trees are vendored inside such projects. Findings there are not ours
 # to patch: a local fix means carrying a diff against upstream forever, and the
 # finding reappears the moment the submodule is bumped. Anything real in those
 # trees belongs in an upstream issue, not in this repository's alert list.
@@ -16,8 +16,8 @@ name: "NoSpherA2 CodeQL configuration"
 # it reports third-party code a second time and reports it against a path that
 # does not exist in a fresh clone.
 paths-ignore:
-  - occ
-  - libcint
+  - bite
+  - dusk
   - featomic
   - build
   - "**/3rdparty/**"

@@ -6,7 +6,6 @@
 #include "SALTED_equicomb.h"
 #endif
 #include "SALTED_utilities.h"
-#include <occ/core/eeq.h>
 #include "spherical_density.h"
 #include "SALTED_equicomb.h"
 #include "nos_math.h"
@@ -178,65 +177,15 @@ SALTEDPredictor::SALTEDPredictor(WFN wavy_in, options& opt_in)
 
 void SALTEDPredictor::estimate_fill_charges(const WFN& wavy_in, const std::vector<char>& use_thakkar, options& opt_in)
 {
-	{
-		// The filled atoms get a NEUTRAL Thakkar density, which fixes how many
-		// electrons they carry. Estimate what they should really carry, so the
-		// size of that assumption can be reported rather than hidden. EEQ gives
-		// smooth non-integer charges from geometry and honours the net charge,
-		// which suits coordination chemistry far better than assigning a formal
-		// oxidation state.
-		const int ncen_in = wavy_in.get_ncen();
-		n_filled = static_cast<int>(std::count(use_thakkar.begin(), use_thakkar.end(), (char)1));
-		try
-		{
-			occ::IVec nums(ncen_in);
-			occ::Mat3N pos(3, ncen_in);
-			const bool bohr = wavy_in.get_isBohr();
-			for (int a = 0; a < ncen_in; a++)
-			{
-				// occ's EEQ tables stop at Rn and read past their end above it (U came out +9.2 in COD
-				// 1548085). ponytail: the lanthanide homologue stands in for Fr-Lr, until EEQ has them.
-				nums(a) = wavy_in.get_atom_charge(a);
-				if (nums(a) > 86) nums(a) -= 32;
-				for (int ax = 0; ax < 3; ax++)
-				{
-					const double c = wavy_in.get_atom_coordinate(a, ax);
-					pos(ax, a) = bohr ? constants::bohr2ang(c) : c;   // EEQ wants Angstrom
-				}
-			}
-			const occ::Vec q = occ::core::charges::eeq_partial_charges(
-				nums, pos, static_cast<double>(wavy_in.get_charge()));
-			filled_eeq_charge = 0.0;
-			applied_fill_charge = 0.0;
-			opt_in.spherical_fill_charges.clear();
-			for (int a = 0; a < ncen_in; a++)
-			{
-				if (!use_thakkar[a]) continue;
-				filled_eeq_charge += q(a);
-				// Only charge the fill can actually carry may be moved out of
-				// the predicted region. If no ion is tabulated for this element
-				// the fill stays neutral, so the target must stay neutral too -
-				// otherwise the two disagree and the system total is wrong.
-				const int Zf = wavy_in.get_atom_charge(a);
-				const double qf = HE_Spherical_Atom::carried_charge(Zf, q(a));
-				applied_fill_charge += qf;
-				// Position-keyed, in the wavefunction's own units: the fill
-				// rebuilds its wavefunction from the original file, so indices
-				// there are not ours to assume.
-				opt_in.spherical_fill_charges.push_back({
-					wavy_in.get_atom_coordinate(a, 0),
-					wavy_in.get_atom_coordinate(a, 1),
-					wavy_in.get_atom_coordinate(a, 2),
-					qf});
-			}
-		}
-		catch (const std::exception &e)
-		{
-			std::cout << "Could not estimate the filled-region charge (" << e.what()
-					  << "); reporting it as unknown." << std::endl;
-			filled_eeq_charge = std::numeric_limits<double>::quiet_NaN();
-		}
-	}
+	// The filled atoms get a neutral Thakkar density; the EEQ estimate of what they should carry needs DUSK's EEQ
+	n_filled = static_cast<int>(std::count(use_thakkar.begin(), use_thakkar.end(), (char)1));
+	static const bool warned = (std::cerr << "Warning: SALTED spherical fill: EEQ charges need DUSK, not available yet; the filled atoms stay neutral" << std::endl, true);
+	(void)warned;
+	filled_eeq_charge = std::numeric_limits<double>::quiet_NaN();
+	applied_fill_charge = 0.0;
+	opt_in.spherical_fill_charges.clear();
+	for (int a = 0; a < wavy_in.get_ncen(); a++)
+		if (use_thakkar[a]) opt_in.spherical_fill_charges.push_back({ wavy_in.get_atom_coordinate(a, 0), wavy_in.get_atom_coordinate(a, 1), wavy_in.get_atom_coordinate(a, 2), 0.0 });
 }
 
 const std::string SALTEDPredictor::get_dfbasis_name() const

@@ -334,8 +334,9 @@ to come first:
 ## 17. Electrostatic interaction energy between two molecules
 
 Both densities are RI-fitted (or SALTED-predicted, if `-SALTED` is given), then
-their electrostatic interaction is evaluated. `-interaction_energy` runs inside
-the parser and stops it, so it goes **last**.
+their electrostatic interaction is evaluated; polarization and dispersion are 0
+until DUSK has them. `-interaction_energy` runs inside the parser and stops it,
+so it goes **last**.
 
 ```powershell
 .\NoSpherA2.exe -ri_fit def2-universal-jkfit -repulsion_exchange pbe -repulsion_overlap 0.1 -interaction_energy A.gbw B.gbw
@@ -362,8 +363,8 @@ Get-Content .\NoSpherA2.log -Tail 60
 ```
 
 The settings file chooses the density fitting of the Fock build (`df_basis`) and
-the grid precision (`i_double`); `save_eri <file>` and `read_eri <file>` keep the
-stored two-electron integrals for a later run on the same geometry and basis.
+the grid precision (`i_double`); `save_eri <file>` and `read_eri <file>` keep DUSK's
+stored two-electron integrals (in `<file>.dusk`) for a later run on the same geometry and basis.
 `-print_F` writes the F_calc table of every step.
 
 ## 19. Force the GPU, and prove it ran

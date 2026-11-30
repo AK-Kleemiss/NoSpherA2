@@ -7,10 +7,7 @@
 #include "core/analysis/bondwise_analysis.h"
 #include "core/wfn/basis_set.h"
 
-#include <occ/core/molecule.h>
-#include <occ/io/xyz.h>
-#include <occ/qm/hf.h>
-#include <occ/qm/scf.h>
+#include "core/wfn/wfn_dusk.h"
 
 #include <algorithm>
 #include <array>
@@ -1146,18 +1143,24 @@ namespace
 	std::string roby_geometry_output(const std::string& xyz, bool ano, bool theta,
 		const std::string& basis_name = "def2-svp", bool evs = false, bool legacy = false)
 	{
-		occ::core::Molecule mol = occ::io::molecule_from_xyz_string(xyz);
-		mol.set_charge(0);
-		mol.set_multiplicity(1);
-		std::shared_ptr<BasisSet> bs = BasisSetLibrary::get_basis_set(basis_name);
-		occ::qm::AOBasis basis = bs->to_AOBasis(mol.atoms());
-		basis.set_pure(true);
-		occ::qm::HartreeFock hf(basis);
-		occ::qm::SCF<occ::qm::HartreeFock> scf(hf, occ::qm::SpinorbitalKind::Restricted);
-		scf.set_charge_multiplicity(0, 1);
+		std::istringstream in(xyz);
+		std::string line, el;
+		std::getline(in, line); std::getline(in, line);
+		ivec Z;
+		std::vector<d3> pos;
+		d3 p;
+		while (in >> el >> p[0] >> p[1] >> p[2])
+		{
+			Z.push_back(constants::get_Z_from_label(el.c_str()) + 1);
+			for (int x = 0; x < 3; x++) p[x] = constants::ang2bohr(p[x]);
+			pos.push_back(p);
+		}
+		dusk::Input inp = dusk_input(Z, pos, 0, 1, *BasisSetLibrary::get_basis_set(basis_name));
+		inp.options.verbosity = 0;
+		const dusk::Result r = dusk::make_scf(inp).run();
+		EXPECT_TRUE(r.converged) << xyz;
 		CoutTee cap;
-		scf.compute_scf_energy();
-		WFN wavy(scf.wavefunction());
+		WFN wavy = wfn_from_dusk(r, inp);
 		Roby_information roby(wavy, {}, true, ano, evs, theta, legacy);
 		return cap.str();
 	}

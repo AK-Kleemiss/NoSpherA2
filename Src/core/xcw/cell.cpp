@@ -2,7 +2,7 @@
 #include "cell.h"
 #include <bit>
 #include <cctype>
-#include <Eigen/Dense>
+#include "eigen_types.h"
 
 namespace {
 	/**
@@ -151,9 +151,9 @@ std::string cell::symop_string(const int sym_op) const {
 
 void cell::convert_to_fracs(std::vector<asym_atom>& atoms, const std::string input_unit) {
 	for (asym_atom& atom : atoms) {
-		occ::Vec temp_cart_pos(3);
+		Vec temp_cart_pos(3);
 		temp_cart_pos << atom.pos[0], atom.pos[1], atom.pos[2];
-		occ::Mat3N inv_cell(3, 3);
+		Mat3N inv_cell(3, 3);
 		if (input_unit == "bohr") {
 			inv_cell << cm[0][0], cm[1][0], cm[2][0], cm[0][1], cm[1][1], cm[2][1], cm[0][2], cm[1][2], cm[2][2];
 		}
@@ -164,7 +164,7 @@ void cell::convert_to_fracs(std::vector<asym_atom>& atoms, const std::string inp
 			std::cerr << "Unknown input unit. Choose 'bohr' or 'angstrom'.\n";
 		}
 		inv_cell = inv_cell.inverse();
-		occ::Vec frac_vec = inv_cell * temp_cart_pos;
+		Vec frac_vec = inv_cell * temp_cart_pos;
 		atom.frac_pos = { frac_vec(0), frac_vec(1), frac_vec(2) };
 	}
 }

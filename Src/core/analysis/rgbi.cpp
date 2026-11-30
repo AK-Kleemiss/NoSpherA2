@@ -3,7 +3,7 @@
 #include "wfn_class.h"
 #include "convenience.h"
 #include "bondwise_analysis.h"
-#include "libCintMain.h"
+#include "gto_integrals.h"
 #include "nos_math.h"
 #include "integration_params.h"
 #include "citations.h"
@@ -14,11 +14,10 @@
 #include <cctype>
 #include <chrono>
 #include <mutex>
-#include <occ/core/parallel.h>
-#include <occ/qm/hf.h>
-#include <occ/qm/guess_kind.h>
-#include <occ/qm/initial_guess.h>
-#include <occ/qm/cint_interface.h>
+#include "eigen_types.h"
+#include <dusk/scf.hpp>
+#include <bite/drivers.hpp>
+#include <bite/relativistic.hpp>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -212,13 +211,11 @@ namespace {
 		}
 	}
 
-	occ::gto::AOBasis build_occ_atomic_basis_from_wfn_atom(
-		const atom &atm, const e_origin origin, const bool cartesian) {
-		//The ECP core comes off the nucleus (Z - N_core, neutral pseudo-atom) but occ gets no ECP potential here,
-		//so that pseudo-atom is the wrong atom (Pd ECP-28 = argon); computeAllAtomicNAOs keeps ECP atoms away.
-		const int effective_Z = atm.get_charge() - atm.get_ECP_electrons();
-		std::vector<occ::core::Atom> occ_atoms{ { effective_Z, 0.0, 0.0, 0.0 } };
-		std::vector<occ::gto::Shell> shells;
+	//The ECP core comes off the nucleus (Z - N_core, neutral pseudo-atom) but DUSK gets no ECP potential here,
+	//so that pseudo-atom is the wrong atom (Pd ECP-28 = argon); computeAllAtomicNAOs keeps ECP atoms away.
+	//Coefficients as they stand (Raw); cartesian s and p carry sqrt(1/4pi) and sqrt(3/4pi).
+	bite::Basis build_atomic_basis_from_wfn_atom(const atom &atm, const bool cartesian) {
+		std::vector<bite::Shell> shells;
 		const auto basis_set = atm.get_basis_set();
 		int primitive_idx = 0;
 
@@ -226,112 +223,30 @@ namespace {
 			const int shell_id = static_cast<int>(basis_set[primitive_idx].get_shell());
 			const int l = static_cast<int>(basis_set[primitive_idx].get_type()) - 1;
 			err_checkf(l >= 0,
-				"Encountered an invalid shell angular momentum while building an OCC atomic basis.",
+				"Encountered an invalid shell angular momentum while building a free-atom basis.",
 				std::cout);
-			vec exponents;
-			vec coefficients;
+			const double fac = !cartesian || l > 1 ? 1.0 : (l == 0 ? 0.282094791773878143 : 0.488602511902919921);
+			bite::Shell shell;
+			shell.l = l;
+			shell.atom = 0;
 			while (primitive_idx < static_cast<int>(basis_set.size()) &&
 				static_cast<int>(basis_set[primitive_idx].get_shell()) == shell_id) {
-				exponents.push_back(basis_set[primitive_idx].get_exponent());
-				coefficients.push_back(basis_set[primitive_idx].get_coefficient());
+				shell.exponents.push_back(basis_set[primitive_idx].get_exponent());
+				shell.coefficients.push_back(basis_set[primitive_idx].get_coefficient() * fac);
 				primitive_idx++;
 			}
-
-			occ::gto::Shell shell(l, exponents, { coefficients }, { 0.0, 0.0, 0.0 });
-			shell.kind = cartesian ? occ::gto::Shell::Kind::Cartesian : occ::gto::Shell::Kind::Spherical;
 			shells.push_back(shell);
 		}
-
-		occ::gto::AOBasis result(occ_atoms, shells, "wfn-atomic-basis");
-		result.set_pure(!cartesian);
-		//No set_ecp_electrons: the core is already off the nucleus; occ would freeze it twice.
-		return result;
+		return bite::Basis(shells, cartesian ? bite::Angular::Cartesian : bite::Angular::Spherical, bite::Normalization::Raw);
 	}
 
-	dMatrix2 eigen_matrix_to_dmatrix2(const occ::Mat &matrix) {
-		dMatrix2 result(matrix.rows(), matrix.cols());
-		for (int row = 0; row < matrix.rows(); ++row)
-			for (int col = 0; col < matrix.cols(); ++col)
-				result(row, col) = matrix(row, col);
-		return result;
-	}
-
-	class ScopedOccLogLevel {
-	public:
-		explicit ScopedOccLogLevel(const spdlog::level::level_enum level) {
-			auto logger = spdlog::default_logger();
-			if (logger != nullptr) {
-				had_logger = true;
-				previous_level = logger->level();
-				logger->set_level(level);
-			}
-		}
-
-		~ScopedOccLogLevel() {
-			if (!had_logger)
-				return;
-			if (auto logger = spdlog::default_logger(); logger != nullptr)
-				logger->set_level(previous_level);
-		}
-
-	private:
-		bool had_logger = false;
-		spdlog::level::level_enum previous_level = spdlog::level::info;
-	};
-
-	//occ::parallel::nthreads is bookkeeping only; TBB is unbounded until set_num_threads() installs a
-	//tbb::global_control. Open-shell free atoms have degenerate manifolds, so a nondeterministic Fock reduction
-	//changes the density, hence one thread. NOS_RGBI_NO_PIN disables the pin to measure its cost; read once
-	//so constructor and destructor agree.
-	inline bool occ_pinning_disabled() {
+	//Open-shell free atoms have degenerate manifolds, so a reduction whose order follows the thread count could
+	//change the density, hence one DUSK thread per free-atom SCF. NOS_RGBI_NO_PIN lets DUSK take the OpenMP default
+	//to measure its cost; read once so every SCF and the disk key agree.
+	inline bool free_atom_pinning_disabled() {
 		static const bool disabled = tuning("NOS_RGBI_NO_PIN") != nullptr;
 		return disabled;
 	}
-
-	//Pinned means a global_control exists, not get_num_threads() == 1 (the default before any control).
-	//Restore: with no control on entry, shut TBB down rather than install one at 1, or occ stays serial.
-	//One global depth count: the outermost frame owns pin and restore, so the warm pass's worker frames
-	//(on other threads than the enclosing one) never tear down a pool in use.
-	class ScopedOccSingleThread {
-	public:
-		ScopedOccSingleThread() {
-			if (occ_pinning_disabled())
-				return;
-			const std::lock_guard<std::mutex> hold(state().mutex);
-			engaged = true;
-			if (state().depth++ > 0)
-				return;
-			state().had_control = occ::parallel::get_tbb_control() != nullptr;
-			state().previous = occ::parallel::get_num_threads();
-			occ::parallel::set_num_threads(1);
-		}
-		~ScopedOccSingleThread() {
-			if (!engaged)
-				return;
-			const std::lock_guard<std::mutex> hold(state().mutex);
-			if (--state().depth > 0)
-				return;
-			if (state().had_control)
-				occ::parallel::set_num_threads(state().previous);
-			else {
-				occ::parallel::shutdown_tbb();
-				occ::parallel::nthreads = state().previous;
-			}
-		}
-
-	private:
-		bool engaged = false;
-		struct State {
-			std::mutex mutex;
-			int depth = 0;
-			bool had_control = false;
-			int previous = 1;
-		};
-		static State &state() {
-			static State s;
-			return s;
-		}
-	};
 
 	//Each diagnostic line is built in a local stream (own format state) and written under one lock: the
 	//warm pass prints from several OpenMP threads. Callers read NOS_RGBI_DEBUG per call; tests flip it in-process.
@@ -371,133 +286,113 @@ namespace {
 	std::mutex free_atom_cache_mutex;
 
 	//sf-X2C-1e scalar-relativistic correction, returned as the change to T + V in the atom's contracted basis
-	//for occ's SCF as an external potential (PySCF's sfx2c1e: modified Dirac equation in the decontracted
-	//basis, X from the electronic solutions, renormalise with R, contract back; p.Vp from libcint).
-	//Primitives carry coefficient 1 as occ passes them, so the contraction matrix is the coefficient table;
-	//S, T and V are rebuilt from it and must reproduce occ's to 1e-8.
-	occ::Mat sfx2c1e_core_correction(const occ::gto::AOBasis &basis, const occ::Mat &S_ref,
-		const occ::Mat &T_ref, const occ::Mat &V_ref) {
-		using occ::gto::Shell;
+	//for DUSK's SCF as a one-electron term (PySCF's sfx2c1e: modified Dirac equation in the decontracted
+	//basis, X from the electronic solutions, renormalise with R, contract back; p.Vp from bite).
+	//Primitives carry coefficient 1 in the contracted basis' convention, so the contraction matrix is the
+	//coefficient table; S, T and V are rebuilt from it and must reproduce the contracted ones to 1e-8.
+	Mat sfx2c1e_core_correction(const bite::Basis &basis, const int Z) {
 		constexpr double c = 137.03599967994;
-		const bool cart = basis.is_cartesian();
+		const std::vector<bite::PointCharge> nucleus{ { static_cast<double>(Z), { 0.0, 0.0, 0.0 } } };
+		const auto shells = basis.input_shells();
 
 		//Unique (l, exponent) primitives. A generally contracted basis repeats its exponents across
 		//shells, and duplicated primitives would make the metric singular.
-		std::vector<Shell> prims;
-		std::vector<std::vector<int>> prim_of(basis.size());
-		for (size_t k = 0; k < basis.size(); k++) {
-			const Shell &sh = basis[k];
-			err_checkf(sh.num_contractions() == 1, "sf-X2C: shell with more than one contraction", std::cout);
-			for (size_t p = 0; p < sh.num_primitives(); p++) {
-				const double a = sh.exponents(p);
+		std::vector<bite::Shell> prims;
+		std::vector<std::vector<int>> prim_of(shells.size());
+		for (size_t k = 0; k < shells.size(); k++) {
+			const bite::Shell &sh = shells[k];
+			err_checkf(sh.ncontr == 1, "sf-X2C: shell with more than one contraction", std::cout);
+			for (size_t p = 0; p < sh.exponents.size(); p++) {
+				const double a = sh.exponents[p];
 				int found = -1;
 				for (int u = 0; u < static_cast<int>(prims.size()); u++)
-					if (prims[u].l == sh.l && std::abs(prims[u].exponents(0) - a) <= 1e-12 * a) {
+					if (prims[u].l == sh.l && std::abs(prims[u].exponents[0] - a) <= 1e-12 * a) {
 						found = u;
 						break;
 					}
 				if (found < 0) {
 					found = static_cast<int>(prims.size());
-					Shell d(static_cast<int>(sh.l), { a }, { { 1.0 } }, { 0.0, 0.0, 0.0 });
-					d.kind = sh.kind;
-					prims.push_back(d);
+					prims.push_back({ sh.l, { 0.0, 0.0, 0.0 }, { a }, { 1.0 }, 1, 0 });
 				}
 				prim_of[k].push_back(found);
 			}
 		}
 
-		occ::qm::cint::IntegralEnvironment env(basis.atoms(), prims);
-		std::vector<int> off(prims.size() + 1, 0);
-		for (size_t i = 0; i < prims.size(); i++)
-			off[i + 1] = off[i] + static_cast<int>(prims[i].size());
-		const int n = off.back();
-		auto one_e = [&](libcint::CINTIntegralFunction *fn) {
-			occ::Mat M = occ::Mat::Zero(n, n);
-			vec buf(64 * 64);
-			for (int i = 0; i < static_cast<int>(prims.size()); i++)
-				for (int j = 0; j < static_cast<int>(prims.size()); j++) {
-					int shls[2] = { i, j };
-					fn(buf.data(), nullptr, shls, env.atom_data_ptr(), env.num_atoms(), env.basis_data_ptr(),
-						env.num_basis(), env.env_data_ptr(), nullptr, nullptr);
-					const int di = off[i + 1] - off[i], dj = off[j + 1] - off[j];
-					for (int b = 0; b < dj; b++)
-						for (int a = 0; a < di; a++)
-							M(off[i] + a, off[j] + b) = buf[a + di * b];
-				}
-			return M;
-		};
-		occ::Mat s = one_e(cart ? &libcint::int1e_ovlp_cart : &libcint::int1e_ovlp_sph);
-		occ::Mat t = one_e(cart ? &libcint::int1e_kin_cart : &libcint::int1e_kin_sph);
-		occ::Mat v = one_e(cart ? &libcint::int1e_nuc_cart : &libcint::int1e_nuc_sph);
-		occ::Mat w = one_e(cart ? &libcint::int1e_pnucp_cart : &libcint::int1e_pnucp_sph);
+		const bite::Basis pb(prims, basis.angular(), bite::Normalization::Raw);
+		const int n = static_cast<int>(pb.nbf()), nbf = static_cast<int>(basis.nbf());
+		const auto mat = [](const vec &m, const int dim) { return Mat(Eigen::Map<const Mat>(m.data(), dim, dim)); };
+		Mat s = mat(bite::overlap(pb), n);
+		Mat t = mat(bite::kinetic(pb), n);
+		Mat v = mat(bite::nuclear(pb, nucleus), n);
+		Mat w = mat(bite::pnucp(pb, nucleus), n);
 
 		//Normalise the primitives, for the conditioning of the eigenproblem below; K absorbs the scale.
-		const occ::Vec norm = s.diagonal().cwiseSqrt();
-		const occ::Vec inv = norm.cwiseInverse();
+		const Vec norm = s.diagonal().cwiseSqrt();
+		const Vec inv = norm.cwiseInverse();
 		s = inv.asDiagonal() * s * inv.asDiagonal();
 		t = inv.asDiagonal() * t * inv.asDiagonal();
 		v = inv.asDiagonal() * v * inv.asDiagonal();
 		w = inv.asDiagonal() * w * inv.asDiagonal();
-		occ::Mat K = occ::Mat::Zero(n, static_cast<Eigen::Index>(basis.nbf()));
-		for (size_t k = 0; k < basis.size(); k++) {
-			const int first = static_cast<int>(basis.first_bf()[k]);
-			const int width = static_cast<int>(basis[k].size());
-			for (size_t p = 0; p < basis[k].num_primitives(); p++) {
-				const int u = prim_of[k][p];
+		Mat K = Mat::Zero(n, nbf);
+		for (size_t k = 0; k < shells.size(); k++) {
+			const int first = static_cast<int>(basis.offset(k));
+			const int width = basis.shell(k).nfunc;
+			for (size_t p = 0; p < shells[k].exponents.size(); p++) {
+				const int o = static_cast<int>(pb.offset(prim_of[k][p]));
 				for (int m = 0; m < width; m++)
-					K(off[u] + m, first + m) += basis[k].contraction_coefficients(p, 0) * norm(off[u] + m);
+					K(o + m, first + m) += shells[k].coefficients[p] * norm(o + m);
 			}
 		}
-		auto rel_dev = [](const occ::Mat &a, const occ::Mat &b) {
+		auto rel_dev = [](const Mat &a, const Mat &b) {
 			return (a - b).cwiseAbs().maxCoeff() / std::max(1.0, b.cwiseAbs().maxCoeff());
 		};
-		const double dev = std::max({ rel_dev(K.transpose() * s * K, S_ref),
-			rel_dev(K.transpose() * t * K, T_ref), rel_dev(K.transpose() * v * K, V_ref) });
+		const double dev = std::max({ rel_dev(K.transpose() * s * K, mat(bite::overlap(basis), nbf)),
+			rel_dev(K.transpose() * t * K, mat(bite::kinetic(basis), nbf)), rel_dev(K.transpose() * v * K, mat(bite::nuclear(basis, nucleus), nbf)) });
 		if (!(dev < 1e-8))
-			throw std::runtime_error("sf-X2C: the decontracted basis does not reproduce occ's contracted "
+			throw std::runtime_error("sf-X2C: the decontracted basis does not reproduce the contracted "
 				"integrals (max relative deviation " + std::to_string(dev) + ")");
 
 		const int n2 = 2 * n;
-		occ::Mat h4 = occ::Mat::Zero(n2, n2), m4 = occ::Mat::Zero(n2, n2);
+		Mat h4 = Mat::Zero(n2, n2), m4 = Mat::Zero(n2, n2);
 		h4.topLeftCorner(n, n) = v;
 		h4.topRightCorner(n, n) = t;
 		h4.bottomLeftCorner(n, n) = t;
 		h4.bottomRightCorner(n, n) = w * (0.25 / (c * c)) - t;
 		m4.topLeftCorner(n, n) = s;
 		m4.bottomRightCorner(n, n) = t * (0.5 / (c * c));
-		Eigen::GeneralizedSelfAdjointEigenSolver<occ::Mat> dirac(h4, m4);
+		Eigen::GeneralizedSelfAdjointEigenSolver<Mat> dirac(h4, m4);
 		if (dirac.info() != Eigen::Success)
 			throw std::runtime_error("sf-X2C: the modified Dirac equation could not be solved");
 		//Eigenvalues ascend, so the upper n are the electronic solutions.
-		const occ::Mat cl = dirac.eigenvectors().block(0, n, n, n);
-		const occ::Mat cs = dirac.eigenvectors().block(n, n, n, n);
-		const occ::Mat X = cl.transpose().partialPivLu().solve(cs.transpose()).transpose();
+		const Mat cl = dirac.eigenvectors().block(0, n, n, n);
+		const Mat cs = dirac.eigenvectors().block(n, n, n, n);
+		const Mat X = cl.transpose().partialPivLu().solve(cs.transpose()).transpose();
 
-		const occ::Mat s1 = s + X.transpose() * t * X * (0.5 / (c * c));
-		const occ::Mat tx = t * X;
-		const occ::Mat h1 = v + tx + tx.transpose() - X.transpose() * tx
+		const Mat s1 = s + X.transpose() * t * X * (0.5 / (c * c));
+		const Mat tx = t * X;
+		const Mat h1 = v + tx + tx.transpose() - X.transpose() * tx
 			+ X.transpose() * w * X * (0.25 / (c * c));
 		//R = S^-1/2 (S^-1/2 s1 S^-1/2)^-1/2 S^1/2, in the eigenbasis of S.
-		Eigen::SelfAdjointEigenSolver<occ::Mat> es(s);
+		Eigen::SelfAdjointEigenSolver<Mat> es(s);
 		std::vector<int> keep;
 		for (int i = 0; i < n; i++)
 			if (es.eigenvalues()(i) > 1e-14)
 				keep.push_back(i);
-		occ::Mat U(n, keep.size());
-		occ::Vec ws(keep.size());
+		Mat U(n, keep.size());
+		Vec ws(keep.size());
 		for (size_t i = 0; i < keep.size(); i++) {
 			U.col(i) = es.eigenvectors().col(keep[i]);
 			ws(i) = std::sqrt(es.eigenvalues()(keep[i]));
 		}
-		const occ::Mat mid = ws.cwiseInverse().asDiagonal() * (U.transpose() * s1 * U) * ws.cwiseInverse().asDiagonal();
-		Eigen::SelfAdjointEigenSolver<occ::Mat> em(mid);
-		occ::Mat mid_isqrt = occ::Mat::Zero(mid.rows(), mid.cols());
+		const Mat mid = ws.cwiseInverse().asDiagonal() * (U.transpose() * s1 * U) * ws.cwiseInverse().asDiagonal();
+		Eigen::SelfAdjointEigenSolver<Mat> em(mid);
+		Mat mid_isqrt = Mat::Zero(mid.rows(), mid.cols());
 		for (int i = 0; i < mid.rows(); i++)
 			if (em.eigenvalues()(i) > 1e-14)
 				mid_isqrt += em.eigenvectors().col(i) * em.eigenvectors().col(i).transpose() / std::sqrt(em.eigenvalues()(i));
-		const occ::Mat R = U * (ws.cwiseInverse().asDiagonal() * mid_isqrt * ws.asDiagonal()) * U.transpose();
-		const occ::Mat h_x2c = R.transpose() * h1 * R;
-		occ::Mat delta = K.transpose() * (h_x2c - t - v) * K;
+		const Mat R = U * (ws.cwiseInverse().asDiagonal() * mid_isqrt * ws.asDiagonal()) * U.transpose();
+		const Mat h_x2c = R.transpose() * h1 * R;
+		Mat delta = K.transpose() * (h_x2c - t - v) * K;
 		return 0.5 * (delta + delta.transpose());
 	}
 
@@ -525,7 +420,7 @@ namespace {
 
 	std::string free_atom_disk_key(const FreeAtomKey &key, const bool relativistic) {
 		std::string k = relativistic ? "sfx2c1e|" : "nonrel|";
-		k += build_date + "|pin=" + (occ_pinning_disabled() ? "0" : "1") + "|maxiter=";
+		k += build_date + "|pin=" + (free_atom_pinning_disabled() ? "0" : "1") + "|maxiter=";
 		if (const char *cap = tuning("NOS_RGBI_FREE_ATOM_MAXITER"))
 			k += cap;
 		auto put = [&k](const auto value) { k.append(reinterpret_cast<const char *>(&value), sizeof(value)); };
@@ -687,17 +582,12 @@ namespace {
 			return hit.density;
 		}
 
-		ScopedOccLogLevel quiet_occ_logs(spdlog::level::err);
-		const ScopedOccSingleThread deterministic_reduction;
-		const occ::gto::AOBasis basis = build_occ_atomic_basis_from_wfn_atom(atm, origin, cartesian);
+		const bite::Basis basis = build_atomic_basis_from_wfn_atom(atm, cartesian);
 		const int multiplicity = std::max(1, tonto_ground_state_multiplicity(effective_atomic_number));
 		const bool restricted = multiplicity == 1 && (effective_atomic_number % 2 == 0);
-		const auto spin_kind = restricted
-			? occ::qm::SpinorbitalKind::Restricted
-			: occ::qm::SpinorbitalKind::Unrestricted;
 
-		//occ does not refuse more electrons than orbitals and writes past its occupied block (an ECP file read
-		//without -ECP); refuse here, the caller catches this and falls back to the molecular local orbitals.
+		//More electrons than orbitals (an ECP file read without -ECP): refuse here with the cause, the caller
+		//catches this and falls back to the molecular local orbitals.
 		const int n_alpha = (effective_atomic_number + multiplicity - 1) / 2;
 		if (n_alpha > static_cast<int>(basis.nbf()))
 			throw std::runtime_error(
@@ -708,57 +598,72 @@ namespace {
 				"read as one - pass -ECP - or its cores are counted against a basis that never "
 				"described them.");
 
-		//Printed before the SCF so a crash inside occ names the atom. pinned= is 1 only with a global_control at one thread.
+		//Printed before the SCF so a crash inside DUSK names the atom. pinned= is 1 when DUSK runs on one thread.
 		if (tuning("NOS_RGBI_DEBUG") != nullptr) {
 			std::ostringstream line;
 			line << "FREEATOM-START " << atm.get_label() << " Z=" << effective_atomic_number
 				<< " mult=" << multiplicity << (restricted ? " restricted" : " unrestricted")
-				<< " nbf=" << basis.nbf() << " nsh=" << basis.size() << " n_alpha=" << n_alpha
+				<< " nbf=" << basis.nbf() << " nsh=" << basis.nshell() << " n_alpha=" << n_alpha
 				<< (relativistic ? " sfx2c1e" : " nonrel")
-				<< " pinned=" << ((occ::parallel::get_tbb_control() != nullptr &&
-					occ::parallel::get_num_threads() == 1) ? 1 : 0);
+				<< " pinned=" << (free_atom_pinning_disabled() ? 0 : 1);
 			rgbi_debug_line(line.str());
 		}
 
 		//Timed per SCF: one atom can dominate a run, so a run total divided by the SCF count is no SCF cost.
 		const auto scf_t0 = std::chrono::steady_clock::now();
 
-		occ::qm::HartreeFock hf(basis);
-		occ::qm::SCF<occ::qm::HartreeFock> scf(hf, spin_kind);
-		//occ's own guess is SOAD where its minimal basis covers the atom; elsewhere it nests an atomic SCF whose
-		//square guess density breaks an unrestricted Fock build (heap corruption on Ce, U). Use the core guess only
-		//there: forcing it everywhere converges light atoms to a different state.
-		if (spin_kind == occ::qm::SpinorbitalKind::Unrestricted &&
-			!occ::qm::minimal_basis_covers(basis))
-			scf.set_guess_kind(occ::qm::GuessKind::Core);
-		scf.set_charge_multiplicity(0, multiplicity);
-		//NOS_RGBI_FREE_ATOM_MAXITER caps the iterations so the unconverged warning is testable; unset leaves occ's default.
+		dusk::Options o;
+		o.reference = restricted ? dusk::Reference::Restricted : dusk::Reference::Unrestricted;
+		//SAD needs a spherical basis and its occupation table (Z <= 86), elsewhere the core guess.
+		o.guess = !cartesian && effective_atomic_number <= 86 ? dusk::Guess::SAD : dusk::Guess::Core;
+		o.threads = free_atom_pinning_disabled() ? 0 : 1;
+		o.verbosity = 0;
+		//NOS_RGBI_FREE_ATOM_MAXITER caps the iterations so the unconverged warning is testable; unset leaves DUSK's default.
 		if (const char *cap = tuning("NOS_RGBI_FREE_ATOM_MAXITER")) {
 			const int capped_iterations = std::atoi(cap);
 			if (capped_iterations > 0)
-				scf.maxiter = capped_iterations;
+				o.max_iterations = capped_iterations;
 		}
-		if (relativistic)
-			scf.set_external_potential(sfx2c1e_core_correction(basis, hf.compute_overlap_matrix(),
-				hf.compute_kinetic_matrix(), hf.compute_nuclear_attraction_matrix()), 0.0, "sfx2c1e");
-		const double scf_energy = scf.compute_scf_energy();
+		dusk::Molecule mol;
+		mol.atoms.push_back({ effective_atomic_number, { 0.0, 0.0, 0.0 } });
+		mol.multiplicity = multiplicity;
+		dusk::SCF scf(mol, basis, o);
+		if (relativistic) {
+			const Mat delta = sfx2c1e_core_correction(basis, effective_atomic_number);
+			dusk::Matrix V(delta.rows(), delta.cols());
+			for (int i = 0; i < delta.rows(); i++)
+				for (int j = 0; j < delta.cols(); j++)
+					V(i, j) = delta(i, j);
+			scf.add_perturbation(dusk::one_electron_perturbation(V));
+		}
+		const dusk::Result r = scf.run();
+		const double ediff_rel = r.criteria.energy / std::abs(r.energy), diis_error = r.criteria.commutator;
 
-		//occ returns the last energy without throwing when it runs out of iterations. Warn rather than refuse:
+		//DUSK returns the last energy without throwing when it runs out of iterations. Warn rather than refuse:
 		//throwing would drop the element's ANO route, a larger change than the residual.
-		if (!scf.ctx.converged)
-			warn_unconverged_free_atom(atm.get_label(), effective_atomic_number, basis.nbf(), scf.iter,
-				scf.ediff_rel, scf.diis_error);
+		if (!r.converged)
+			warn_unconverged_free_atom(atm.get_label(), effective_atomic_number, basis.nbf(), r.iterations,
+				ediff_rel, diis_error);
 
-		occ::qm::MolecularOrbitals mo = scf.wavefunction().mo;
-		mo.update_occupied_orbitals();
-		mo.update_density_matrix();
+		const int nbf = static_cast<int>(basis.nbf());
+		dMatrix2 result(nbf, nbf);
+		for (int i = 0; i < nbf; i++)
+			for (int j = 0; j < nbf; j++)
+				result(i, j) = restricted ? 2.0 * r.wfn.D[0](i, j) : r.wfn.D[0](i, j) + r.wfn.D[1](i, j);
 		if (tuning("NOS_RGBI_DEBUG") != nullptr) {
+			//sumD and normD: the alpha block restricted, both spin blocks stacked unrestricted
+			double sum = 0.0, sq = 0.0;
+			for (int s = 0; s < (restricted ? 1 : 2); s++)
+				for (int k = 0; k < static_cast<int>(r.wfn.D[s].a.size()); k++) {
+					sum += r.wfn.D[s].a[k];
+					sq += r.wfn.D[s].a[k] * r.wfn.D[s].a[k];
+				}
 			std::ostringstream line;
 			line << "FREEATOM " << atm.get_label() << " Z=" << effective_atomic_number
 				<< " mult=" << multiplicity << (restricted ? " restricted" : " unrestricted")
-				<< " nbf=" << basis.nbf() << " na=" << mo.n_alpha << " nb=" << mo.n_beta
-				<< std::setprecision(14) << " E=" << scf_energy
-				<< " sumD=" << mo.D.sum() << " normD=" << mo.D.norm();
+				<< " nbf=" << basis.nbf() << " na=" << r.wfn.nalpha << " nb=" << r.wfn.nbeta
+				<< std::setprecision(14) << " E=" << r.energy
+				<< " sumD=" << sum << " normD=" << std::sqrt(sq);
 			rgbi_debug_line(line.str());
 		}
 		//A separate line: the harness compares the FREEATOM line from " Z=" to the end, and a wall clock there
@@ -771,13 +676,9 @@ namespace {
 			rgbi_debug_line(line.str());
 		}
 
-		dMatrix2 result = (spin_kind == occ::qm::SpinorbitalKind::Restricted)
-			? eigen_matrix_to_dmatrix2(2.0 * mo.D)
-			: eigen_matrix_to_dmatrix2(occ::Mat(occ::qm::block::a(mo.D) + occ::qm::block::b(mo.D)));
 		//An SCF that threw is never cached; one that ran out of iterations is, so every atom of the element gets the same reference.
 		if (!cache_disabled) {
-			store_free_atom_to_disk(disk_path, disk_key,
-				{ result, static_cast<bool>(scf.ctx.converged), static_cast<int>(scf.iter), scf.ediff_rel, scf.diis_error });
+			store_free_atom_to_disk(disk_path, disk_key, { result, r.converged, r.iterations, ediff_rel, diis_error });
 			const std::lock_guard<std::mutex> hold(free_atom_cache_mutex);
 			free_atom_cache.push_back({ key, result });
 		}
@@ -786,7 +687,7 @@ namespace {
 
 	//Free-atom SCFs are independent but the consuming loop is not (it mutates the overlap, a running index and
 	//NAOs in order), so they can be computed up front concurrently and the serial loop finds them cached.
-	//Opt-in via NOS_RGBI_PARALLEL_FREEATOM: occ's SCF is not shown re-entrant, and the result must match the
+	//Opt-in via NOS_RGBI_PARALLEL_FREEATOM: DUSK's SCF is not shown re-entrant, and the result must match the
 	//serial digest bit for bit. Failures are swallowed: an uncached atom is handled by the serial loop, and an
 	//exception crossing the OpenMP region would terminate.
 	void warm_free_atom_cache(const std::vector<atom> &ats, const e_origin origin,
@@ -820,10 +721,6 @@ namespace {
 			rgbi_debug_line(line.str());
 		}
 
-		//Pinned once here so the per-SCF guards are no-ops and no thread races on occ's thread count or pool.
-		const ScopedOccSingleThread deterministic_reduction;
-		//spdlog's level is global; per-SCF restores from several threads would leak occ's output.
-		const ScopedOccLogLevel quiet_occ_logs(spdlog::level::err);
 #pragma omp parallel for schedule(dynamic)
 		for (int i = 0; i < static_cast<int>(distinct.size()); i++) {
 			try {
@@ -1663,7 +1560,7 @@ void Roby_information::computeAllAtomicNAOs(WFN &wavy, const bool symmetrize, co
 	if (wavy.get_d_f_switch()) {
 		Int_Params basis(wavy);
 		vec S_full;
-		compute2C<Overlap2C_CRT>(basis, S_full);
+		compute2C(Int2C::Overlap_CRT, basis, S_full);
 		overlap_matrix = reshape<dMatrix2>(S_full, Shape2D(density_matrix.extent(0), density_matrix.extent(1)));
 	}
 	else {
@@ -1759,7 +1656,7 @@ void Roby_information::computeAllAtomicNAOs(WFN &wavy, const bool symmetrize, co
 			fallback.atom_index = a.get_nr() - 1;
 			return fallback;
 		};
-		//occ gets no ECP potential, so an ECP free atom would be the Z - N_core pseudo-atom (Pd ECP-28 = argon).
+		//DUSK gets no ECP potential here, so an ECP free atom would be the Z - N_core pseudo-atom (Pd ECP-28 = argon).
 		if (use_ano_basis && a.get_ECP_electrons() > 0) {
 			ano_fallback_atoms.push_back(a.get_nr() - 1);
 			NAOs.emplace_back(make_molecular_fallback());
@@ -1772,7 +1669,7 @@ void Roby_information::computeAllAtomicNAOs(WFN &wavy, const bool symmetrize, co
 				if (static_cast<int>(atomic_density.extent(0)) != n_local ||
 					static_cast<int>(atomic_density.extent(1)) != n_local) {
 					throw std::runtime_error(
-						"Atomic OCC density size does not match the loaded WFN basis layout.");
+						"Atomic DUSK density size does not match the loaded WFN basis layout.");
 				}
 				ivec local_indices(indices[a.get_nr() - 1].size());
 				std::iota(local_indices.begin(), local_indices.end(), 0);
@@ -2433,8 +2330,8 @@ Roby_information::Roby_information(WFN &wavy, const ivec3 &group_sets, const boo
 	read_threshold("NOS_RGBI_GROUP_LP", group_lone_pair_threshold, 2.0, "RGBI groups drop ionic pairs as lone pairs above ");
 	read_threshold("NOS_RGBI_PAIR_LP", pair_lone_pair_threshold, 2.0, "RGBI atom pairs drop ionic pairs as lone pairs above ");
 	auto bonds = get_bonded_atom_pairs(wavy);
-	//A .wfn has no shell structure, so every atom's basis is empty; OCC would segfault (uncatchable) in
-	//gensqrtinv on the ANO route. One check for both routes.
+	//A .wfn has no shell structure, so every atom's basis is empty; the ANO route
+	//would build its free atoms on nothing. One check for both routes.
 	for (int a = 0; a < wavy.get_ncen(); a++)
 		err_checkf(!wavy.get_atom(a).get_basis_set().empty(),
 			"RGBI needs the basis set of every atom, and " + wavy.get_path().filename().string() +

@@ -4,7 +4,7 @@
 #include "nao_eigen.h"
 #include "wfn_class.h"
 #include "integration_params.h"
-#include "libCintMain.h"
+#include "gto_integrals.h"
 #include "constants.h"
 #include "nos_math.h"
 #include "citations.h"
@@ -544,7 +544,7 @@ dMatrix2 ao_overlap(const WFN &wavy)
 {
 	Int_Params params(wavy);
 	vec S_flat;
-	compute2C<Overlap2C_SPH>(params, S_flat);
+	compute2C(Int2C::Overlap_SPH, params, S_flat);
 	const size_t n = static_cast<size_t>(std::llround(std::sqrt(static_cast<double>(S_flat.size()))));
 	dMatrix2 S = reshape<dMatrix2>(S_flat, Shape2D(n, n));
 	//An ORCA-convention density (gbw, or a molden written from one) flips the sign of the |m| = 3, 4, 7, 8

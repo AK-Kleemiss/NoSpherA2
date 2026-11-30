@@ -71,7 +71,6 @@ Performing the remaining calculation of spherical atoms...
 Number of protons: 106
 Number of electrons: 106.0000
 Reading:                                    "ZP2.cif" done!
-Spherical fill: 2 of 2 atom(s) given a fractional charge (-0.2152 to -0.2097).
 Spherical fill: 2 atom(s) go into the .tshb as Slater records
 WARNING: Not all species in the structure are known to the model. The following species are not known: F F 
 I will fill out these atoms using spherical Thakkar densities!
@@ -129,7 +128,6 @@ Performing the remaining calculation of spherical atoms...
 Number of protons: 106
 Number of electrons: 106.0000
 Reading:                                    "ZP2.cif" done!
-Spherical fill: 2 of 2 atom(s) given a fractional charge (-0.2240 to -0.2112).
 Spherical fill: 2 atom(s) go into the .tshb as Slater records
 Wrote experimental.tshb: 50 atom(s), 4 of them spherical
 Writing tsc file...  ... done!

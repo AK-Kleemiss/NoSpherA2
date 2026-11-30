@@ -8,7 +8,7 @@ NoSpherA2 is a C++ CLI tool that generates `.tsc` non-spherical scattering-facto
 
 ## Current Build System
 
-The active build system is CMake/Ninja with presets. The top-level CMake project owns dependency configuration for `libcint`, `occ`, `mdspan`, `featomic`, Intel MKL or Apple Accelerate/OpenMP, the basis-set converter, the core library, the CLI app, and optional tests/DLL targets.
+The active build system is CMake/Ninja with presets. The top-level CMake project owns dependency configuration for `bite`, `dusk`, `mdspan`, `featomic`, the fetched Eigen, nlohmann_json and libxc, Intel MKL or Apple Accelerate/OpenMP, the basis-set converter, the core library, the CLI app, and optional tests/DLL targets.
 
 Bootstrap the local micromamba toolchain before configuring a fresh checkout:
 
@@ -106,7 +106,8 @@ uv run pytest
 Useful environment variables:
 
 - `NOS_EXE` - path to the executable for Python tests.
-- `OCC_DATA_PATH` - OCC runtime data directory. CTest defaults this to `occ/share`; local Windows Python runs commonly need `D:\git\NoSpherA2\Lib\occ\share\occ` or the current equivalent.
+- `DUSK_BASIS_DIR` - where DUSK looks for `<name>.gbs` basis files (`-eqc_basis`); unset, the `dusk/data/basis` of the
+  source tree the build came from.
 - `RUN_FULL_TEST` - truthy value enables slow/full Python integration tests.
 - `NOS_TEST_SHARED_DIR` - set by ctest for every gtest (`<build>/tests/src/shared`). `XcwScfTests.SharedEriBuild`
   writes the P1 molecule's stored two-electron integrals there once (ctest fixture `xcw_p1_eri`) and the XCW tests that
@@ -194,9 +195,9 @@ Src/dll/             Shared library (`NoSpherA2.dll`/`libNoSpherA2.so`/`.dylib`)
 tests/src/           C++ GTest/CTest integration and unit tests
 tests/               Python pytest harness and golden-file test cases
 BasisSetGenerator/   Basis-set converter used to generate `Src/basis_data.cpp`
-occ/                 OCC submodule, the main quantum-chemistry dependency
+dusk/                DUSK submodule: SCF (HF/DFT, TRAH), MP2 and CCSD densities; the XCW and -occ backend
 featomic/            Rust/C++ submodule for ML feature generation via metatensor
-libcint/             C submodule for electron integral evaluation
+bite/                BITE submodule: Gaussian integrals (one-, two- and three-centre, ECP, grids)
 mdspan/              C++ multidimensional-array reference implementation
 cmake/               Project CMake modules
 scripts/             Micromamba/bootstrap/GPU-toolkit helper scripts
@@ -212,12 +213,13 @@ code outside the target writes `core/<folder>/<file>`. The root keeps the CLI fr
 - `base/`: typedefs and helpers (`convenience.cpp/h`, `nos_types.h`, `constants.cpp/h`, `nos_math.cpp/h`, `tuning.cpp/h`,
   `citations.cpp/h`, `sphere_lebedev_rule.cpp/h`, `hkl.h`, ...)
 - `wfn/`: wavefunction and its readers/writers (`wfn_*.cpp`, `wfn_class.h`, `atoms.cpp/h`, `fchk.cpp/h`, `basis_set.cpp/h`,
-  `ccsd_density.cpp/h`, `density_source.h`)
+  `ccsd_density.cpp/h` (the `-occ` driver), `wfn_dusk.cpp/h`, `density_source.h`)
 - `integration/`: grids and integrals (`AtomGrid.cpp/h`, `GridManager.cpp/h`, `integrator.cpp/h`, `integration_params.cpp/h`,
-  `libCintMain.cpp/h`, `libCintKernels.cpp/h`, `aux_density*`)
+  `gto_integrals.cpp/h` (the RI and partition integrals on BITE), `aux_density*`)
 - `tsc/`: scattering factors and tables (`scattering_factors.cpp/h`, `sf_*.cpp`, `tsc_block.h`, `tshb_block.h`, `cif.cpp/h`,
   `spherical_density.cpp/h`, `gaussian_atom.cpp/h`, `ECPs_corrections.cpp/h`, the Thakkar/Slater/GTO tables)
-- `xcw/`: X-ray constrained wavefunctions (`XCW_*`, `SCF_*`, `structure_factors.cpp/h`, `xcw_*`, `cell.cpp/h`, `stored_eri.cpp/h`)
+- `xcw/`: X-ray constrained wavefunctions (`XCW_wrapper.cpp/h`, `dusk_scf.cpp/h`, `SCF_log_writer.h`, `structure_factors.cpp/h`,
+  `xcw_*`, `cell.cpp/h`, `extinction.h`)
 - `salted/`: ML density (`SALTED_*.cpp/h`)
 - `nbo/`: `nao`, `nbo`, `nrt`, `ibo`
 - `analysis/`: ELI/QTAIM basins and bonding (`eli_*`, `topology`, `b2c`, `basin_*`, `bondwise_analysis`, `rgbi`, `qct`, `eqc`,
@@ -228,12 +230,16 @@ code outside the target writes `core/<folder>/<file>`. The root keeps the CLI fr
 
 ## Dependency and Linking Notes
 
-- The top-level project consumes bundled dependencies with `add_subdirectory`.
-- `libcint` is patched parent-side for MSVC `ivdep` pragmas by generating rewritten sources under the build tree; do not edit the submodule for that workaround.
-- `OCC` is the heaviest dependency. Check whether OCC already provides needed quantum-chemistry functionality before implementing new logic in `Src/core`.
-- Most dependencies are linked statically.
-- oneTBB is intentionally deployed dynamically. Expected runtime files beside packaged executables include `tbb12.dll`, `libtbb.so*`, or `libtbb.dylib`.
-- Do not reintroduce `tbbmalloc_proxy` or `tbbmalloc` linking for NoSpherA2.
+- The top-level project consumes the submodules (`bite`, `dusk`, `mdspan`, `featomic`) with `add_subdirectory` and fetches
+  Eigen 3.4.0 (5.0.1 for MSVC ARM64), nlohmann_json 3.11.3 and libxc 6.2.2 with `FetchContent`. oneTBB, spdlog and toml++
+  are gone; the `-occ` input is read by a small TOML subset reader in `ccsd_density.cpp`.
+- DUSK is the quantum-chemistry dependency and BITE its integral library. Check whether they already provide the needed
+  functionality before implementing new logic in `Src/core`; what NoSpherA2 refuses "until DUSK has it" (ccsd(t), MP3/MP4,
+  local CCSD, ROHF in `-occ`, ECP cores in a DUSK wavefunction, D4, EEQ, CE polarizabilities, density-fitted Hessian
+  products) belongs in DUSK.
+- Most dependencies are linked statically. The runtime files beside packaged executables are the OpenMP runtime
+  (`libiomp5md.dll` with MKL on Windows, which BITE shares) and the GPU libraries; there is no TBB to ship.
+- DUSK has no GPU Fock build yet: the XCW Fock build runs on the CPU, `-gpu_itensor` covers the grid products only.
 
 ## GPU and CPU Must Agree Numerically
 
@@ -305,11 +311,17 @@ alternative is one flag away in each case.
 - If Windows builds fail on missing headers such as `stdlib.h`, `string.h`, or `stdio.h`, treat that as a toolchain-shell setup issue before suspecting CMake source rewriting.
 - Golden-file float parsing must support scientific notation and multi-value lines without weakening existing thresholds.
 - Clone with `--recursive`; if submodules are missing, run `git submodule update --init --recursive`.
-- OCC source fixes must be committed inside the `occ` submodule first, then the parent repository must commit the updated submodule pointer.
-- When local tests pass but CI fails, compare `.github/workflows/c-cpp_all.yml` step-by-step with local commands, especially `NOS_EXE`, `OCC_DATA_PATH`, and CMake options.
-- New libcint parallel call sites should pre-allocate per-thread scratch buffers instead of passing `cache=nullptr` inside TBB parallel regions. Use the existing `three_center_max_cache_size<kind>` and `tbb::enumerable_thread_specific` pattern in OCC.
+- DUSK and BITE source fixes must be committed inside the `dusk` or `bite` submodule first, then the parent repository must commit the updated submodule pointer.
+- When local tests pass but CI fails, compare `.github/workflows/c-cpp_all.yml` step-by-step with local commands, especially `NOS_EXE`, `DUSK_BASIS_DIR`, and CMake options.
 
 ## Current Validation Notes
+
+As of 2026-11-30 (branch `dusk-bite`), occ and libcint are replaced by the DUSK SCF and BITE integrals (`dusk/`, `bite/`);
+before libcint was removed BITE matched it to 7e-14 relative on six wavefunctions and to 1e-11 for int3c1e on Au2Br2. XCW
+now takes the CIF positions exact instead of through occ's 6-digit xyz string, which moves the P1 energies by 4.4e-6 Eh and the
+lambda > 0 table phases by up to 4e-4; `-occ` refuses ccsd(t), mp3, mp4 and local CCSD, so `ccsd_t_occ_water` and
+`mp4_occ_water` are gone. `ctest` on a CPU-only `release-windows-tests` build reports **1475 passed, 0 failed, 23 skipped**
+(2 disabled) of 1500. See `UNIT_TESTS_STATUS.md`.
 
 As of 2026-11-26 (ROHF, highly experimental, do not use yet - see the warning above `SCF_solver::rohf_fock` and ask Johannes
 Bartusel before working on it), the XCW keyword `rohf` runs ROHF in the unrestricted containers with shared orbitals; on P1 sto-3g

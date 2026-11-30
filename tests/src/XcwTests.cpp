@@ -968,7 +968,7 @@ namespace
 		EXPECT_EQ(s.n_params, 177);
 		EXPECT_EQ(s.refine_against, 1);
 		EXPECT_EQ(s.XWR_type, 1);
-		EXPECT_EQ(s.hf_type, occ::qm::SpinorbitalKind::Restricted);
+		EXPECT_EQ(s.hf_type, options::spin_kind::restricted);
 		EXPECT_EQ(s.charge, 0);
 		EXPECT_EQ(s.multiplicity, 1);
 		EXPECT_EQ(s.max_scf_iterations, 100);
@@ -1054,7 +1054,7 @@ namespace
 		EXPECT_FALSE(d.stability_check);
 		const options::XCW_settings s = parsed("basis_set sto-3g broken_symmetry uhf stability_check");
 		EXPECT_EQ(s.broken_symmetry, 45.0);
-		EXPECT_EQ(s.hf_type, occ::qm::SpinorbitalKind::Unrestricted);
+		EXPECT_EQ(s.hf_type, options::spin_kind::unrestricted);
 		EXPECT_TRUE(s.stability_check);
 		EXPECT_EQ(parsed("basis_set sto-3g uhf broken_symmetry 30").broken_symmetry, 30.0);
 		EXPECT_EQ(parse_error("basis_set sto-3g broken_symmetry 0"), "Expected an angle above 0 and at most 90 degrees after 'broken_symmetry'");
@@ -1065,10 +1065,10 @@ namespace
 	TEST(XcwSettingsTests, RohfIsUnrestrictedWithSharedOrbitals)
 	{
 		const options::XCW_settings r = parsed("basis_set sto-3g rohf");
-		EXPECT_EQ(r.hf_type, occ::qm::SpinorbitalKind::Unrestricted);
+		EXPECT_EQ(r.hf_type, options::spin_kind::unrestricted);
 		EXPECT_TRUE(r.rohf);
 		const options::XCW_settings u = parsed("basis_set sto-3g rohf uhf");
-		EXPECT_EQ(u.hf_type, occ::qm::SpinorbitalKind::Unrestricted);
+		EXPECT_EQ(u.hf_type, options::spin_kind::unrestricted);
 		EXPECT_FALSE(u.rohf);
 		EXPECT_FALSE(parsed("basis_set sto-3g rohf rhf").rohf);
 	}
@@ -1084,7 +1084,7 @@ namespace
 		EXPECT_EQ(s.guess_basis_name, "sto-3g");
 		EXPECT_EQ(s.refine_against, 2);
 		EXPECT_EQ(s.XWR_type, 2);
-		EXPECT_EQ(s.hf_type, occ::qm::SpinorbitalKind::Unrestricted);
+		EXPECT_EQ(s.hf_type, options::spin_kind::unrestricted);
 		EXPECT_EQ(s.charge, 1);
 		EXPECT_EQ(s.multiplicity, 2);
 		EXPECT_DOUBLE_EQ(s.xcw_start_value, 0.02);
@@ -1105,6 +1105,16 @@ namespace
 		EXPECT_EQ(parse_error("basis_set sto-3g save out.bin"), "Unknown keyword 'save'");
 		EXPECT_EQ(parse_error("basis_set sto-3g safe out.bin"), "Unknown keyword 'safe'");
 		EXPECT_EQ(parse_error("basis_set sto-3g read"), "Unknown keyword 'read'");
+	}
+
+	// dusk is the only backend, exact Hessian products the only ones
+	TEST(XcwSettingsTests, OccOnlySettingsAreRefused)
+	{
+		EXPECT_EQ(parsed("basis_set sto-3g scf_backend dusk").scf_backend, "dusk");
+		EXPECT_EQ(parse_error("basis_set sto-3g scf_backend occ"), "scf_backend: only dusk; occ's SCF is removed");
+		EXPECT_EQ(parse_error("basis_set sto-3g hessian_df_basis none"), "");
+		EXPECT_EQ(parse_error("basis_set sto-3g hessian_df_basis def2-universal-jkfit"), "hessian_df_basis: needs density-fitted Hessian products from DUSK, not available yet");
+		EXPECT_EQ(parse_error("basis_set sto-3g gpu_eri"), "Unknown keyword 'gpu_eri'");
 	}
 
 	//cell::remove_inv_vectors keeps the first of every inversion related pair in hkl_enlarged's order and

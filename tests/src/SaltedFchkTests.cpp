@@ -12,9 +12,7 @@
 #include "core/base/npy.h"
 #include "core/base/nos_math.h"
 #include "core/NoSpherA2.h"
-#include <occ/qm/hf.h>
-#include <occ/qm/scf.h>
-#include <spdlog/spdlog.h>
+#include "core/wfn/wfn_dusk.h"
 #include <nlohmann/json.hpp>
 #include <random>
 #include <regex>
@@ -225,30 +223,21 @@ namespace
 		return std::pow(2.0 * constants::PI / a, 0.75);
 	}
 
-	// H2+ doublet from occ with one s and one p primitive per centre: the pure and the cartesian counts agree,
+	// H2+ doublet (UHF) from DUSK with one s and one p primitive per centre: the pure and the cartesian counts agree,
 	// which free_fchk's beta branch relies on
-	WFN occ_h2_plus()
+	WFN dusk_h2_plus()
 	{
-		spdlog::set_level(spdlog::level::err);
-		const std::vector<occ::core::Atom> atoms{ { 1, 0.0, 0.0, -0.7 }, { 1, 0.0, 0.0, 0.7 } };
-		std::vector<occ::gto::Shell> shells;
-		for (const auto& at : atoms)
-			for (int l = 0; l <= 1; l++)
-			{
-				shells.emplace_back(l, vec{ l == 0 ? 1.2 : 0.9 }, vec2{ { 1.0 } }, std::array<double, 3>{ at.x, at.y, at.z });
-				shells.back().kind = occ::gto::Shell::Kind::Spherical;
-				shells.back().incorporate_shell_norm();
-			}
-		occ::gto::AOBasis basis(atoms, shells, "sp");
-		basis.set_pure(true);
-		occ::qm::HartreeFock hf(basis);
-		occ::qm::SCF<occ::qm::HartreeFock> scf(hf, occ::qm::SpinorbitalKind::Unrestricted);
-		scf.set_charge_multiplicity(1, 2);
-		scf.compute_initial_guess();
-		scf.compute_scf_energy();
-		WFN w(scf.wavefunction(), false);
-		w.set_multi(2);
-		return w;
+		dusk::Input in;
+		in.atomic_numbers = { 1, 1 };
+		in.positions = { { 0.0, 0.0, -0.7 }, { 0.0, 0.0, 0.7 } };
+		in.charge = 1;
+		in.multiplicity = 2;
+		for (int l = 0; l <= 1; l++) in.basis.elements[1].push_back(dusk::BasisShell{ l, { l == 0 ? 1.2 : 0.9 }, { 1.0 }, 1 });
+		in.options.reference = dusk::Reference::Unrestricted;
+		in.options.verbosity = 0;
+		const dusk::Result r = dusk::make_scf(in).run();
+		EXPECT_TRUE(r.converged);
+		return wfn_from_dusk(r, in);
 	}
 
 	void expect_same_density(const WFN& a, const WFN& b, const double rtol, const std::string& what)
@@ -1560,8 +1549,9 @@ TEST(SaltedFchkPredictorTests, UnknownSpeciesGoesToThakkarFill)
 	for (int ax = 0; ax < 3; ax++)
 		EXPECT_NEAR(opt.spherical_fill_charges[0][ax], w.get_atom_coordinate(3, ax), 1e-12);
 	EXPECT_TRUE(std::isfinite(opt.spherical_fill_charges[0][3]));
-	// the value itself is occ's EEQ, not ours, and depends on its parameter table: only its plausibility is checked
 	EXPECT_LT(std::abs(opt.spherical_fill_charges[0][3]), 2.0);
+	// interim: the EEQ charge needs DUSK's EEQ, not available yet, so the filled atom stays neutral
+	EXPECT_EQ(opt.spherical_fill_charges[0][3], 0.0);
 }
 
 // a model that ships its own BASIS block loads it into the predictor's wavefunction
@@ -3022,13 +3012,13 @@ TEST(SaltedFchkCliTests, MtcEcpAddsNoCoreToAnAllElectronModel)
 // ------------------------------------------------------------------ fchk
 
 // an unrestricted doublet written through the beta branch and read back keeps its header and coefficient blocks;
-// occ puts the unpaired electron of a 1-electron doublet in the beta channel, so the file carries the UHF header,
-// zero alpha and one beta electron (the counts follow the occupations per MO operator) and a full beta block
+// DUSK puts the unpaired electron of a 1-electron doublet in the alpha channel, so the file carries the UHF header,
+// one alpha and zero beta electrons (the counts follow the occupations per MO operator) and a full beta block
 TEST(SaltedFchkTests, UnrestrictedDoubletRoundTrip)
 {
 	const auto tmp = tmp_path("h2p.fchk");
 	std::filesystem::remove(tmp);
-	WFN w = occ_h2_plus();
+	WFN w = dusk_h2_plus();
 	ASSERT_TRUE(w.get_is_unrestricted());
 	ASSERT_EQ(w.get_nmo(), 16);
 	w.set_origin(e_origin::wfn);
@@ -3038,8 +3028,8 @@ TEST(SaltedFchkTests, UnrestrictedDoubletRoundTrip)
 	EXPECT_EQ(second_line(tmp).substr(0, 13), "SP        UHF");
 	{
 		std::ifstream in(tmp);
-		EXPECT_EQ(read_fchk_integer(in, "Number of alpha electrons"), 0);
-		EXPECT_EQ(read_fchk_integer(in, "Number of beta electrons"), 1);
+		EXPECT_EQ(read_fchk_integer(in, "Number of alpha electrons"), 1);
+		EXPECT_EQ(read_fchk_integer(in, "Number of beta electrons"), 0);
 		EXPECT_EQ(read_fchk_integer(in, "Multiplicity"), 2);
 		EXPECT_EQ(read_fchk_integer(in, "Number of basis functions"), 8);
 		vec beta, alpha, be;
@@ -3063,12 +3053,12 @@ TEST(SaltedFchkTests, UnrestrictedDoubletRoundTrip)
 	std::filesystem::remove(tmp);
 }
 
-// the occ-built H2+ doublet written to fchk and read back keeps its density and spin density (the occupied orbital sits in the beta block)
+// the DUSK-built H2+ doublet written to fchk and read back keeps its density and spin density (the occupied orbital sits in the alpha block)
 TEST(SaltedFchkTests, UnrestrictedDoubletRoundTripKeepsDensity)
 {
 	const auto tmp = tmp_path("h2p_density.fchk");
 	std::filesystem::remove(tmp);
-	WFN w = occ_h2_plus();
+	WFN w = dusk_h2_plus();
 	w.set_origin(e_origin::wfn);
 	w.set_method("rhf");
 	std::ostringstream log;
@@ -3077,7 +3067,7 @@ TEST(SaltedFchkTests, UnrestrictedDoubletRoundTripKeepsDensity)
 	expect_same_density(w, back, 1e-6, "H2+ via fchk");
 	EXPECT_EQ(back.get_MO_op_count(1), 8);
 	const d3 pos{ w.get_atom_coordinate(0, 0) + 0.3, w.get_atom_coordinate(0, 1), w.get_atom_coordinate(0, 2) };
-	EXPECT_LT(w.compute_spin_dens(pos), 0.0);
+	EXPECT_GT(w.compute_spin_dens(pos), 0.0);
 	EXPECT_NEAR(back.compute_spin_dens(pos), w.compute_spin_dens(pos), 1e-6);
 	std::filesystem::remove(tmp);
 }
@@ -3087,7 +3077,7 @@ TEST(SaltedFchkTests, MethodHeaderStrings)
 {
 	const auto tmp = tmp_path("method.fchk");
 	std::filesystem::remove(tmp);
-	WFN w = occ_h2_plus();
+	WFN w = dusk_h2_plus();
 	w.set_origin(e_origin::wfn);
 	std::ostringstream log;
 	w.set_method("rks");
@@ -3106,7 +3096,7 @@ TEST(SaltedFchkTests, ExistingFileNotOverwritten)
 	{
 		std::ofstream(tmp) << "placeholder\n";
 	}
-	WFN w = occ_h2_plus();
+	WFN w = dusk_h2_plus();
 	w.set_origin(e_origin::wfn);
 	w.set_method("rhf");
 	std::ostringstream log;
@@ -3119,9 +3109,9 @@ TEST(SaltedFchkTests, ExistingFileNotOverwritten)
 // a wavefunction whose origin free_fchk does not know is refused with an err_checkf exit
 TEST(SaltedFchkTests, UnsupportedOriginExits)
 {
-	const auto tmp = tmp_path("occ_origin.fchk");
-	WFN w = occ_h2_plus();
-	ASSERT_EQ(w.get_origin(), e_origin::OCC);
+	const auto tmp = tmp_path("dusk_origin.fchk");
+	WFN w = dusk_h2_plus();
+	ASSERT_EQ(w.get_origin(), e_origin::XCW_fit);
 	std::ostringstream log;
 	EXPECT_EXIT(free_fchk(log, tmp, "", w, false, true), ::testing::ExitedWithCode(ERROR_CHECK_EXIT_CODE), ".*");
 	std::filesystem::remove(tmp);

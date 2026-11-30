@@ -1,29 +1,47 @@
 #pragma once
-#include "XCW_solver.h"
-
-class BasisSet;
-
-#ifdef NOSPHERA2_USE_DUSK
+#include "convenience.h"
+#include "eigen_types.h"
+#include "SCF_log_writer.h"
 #include <dusk/input.hpp>
 
-// `scf_backend dusk`: the SCF of the XCW fit on the dusk library. occ and dusk order spherical functions alike
-// (m = -l..l, p as y z x, libcint's phases; DuskBackendTests checks the overlap to 1e-12), so between the two only the
-// storage changes, occ column-major and dusk row-major, and occ's density matrices are half of dusk's total D
-namespace dusk_occ {
-	// The shells of set for the elements of atoms, as dusk::Input takes them: per element in BasisSet::to_AOBasis's order,
-	// coefficients of normalised primitives (unit-normalised spherical functions)
-	dusk::BasisInput basis(const BasisSet& set, const std::vector<occ::core::Atom>& atoms);
-	// The atoms (bohr), charge and multiplicity of mol and the orbital basis; options and terms are the caller's
-	dusk::Input input(const occ::core::Molecule& mol, const BasisSet& orbital);
-	dusk::Matrix to_dusk(const occ::Mat& A);
-	occ::Mat to_occ(const dusk::Matrix& A);
-	dusk::Wavefunction to_dusk(const occ::qm::Wavefunction& wfn);
-	// The orbitals of r into wfn, whose basis and atoms are set; its energy is E without the perturbation
-	void to_occ(const dusk::Result& r, occ::qm::Wavefunction& wfn);
-	// The SCF settings as dusk's options: NoSpherA2's criteria and measures, the ladder Roothaan < DIIS < SOSCF < TRAH, the
-	// rescue, the confirmation iteration and the stability analysis; what dusk does differently or not at all goes to log
-	dusk::Options scf_options(const options::SCF_settings& s, std::ostream& log);
+// The crystallographic quantities of the current density, as the SCF prints and descends them
+struct fit_quality {
+	double criterion, GooF2, R1, criterion_all, R1_all, wR2, wR2_all;
+};
+
+// What the SCF needs from the structure factors, implemented by XCW_wrapper so that the SCF never
+// sees the structure factors, the grid or the reflection data
+class SCF_coupling {
+
+public:
+
+	virtual ~SCF_coupling() = default;
+	// F_calc, scale and the crystallographic refinement criteria of the effective density (half the total); incremental:
+	// from the last incremental call, the atoms that cannot have moved by more than the grid's tolerance kept
+	virtual void evaluate_cryst_crit(const dMatrix2& dm_eff, const bool incremental) = 0;
+	// The criteria evaluate_cryst_crit found
+	virtual fit_quality cryst_crit() const = 0;
+	// The perturbation matrix, the derivative of the criterion at the last evaluate_cryst_crit;
+	// incremental as evaluate_cryst_crit, against lambda times it
+	virtual void perturbation_matrix(Mat& perturb, const bool unrestricted, const double lambda, const bool incremental) = 0;
+	// lambda times the change of the perturbation matrix for a change of the effective density,
+	// the scale moving along; leaves F_calc and the scale as they were
+	virtual Mat perturbation_matrix_response(const dMatrix2& dD_eff, const double lambda) = 0;
+	// F_calc and scale as they are now, and back
+	virtual void save_F_calc() = 0;
+	virtual void restore_F_calc() = 0;
+};
+
+// dusk's row-major matrix as Eigen sees it
+inline Eigen::Map<const Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>> eigen_view(const dusk::Matrix& A) {
+	return { A.data(), static_cast<Eigen::Index>(A.rows), static_cast<Eigen::Index>(A.cols) };
 }
+dusk::Matrix to_dusk(const Mat& A);
+// Half the total density of the occupied orbitals of w, the effective density the structure factors take
+Mat half_density(const dusk::Wavefunction& w);
+// The SCF settings as dusk's options: NoSpherA2's criteria and measures, the ladder Roothaan < DIIS < SOSCF < TRAH, the
+// rescue, the confirmation iteration and the stability analysis
+dusk::Options scf_options(const options::SCF_settings& s, std::ostream& log);
 
 // The XCW criterion as a perturbation of dusk's SCF: E_p = criterion, dE_p/dD from the coupling, strength lambda
 class xcw_perturbation : public dusk::Perturbation {
@@ -31,11 +49,11 @@ class xcw_perturbation : public dusk::Perturbation {
 public:
 
 	explicit xcw_perturbation(SCF_coupling& coupling) : coupling_(&coupling) {}
-	// The strength the SCF holds it at (it tells us): at 0 the perturbation matrix is not built, as in XCW_solver
+	// The strength the SCF holds it at (it tells us): at 0 the perturbation matrix is not built
 	double lambda = 0;
 	void strength_changed(double strength) override { lambda = strength; }
-	// dusk's DIIS and SOSCF iterations: F_calc and the perturbation matrix from the last incremental evaluation, as
-	// XCW_solver's SCF iterations; second-order steps, rebuilds and the confirmation evaluate in full
+	// dusk's DIIS and SOSCF iterations: F_calc and the perturbation matrix from the last incremental evaluation;
+	// second-order steps, rebuilds and the confirmation evaluate in full
 	bool incremental = false;
 	void exact_evaluation(bool exact) override { incremental = !exact; }
 	// The fit quality at the last evaluate, and how many there were
@@ -52,35 +70,26 @@ private:
 	SCF_coupling* coupling_;
 };
 
-// XCW_solver's place in XCW_wrapper for `scf_backend dusk`: one dusk SCF for the whole lambda scan, warm-started from
-// the orbitals the wrapper hands it; its J/K builder lives as long as the scan. The per-iteration table of SCF.log comes
-// from dusk's iteration callback. occ-only: hessian_df_basis and the GPU Fock build; save_eri/read_eri use dusk's own
-// file (see XCW_wrapper::setup_system)
+// The SCF of the XCW fit: one dusk SCF for the whole lambda scan, warm-started from the orbitals the wrapper hands it;
+// its J/K builder lives as long as the scan. The per-iteration table of SCF.log comes from dusk's iteration callback
 class dusk_solver {
 
 public:
 
 	// The SCF of in with the XCW criterion as its first perturbation, at strength 0 until run sets lambda
-	dusk_solver(dusk::Input in, const occ::core::Molecule& mol, const occ::qm::AOBasis& occ_basis, XCW_log_writer& writer, SCF_coupling& coupling);
+	dusk_solver(dusk::Input in_, XCW_log_writer& writer, SCF_coupling& coupling);
 	// One SCF at lambda from the orbitals in wfn when use_guess; the result is left in wfn. False when it did not converge
-	bool run(const double lambda, occ::qm::Wavefunction& wfn, const bool use_guess);
+	bool run(const double lambda, dusk::Wavefunction& wfn, const bool use_guess);
 	// NOSPHERA2_DUSK_FD_CHECK: at the density of wfn, dE_p/dD and the response of the perturbation against central
 	// differences along random symmetric directions, as relative errors to out
-	void fd_check(const occ::qm::Wavefunction& wfn, std::ostream& out);
+	void fd_check(const dusk::Wavefunction& wfn, std::ostream& out);
 	std::shared_ptr<xcw_perturbation> xcw;
+	// The input without the criterion: atoms, charge, multiplicity and basis of the WFN outputs
+	const dusk::Input in;
 	dusk::SCF scf;
 
 private:
 
-	occ::qm::AOBasis basis_;
-	std::vector<occ::core::Atom> atoms_;
 	XCW_log_writer* writer_;
 	size_t index_ = 0;
 };
-#else
-class dusk_solver {
-public:
-	bool run(const double, occ::qm::Wavefunction&, const bool) { return false; }
-	void fd_check(const occ::qm::Wavefunction&, std::ostream&) {}
-};
-#endif

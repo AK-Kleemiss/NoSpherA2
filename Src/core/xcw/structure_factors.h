@@ -5,7 +5,9 @@
 #include "scattering_factors.h"
 #include "wfn_class.h"
 #include "GridManager.h"
-#include <occ/qm/hf.h>
+#include "eigen_types.h"
+#include <bite/basis.hpp>
+#include <optional>
 
 class structure_factors {
 
@@ -87,7 +89,7 @@ public:
 		//block's part of P_last while Sum_p |V_p - V_app,p| m2_p, m2 = max_mu chi_mu^2, fits in its tolerance, V_app being
 		//the potential that part was built from. Every NOSPHERA2_XCW_GRID_FULL calls both are built in full.
 		//WIP, off by default: no significant speed-up yet (the grid is ~5% of a P1 def2-TZVP scan, ~0.1% of a UF6 iteration)
-		occ::Mat D_last, P_last;
+		Mat D_last, P_last;
 		vec2 rho_last, V_app, m2;
 		vec drift;
 		std::vector<std::vector<float>> absS;
@@ -106,7 +108,7 @@ public:
 		std::shared_ptr<struct xcw_weights> ws;
 	} XG;
 	//setup_grid's grid as TFVC, MBIS or EMBIS partition it; the Hirshfeld shares it was built with stand until rho is known
-	void setup_grid_weights(const occ::qm::AOBasis& ao);
+	void setup_grid_weights(const bite::Basis& ao);
 	//the scheme's shares from rho = w0 rho(p) of D, each fit starting from the last one
 	void update_grid_weights(const vec2& rho, const dMatrix2& D);
 	//the fits since the last call in one line, empty for the fixed shares
@@ -126,14 +128,14 @@ public:
 	//out = Sum_r Re(pre_r dF_r/dD(mu, nu)) over the fit set, the transpose of grid_F: the walk the perturbation and its
 	//response share; nmo x nmo, symmetric, without any prefactor
 	//tol > 0: incremental against the last such call, an atom's part left out while it can move out by less than tol
-	void grid_contract(occ::Mat& out, const cvec& pre, const double tol = 0.0);
+	void grid_contract(Mat& out, const cvec& pre, const double tol = 0.0);
 	//the weighted density 2 w_p rho(p) of every atom grid, grid_sfc's first half
 	vec2& grid_rho(const dMatrix2& D);
 	//out += Sum_p chi_mu V_p chi_nu over the blocks in todo (indexed as grid_rho lists them, all when null), the transpose of grid_rho for V_p = w_p v_p
-	void grid_apply_V(const vec2& V, occ::Mat& out, const std::vector<char>* todo = nullptr);
+	void grid_apply_V(const vec2& V, Mat& out, const std::vector<char>* todo = nullptr);
 
 	//The atoms' shares of rho as an RI fit (-xcw_partition ri) instead of the grid weights: c = H^-1 (2 B D + R^T S^2 T(D)),
-	//B = (mu nu|P) from occ's density-fitting engine, H = J + R^T S^2 R, R the analytic multipoles of the aux functions about
+	//B = (mu nu|P) packed over mu >= nu from bite, H = J + R^T S^2 R, R the analytic multipoles of the aux functions about
 	//their atom and T(D) those of the grid partition (Hirshfeld, Becke, or TFVC, MBIS and EMBIS shares as they follow rho, fixed
 	//within an evaluation), linear in D; f_g(k) = Sum_{P on g} c_P F_P(k) in closed form. ri_contract runs the chain backwards,
 	//so the SCF gets the exact derivative at fixed shares. Nuclear and Sanderson charges are fixed targets (set_ri_targets,
@@ -141,30 +143,30 @@ public:
 	struct xcw_ri {
 		bool on = false, frozen = false, response = false, mulliken = false, packed = false;
 		int nbf = 0, naux = 0, lmax = -1, n_mom = 0;
-		occ::Mat B;
-		Eigen::LLT<occ::Mat> H;
-		occ::Mat R, S;
+		Mat B; //(mu nu|P) at (P, mu (mu + 1) / 2 + nu), mu >= nu, bite's packed store read column-major; (P, mu n + nu) unpacked
+		Eigen::LLT<Mat> H;
+		Mat R, S;
 		vec s2;
 		ivec atom_start, bf_atom;
 		std::vector<cvec> F;
 		vec2 M;
 		vec c, t0;
-		std::vector<occ::Mat> A;
-		occ::qm::AOBasis aux; //the fit's basis, pure, in occ's order and normalisation: XR.c's
+		std::vector<Mat> A;
+		std::optional<bite::Basis> aux; //the fit's basis, spherical and unit-normalised: XR.c's
 		std::shared_ptr<BasisSet> aux_set; //the same basis as BasisSet, for a .tshb on it
 	} XR;
 	//moments [atom][l*l+l+m] in constants::spherical_harmonic's convention (DensityFitting's) as the fixed targets
 	void set_ri_targets(const vec2& moments);
-	void setup_ri(const occ::qm::AOBasis& ao, const occ::qm::AOBasis& aux, const int lmax, const double strength, const MultipoleScheme scheme);
+	void setup_ri(const bite::Basis& ao, const bite::Basis& aux, const int lmax, const double strength, const MultipoleScheme scheme);
 	//the same in the -ri_fit basis, AutoAux on the atoms of ao without one, restrained as -multipole_moments says
-	void setup_ri(const occ::qm::AOBasis& ao);
+	void setup_ri(const bite::Basis& ao);
 	//Re Sum_r pre_r (F_r(D) - anomalous_r) against 2 <D, P(pre)> at a random D and pre, printed: the perturbation has
 	//to be the transpose of F_calc, whichever partition runs, with the shares the grid holds
 	void check_adjoint();
 	cvec ri_sfc(const dMatrix2& D);
 	//F_P at the points k of the aux functions on atom only (every atom for -1), [atom][j nk + i]
 	void ri_kernels(const vec& kx, const vec& ky, const vec& kz, std::vector<cvec>& F, const int only) const;
-	void ri_contract(const cvec& H, occ::Mat& out);
+	void ri_contract(const cvec& H, Mat& out);
 
 	//The entries of a rank-N symmetric tensor stored packed in the order i <= j <= k (<= l): the powers of x, y
 	//and z each one multiplies and how often its index tuple occurs among all 3^N
@@ -299,10 +301,10 @@ public:
 	bool DW_set_ = false, phases_set_ = false, anom_set_ = false;
 
 	// Creates primitive vectors from the basis set for calculating the XCW integrals
-	void create_prims(std::vector<ao_data>& ao_data_shells, const occ::qm::AOBasis& occ_basis_set);
+	void create_prims(std::vector<ao_data>& ao_data_shells, const bite::Basis& basis);
 	// XCW's integration grid (XG) with the DW and phase factors as set: the symmetry links of the reflections, the
 	// AO pair screen, the atom grids and the AO values on them in blocks, and the shares of the partition scheme
-	void setup_grid(const occ::gto::AOBasis& aobasis);
+	void setup_grid(const bite::Basis& aobasis);
 	// The k-points of every reflection's symmetry images (XG.lookup) and which of them inversion makes conjugates
 	// of others, so that only one of each pair is integrated (XG.inversion_link, clean_of, is_inverse)
 	void link_symmetry_equivalents();
@@ -330,10 +332,10 @@ public:
 
 	// The perturbation matrix: the derivative of the fit criterion with respect to the density matrix, nmo rows per spin block;
 	// tol > 0 builds it incrementally, each atom's part kept while its entries can move by less than tol
-	void perturbation(occ::Mat& perturb, const bool unrestricted, std::ostream& log, const double tol = 0.0);
+	void perturbation(Mat& perturb, const bool unrestricted, std::ostream& log, const double tol = 0.0);
 	// lambda times the change of the perturbation matrix for a change dD_eff of the density, the scale
 	// moving along; leaves F_calc and the scale as they were
-	occ::Mat perturbation_response(const dMatrix2& dD_eff, const double lambda);
+	Mat perturbation_response(const dMatrix2& dD_eff, const double lambda);
 	// The F_calc table of the current density, one reflection per line
 	void write_F_calc(const std::string& path);
 	// F_calc and scale as they are now, and back
@@ -344,7 +346,7 @@ public:
 
 	// The tsc table of a converged density for the tscb output, see result_table in structure_factors.cpp;
 	// refit_shares fits density-following shares to it first
-	itsc_block result_table(const occ::Mat& D_wfn, std::vector<WFN>& wavefunctions, std::ostream& log, const bool refit_shares);
+	itsc_block result_table(const Mat& D_wfn, std::vector<WFN>& wavefunctions, std::ostream& log, const bool refit_shares);
 	// What result_table keeps between steps: the integration grids of the tsc route and, on the grid route,
 	// the layout of the first table: its scatterers, hkl rows, the asym atom of each scatterer and the
 	// hkl_tsc entry of each row

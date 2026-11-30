@@ -4,8 +4,11 @@
 #include "wfn_class.h"
 #include "section_log.h"
 #include "citations.h"
-#include <occ/dft/dft.h>
-#include <occ/qm/hf.h>
+#include "eigen_types.h"
+#include <dusk/scf.hpp>
+#include <dusk/ecp.hpp>
+#include <bite/drivers.hpp>
+#include <bite/fock.hpp>
 
 namespace eqc
 {
@@ -66,10 +69,12 @@ namespace eqc
 
 	namespace
 	{
-		using occ::Mat;
-		using occ::Vec;
-		using occ::qm::MolecularOrbitals;
-		using occ::qm::SpinorbitalKind;
+		using RMat = Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>;
+
+		Eigen::Map<const RMat> view(const dusk::Matrix &m)
+		{
+			return Eigen::Map<const RMat>(m.data(), m.rows, m.cols);
+		}
 
 		//One wavefunction of the analysis: its terms and where they came from
 		struct entry
@@ -80,286 +85,236 @@ namespace eqc
 			bool converged = true;
 		};
 
-		ivec atomic_numbers(const std::vector<occ::core::Atom> &atoms)
-		{
-			ivec Z;
-			for (const auto &a : atoms) Z.push_back(a.atomic_number);
-			return Z;
-		}
-
-		std::vector<d3> positions(const std::vector<occ::core::Atom> &atoms)
-		{
-			std::vector<d3> p;
-			for (const auto &a : atoms) p.push_back({ a.x, a.y, a.z });
-			return p;
-		}
-
 		//Twice the orbital energy sum over the doubly occupied orbitals, or alpha plus beta
-		double orbital_energy_sum(const MolecularOrbitals &mo)
+		double orbital_energy_sum(const dusk::Wavefunction &w)
 		{
 			double s = 0.0;
-			if (mo.kind == SpinorbitalKind::Restricted)
-				for (size_t i = 0; i < mo.n_alpha; i++) s += 2.0 * mo.energies(i);
+			if (!w.unrestricted)
+				for (int i = 0; i < w.nalpha; i++) s += 2.0 * w.eps[0][i];
 			else
 			{
-				for (size_t i = 0; i < mo.n_alpha; i++) s += mo.energies(i);
-				for (size_t i = 0; i < mo.n_beta; i++) s += mo.energies(mo.n_ao + i);
+				for (int i = 0; i < w.nalpha; i++) s += w.eps[0][i];
+				for (int i = 0; i < w.nbeta; i++) s += w.eps[1][i];
 			}
 			return s;
 		}
 
 		//Half the spin-summed density, the one matrix a closed-shell Fock build takes
-		Mat half_density(const MolecularOrbitals &mo)
+		Mat half_density(const dusk::Wavefunction &w)
 		{
-			const size_t nbf = mo.n_ao;
-			if (mo.kind == SpinorbitalKind::Restricted)
-			{
-				const auto Co = mo.C.leftCols(mo.n_alpha);
-				return Co * Co.transpose();
-			}
-			const auto Ca = mo.C.topRows(nbf).leftCols(mo.n_alpha);
-			const auto Cb = mo.C.bottomRows(nbf).leftCols(mo.n_beta);
-			return 0.5 * (Ca * Ca.transpose() + Cb * Cb.transpose());
+			if (!w.unrestricted) return view(w.D[0]);
+			return 0.5 * (view(w.D[0]) + view(w.D[1]));
 		}
 
-		terms occ_terms(const occ::qm::Wavefunction &w, const int charge)
+		terms dusk_terms(const dusk::Result &r, const dusk::Molecule &mol)
 		{
 			terms t;
-			t.E = w.energy.total;
-			t.nX = orbital_energy_sum(w.mo);
-			t.Vnn = nuclear_repulsion(atomic_numbers(w.atoms), positions(w.atoms));
-			for (const auto &a : w.atoms) t.n += a.atomic_number;
-			t.n -= charge;
+			t.E = r.energy;
+			t.nX = orbital_energy_sum(r.wfn);
+			ivec Z;
+			std::vector<d3> pos;
+			for (const bite::Atom &a : mol.atoms)
+			{
+				Z.push_back(a.Z);
+				pos.push_back(a.position);
+				t.n += a.Z;
+			}
+			t.Vnn = nuclear_repulsion(Z, pos);
+			t.n -= mol.charge;
 			return t;
 		}
 
-		struct scf_result
+		dusk::Options settings(const options &opt, const bool unrestricted)
 		{
-			occ::qm::Wavefunction wfn;
-			int iterations = 0;
-			bool converged = false;
-		};
-
-		template <class P>
-		void tighten(occ::qm::SCF<P> &scf)
-		{
+			dusk::Options o;
+			o.method = opt.eqc_method;
+			o.reference = unrestricted ? dusk::Reference::Unrestricted : dusk::Reference::Restricted;
 			//Orbital energies are linear in the density error, E only quadratic: nX needs the tight commutator
-			scf.convergence_settings.energy_threshold = 1e-10;
-			scf.convergence_settings.commutator_threshold = 1e-9;
+			o.convergence.energy = 1e-10;
+			o.convergence.commutator = 1e-9;
+			o.warm_start_second_order = false;
+			o.threads = std::max(0, opt.threads); //-1 (unset) is DUSK's 0, the OpenMP default
+			o.verbosity = 0;
+			return o;
 		}
 
-		//occ's add_guess_density from a given density: H + G[D_half], diagonalised
-		template <class P>
-		void seed_density(occ::qm::SCF<P> &scf, P &proc, const Mat &D_half)
+		//Guess from a given density: H + 2J[D_half] - K[D_half] (the HF two-electron part, also for DFT),
+		//diagonalised; a restricted guess, so both spins of an unrestricted run take the same orbitals
+		dusk::Wavefunction seed_density(const dusk::SCF &scf, const Mat &D_half, const int threads)
 		{
-			scf.update_occupied_orbital_count();
-			scf.set_core_matrices();
-			scf.ctx.F = scf.ctx.H;
-			scf.set_conditioning_orthogonalizer();
-			scf.ctx.K = proc.compute_schwarz_ints();
-			MolecularOrbitals g;
-			g.kind = SpinorbitalKind::Restricted;
-			g.n_ao = D_half.rows();
-			g.n_alpha = scf.n_alpha();
-			g.n_beta = scf.n_beta();
-			g.D = D_half;
-			const Mat G = proc.compute_fock_from_density(g, scf.ctx.K);
-			if (scf.ctx.mo.kind == SpinorbitalKind::Unrestricted)
-			{
-				occ::qm::block::a(scf.ctx.F) += G;
-				occ::qm::block::b(scf.ctx.F) += G;
-			}
-			else
-				scf.ctx.F += G;
-			scf.ctx.orthogonalizer.orthogonalize_molecular_orbitals(scf.ctx.mo, scf.ctx.F);
-			scf.m_have_initial_guess = true;
+			const int n = static_cast<int>(D_half.rows());
+			bite::ExecOptions e;
+			e.nthreads = threads;
+			const bite::JKResult jk = bite::build_jk(scf.basis(), std::span<const double>(D_half.data(), n * n), true, true, e);
+			const Mat F = view(scf.core_hamiltonian()) + 2.0 * Eigen::Map<const Mat>(jk.J.data(), n, n) - Eigen::Map<const Mat>(jk.K.data(), n, n);
+			const Eigen::GeneralizedSelfAdjointEigenSolver<Mat> es(F, Mat(view(scf.overlap())));
+			dusk::Wavefunction w;
+			w.nbf = w.nmo = n;
+			w.C[0] = dusk::Matrix(n, n);
+			Eigen::Map<RMat>(w.C[0].data(), n, n) = es.eigenvectors();
+			w.eps[0].assign(es.eigenvalues().data(), es.eigenvalues().data() + n);
+			return w;
 		}
 
-		//Seeds from orbitals, a density block or occ's own guess. e_first is iteration 1, i.e. E of the seed itself.
-		template <class P>
-		scf_result converge(P &proc, const int charge, const int mult, const SpinorbitalKind kind,
-			const MolecularOrbitals *orbitals, const Mat *D_half, double *e_first = nullptr)
+		//Seeds from orbitals, a density block or DUSK's own guess. e_first is iteration 1, i.e. E of the seed itself.
+		dusk::Result converge(const dusk::Molecule &mol, const bite::Basis &basis, const std::vector<bite::EcpCenter> &ecp,
+			const dusk::Options &o, const dusk::Wavefunction *orbitals, const Mat *D_half, double *e_first = nullptr)
 		{
-			const auto seeded = [&](occ::qm::SCF<P> &scf) {
-				tighten(scf);
-				scf.set_charge_multiplicity(charge, mult);
-				if (orbitals)
-				{
-					occ::qm::Wavefunction w;
-					w.mo = *orbitals;
-					scf.set_initial_guess_from_wfn(w);
-				}
-				else if (D_half)
-					seed_density(scf, proc, *D_half);
-			};
+			dusk::SCF scf(mol, basis, o);
+			scf.set_ecp(ecp);
+			if (orbitals) scf.set_guess(*orbitals);
+			else if (D_half) scf.set_guess(seed_density(scf, *D_half, o.threads));
+			bool first = true;
 			if (e_first)
-			{
-				occ::qm::SCF<P> one(proc, kind);
-				seeded(one);
-				one.maxiter = 1;
-				*e_first = one.compute_scf_energy();
-			}
-			occ::qm::SCF<P> scf(proc, kind);
-			seeded(scf);
-			scf.compute_scf_energy();
-			return { scf.wavefunction(), scf.iter, scf.ctx.converged };
+				scf.set_iteration_callback([&](const dusk::IterationInfo &i) {
+					if (first) *e_first = i.energy;
+					first = false;
+				});
+			return scf.run();
 		}
 
-		//The gbw's basis. ORCA stores normalised contractions, occ wants them bare and normalises itself.
-		occ::gto::AOBasis gbw_basis(const WFN &w, const std::vector<occ::core::Atom> &atoms)
+		//The radial norm of r^l exp(-a r^2)
+		double gto_norm(const int l, const double a)
 		{
-			std::vector<occ::gto::Shell> shells;
+			return std::sqrt(2.0 * std::pow(2.0 * a, l + 1.5) / std::tgamma(l + 1.5));
+		}
+
+		//The gbw's basis. ORCA stores normalised contractions; bite takes them per normalised primitive and normalises itself.
+		bite::Basis gbw_basis(const WFN &w)
+		{
+			std::vector<bite::Shell> shells;
 			for (int a = 0; a < w.get_ncen(); a++)
 			{
 				const atom at = w.get_atom(a);
+				const d3 p = at.get_pos();
 				const std::vector<basis_set_entry> basis = at.get_basis_set();
 				for (size_t s = 0; s < basis.size();)
 				{
-					const int l = static_cast<int>(basis[s].get_type()) - 1;
-					vec expo, con;
+					bite::Shell sh;
+					sh.l = static_cast<int>(basis[s].get_type()) - 1;
+					sh.center = { p[0], p[1], p[2] };
+					sh.atom = a;
 					const unsigned int shell = basis[s].get_shell();
 					for (; s < basis.size() && basis[s].get_shell() == shell; s++)
 					{
-						expo.push_back(basis[s].get_exponent());
-						con.push_back(basis[s].get_coefficient() / occ::gto::gto_norm(l, expo.back()));
+						sh.exponents.push_back(basis[s].get_exponent());
+						sh.coefficients.push_back(basis[s].get_coefficient() / gto_norm(sh.l, sh.exponents.back()));
 					}
-					occ::gto::Shell sh(l, expo, { con }, { atoms[a].x, atoms[a].y, atoms[a].z });
-					sh.incorporate_shell_norm();
 					shells.push_back(sh);
 				}
 			}
-			occ::gto::AOBasis b(atoms, shells, "gbw");
-			b.set_pure(true);
-			return b;
+			return bite::Basis(shells, bite::Angular::Spherical);
 		}
 
 		//Same shells, order and exponents (1e-6 relative): the gbw coefficients then belong to this basis
-		std::string basis_mismatch(const occ::gto::AOBasis &a, const occ::gto::AOBasis &b)
+		std::string basis_mismatch(const bite::Basis &a, const bite::Basis &b)
 		{
-			if (a.size() != b.size())
-				return std::to_string(a.size()) + " shells against " + std::to_string(b.size());
-			for (size_t s = 0; s < a.size(); s++)
+			const auto x = a.input_shells(), y = b.input_shells();
+			if (x.size() != y.size())
+				return std::to_string(x.size()) + " shells against " + std::to_string(y.size());
+			for (size_t s = 0; s < x.size(); s++)
 			{
-				const auto &x = a[s], &y = b[s];
-				bool same = x.l == y.l && x.num_primitives() == y.num_primitives()
-					&& a.shell_to_atom()[s] == b.shell_to_atom()[s];
-				for (size_t p = 0; same && p < x.num_primitives(); p++)
-					same = std::abs(x.exponents(p) - y.exponents(p)) <= 1e-6 * x.exponents(p);
+				bool same = x[s].l == y[s].l && x[s].ncontr == y[s].ncontr && x[s].exponents.size() == y[s].exponents.size() && x[s].atom == y[s].atom;
+				for (size_t p = 0; same && p < x[s].exponents.size(); p++)
+					same = std::abs(x[s].exponents[p] - y[s].exponents[p]) <= 1e-6 * x[s].exponents[p];
 				if (!same) return "shell " + std::to_string(s + 1) + " differs";
 			}
 			return "";
 		}
 
 		//The reader already orders m = -l..l but keeps ORCA's phases (orca_pure_sign_flips)
-		MolecularOrbitals gbw_orbitals(const WFN &w, const occ::gto::AOBasis &basis)
+		dusk::Wavefunction gbw_orbitals(const WFN &w, const bite::Basis &basis)
 		{
 			const int nbf = static_cast<int>(basis.nbf());
 			const int ops = w.get_is_unrestricted() ? 2 : 1;
 			err_checkf(static_cast<int>(w.get_MO_sph().extent(0)) == ops * nbf && static_cast<int>(w.get_MO_sph().extent(1)) == nbf,
 				"-eqc needs the gbw's spherical coefficients for " + std::to_string(nbf) + " basis functions", std::cout);
-			MolecularOrbitals mo;
-			mo.kind = ops == 2 ? SpinorbitalKind::Unrestricted : SpinorbitalKind::Restricted;
-			mo.n_ao = nbf;
-			mo.C = Mat(ops * nbf, nbf);
-			mo.energies = Vec(ops * nbf);
-			for (int r = 0; r < ops * nbf; r++)
-				for (int c = 0; c < nbf; c++)
-					mo.C(r, c) = w.get_MO_sph()(r, c);
-			size_t n_occ[2] = { 0, 0 };
+			dusk::Wavefunction mo;
+			mo.nbf = mo.nmo = nbf;
+			mo.unrestricted = ops == 2;
+			int n_occ[2] = { 0, 0 };
 			for (int s = 0; s < ops; s++)
+			{
+				mo.C[s] = dusk::Matrix(nbf, nbf);
+				mo.eps[s].resize(nbf);
+				for (int r = 0; r < nbf; r++)
+					for (int c = 0; c < nbf; c++)
+						mo.C[s](r, c) = w.get_MO_sph()(s * nbf + r, c);
 				for (int j = 0; j < nbf; j++)
 				{
 					const int k = s * nbf + j;
-					mo.energies(k) = w.get_MO_energy(k);
+					mo.eps[s][j] = w.get_MO_energy(k);
 					const double o = w.get_MO_occ(k);
-					err_checkf(ops == 2 || o < 0.5 || o > 1.5, "-eqc: the gbw is restricted open-shell, which occ does not converge; run UHF/UKS", std::cout);
+					err_checkf(ops == 2 || o < 0.5 || o > 1.5, "-eqc: the gbw is restricted open-shell, which DUSK does not converge yet (its ROHF is experimental); run UHF/UKS", std::cout);
 					if (o > 0.5)
 					{
-						err_checkf(static_cast<size_t>(j) == n_occ[s], "-eqc: the gbw's occupied orbitals are not the lowest ones", std::cout);
+						err_checkf(j == n_occ[s], "-eqc: the gbw's occupied orbitals are not the lowest ones", std::cout);
 						n_occ[s]++;
 					}
 				}
-			mo.n_alpha = n_occ[0];
-			mo.n_beta = ops == 2 ? n_occ[1] : n_occ[0];
-			const auto &first = basis.first_bf();
-			for (size_t s = 0; s < basis.size(); s++)
+			}
+			mo.nalpha = n_occ[0];
+			mo.nbeta = ops == 2 ? n_occ[1] : n_occ[0];
+			for (size_t s = 0; s < basis.nshell(); s++)
 			{
-				const int l = basis[s].l;
+				const bite::ShellView sh = basis.shell(s);
+				const int l = sh.l, f = static_cast<int>(sh.offset);
 				for (int m = 3; m <= l; m++)
 					if (orca_pure_sign_flips(m))
 						for (int spin = 0; spin < ops; spin++)
-						{
-							mo.C.row(spin * nbf + first[s] + l + m) *= -1.0;
-							mo.C.row(spin * nbf + first[s] + l - m) *= -1.0;
-						}
+							for (int c = 0; c < nbf; c++)
+							{
+								mo.C[spin](f + l + m, c) *= -1.0;
+								mo.C[spin](f + l - m, c) *= -1.0;
+							}
 			}
 			return mo;
 		}
 
 		//max |C_occ^T S C_occ - 1| over both spins: zero when the coefficients belong to this basis
-		double orthonormality_error(const MolecularOrbitals &mo, const Mat &S)
+		double orthonormality_error(const dusk::Wavefunction &mo, const Mat &S)
 		{
-			const size_t nbf = mo.n_ao;
 			double err = 0.0;
-			const auto check = [&](const Mat &C) {
-				const Mat M = C.transpose() * S * C - Mat::Identity(C.cols(), C.cols());
-				err = std::max(err, M.cwiseAbs().maxCoeff());
-			};
-			if (mo.kind == SpinorbitalKind::Restricted)
-				check(mo.C.leftCols(mo.n_alpha));
-			else
+			for (int s = 0; s < (mo.unrestricted ? 2 : 1); s++)
 			{
-				check(mo.C.topRows(nbf).leftCols(mo.n_alpha));
-				if (mo.n_beta > 0) check(mo.C.bottomRows(nbf).leftCols(mo.n_beta));
+				const int n = s == 0 ? mo.nalpha : mo.nbeta;
+				if (n == 0) continue;
+				const Mat C = view(mo.C[s]).leftCols(n);
+				err = std::max(err, (C.transpose() * S * C - Mat::Identity(n, n)).cwiseAbs().maxCoeff());
 			}
 			return err;
 		}
 
-		//occ keeps the larger spin count in beta, ORCA in alpha
-		void match_spins(MolecularOrbitals &mo, const size_t n_alpha)
+		struct fragment
 		{
-			if (mo.kind != SpinorbitalKind::Unrestricted || mo.n_alpha == n_alpha) return;
-			const size_t nbf = mo.n_ao;
-			Mat a = mo.C.topRows(nbf);
-			mo.C.topRows(nbf) = mo.C.bottomRows(nbf);
-			mo.C.bottomRows(nbf) = a;
-			Vec e = mo.energies.head(nbf);
-			mo.energies.head(nbf) = mo.energies.tail(nbf);
-			mo.energies.tail(nbf) = e;
-			std::swap(mo.n_alpha, mo.n_beta);
-		}
-
-		struct fragment_basis
-		{
-			std::vector<occ::core::Atom> atoms;
-			occ::gto::AOBasis basis;
+			dusk::Molecule mol;
+			bite::Basis basis;
 			ivec ao;  //parent AO index of every fragment AO
 		};
 
-		fragment_basis cut(const occ::gto::AOBasis &parent, ivec atoms)
+		fragment cut(const dusk::Molecule &parent, const bite::Basis &pb, ivec atoms, const int charge, const int mult)
 		{
 			std::sort(atoms.begin(), atoms.end());
-			fragment_basis f;
-			std::vector<occ::gto::Shell> shells, ecp;
-			ivec ecp_electrons;
-			for (const int a : atoms)
+			dusk::Molecule mol;
+			mol.charge = charge;
+			mol.multiplicity = mult;
+			ivec where(parent.atoms.size(), -1);
+			for (int i = 0; i < static_cast<int>(atoms.size()); i++)
 			{
-				f.atoms.push_back(parent.atoms()[a]);
-				ecp_electrons.push_back(parent.ecp_electrons()[a]);
+				where[atoms[i]] = i;
+				mol.atoms.push_back(parent.atoms[atoms[i]]);
 			}
-			for (size_t s = 0; s < parent.size(); s++)
-				if (std::binary_search(atoms.begin(), atoms.end(), parent.shell_to_atom()[s]))
-				{
-					shells.push_back(parent[s]);
-					for (size_t k = 0; k < parent[s].size(); k++) f.ao.push_back(static_cast<int>(parent.first_bf()[s] + k));
-				}
-			for (size_t s = 0; s < parent.ecp_shells().size(); s++)
-				if (std::binary_search(atoms.begin(), atoms.end(), parent.ecp_shell_to_atom()[s]))
-					ecp.push_back(parent.ecp_shells()[s]);
-			f.basis = occ::gto::AOBasis(f.atoms, shells, parent.name(), ecp);
-			f.basis.set_ecp_electrons(ecp_electrons);
-			f.basis.set_pure(true);
-			return f;
+			std::vector<bite::Shell> shells;
+			ivec ao;
+			for (size_t s = 0; s < pb.nshell(); s++)
+			{
+				bite::Shell sh = pb.input_shells()[s];
+				if (where[sh.atom] < 0) continue;
+				sh.atom = where[sh.atom];
+				shells.push_back(sh);
+				for (int k = 0; k < pb.shell(s).nfunc; k++) ao.push_back(static_cast<int>(pb.offset(s)) + k);
+			}
+			return { mol, bite::Basis(shells, pb.angular(), pb.normalization()), ao };
 		}
 
 		struct mode1_out
@@ -369,68 +324,46 @@ namespace eqc
 			double nx_orca = 0.0;  //nX from the gbw's own orbital energies, the mixed-program check
 		};
 
-		template <class P>
-		std::unique_ptr<P> procedure(const std::string &method, const occ::gto::AOBasis &basis);
-		template <>
-		std::unique_ptr<occ::qm::HartreeFock> procedure(const std::string &, const occ::gto::AOBasis &basis)
-		{
-			return std::make_unique<occ::qm::HartreeFock>(basis);
-		}
-		template <>
-		std::unique_ptr<occ::dft::DFT> procedure(const std::string &method, const occ::gto::AOBasis &basis)
-		{
-			return std::make_unique<occ::dft::DFT>(method, basis);
-		}
-
-		template <class P>
-		mode1_out mode1(const options &opt, const WFN &w, const occ::gto::AOBasis &basis, const MolecularOrbitals &gbw_mo,
-			const int charge, const int mult)
+		mode1_out mode1(const options &opt, const WFN &w, const dusk::Molecule &mol, const bite::Basis &basis, const dusk::Wavefunction &gbw_mo)
 		{
 			mode1_out out;
 			const std::string label = opt.eqc_method == "hf" ? "HF" : opt.eqc_method;
-			auto proc = procedure<P>(opt.eqc_method, basis);
-			out.ortho = orthonormality_error(gbw_mo, proc->compute_overlap_matrix());
+			//A named basis carries its ECPs; the gbw's own basis has none (run refuses ECPs without -eqc_basis)
+			const auto ecp = [&](const dusk::Molecule &m) { return opt.eqc_basis.empty() ? std::vector<bite::EcpCenter>() : dusk::load_ecp(m, opt.eqc_basis); };
+			const int nbf = static_cast<int>(basis.nbf());
+			const vec S = bite::overlap(basis);
+			out.ortho = orthonormality_error(gbw_mo, Eigen::Map<const Mat>(S.data(), nbf, nbf));
 			const bool usable = out.ortho < 1e-6;
 			if (!usable)
 				std::cout << "The gbw orbitals are not orthonormal in the rebuilt basis (max |C^T S C - 1| = "
 				<< std::scientific << std::setprecision(2) << out.ortho << std::fixed
-				<< "); the parent starts from occ's own guess instead" << std::endl;
-			const SpinorbitalKind kind = gbw_mo.kind;
+				<< "); the parent starts from DUSK's own guess instead" << std::endl;
 			out.nx_orca = orbital_energy_sum(gbw_mo);
-			MolecularOrbitals seed = gbw_mo;
-			{
-				occ::qm::SCF<P> probe(*proc, kind);
-				probe.set_charge_multiplicity(charge, mult);
-				match_spins(seed, probe.n_alpha());
-			}
-			seed.update_occupied_orbitals();
-			seed.update_density_matrix();
-			const scf_result parent = converge(*proc, charge, mult, kind, usable ? &seed : nullptr, nullptr,
-				usable ? &out.e_seed : nullptr);
+			const dusk::Options o = settings(opt, gbw_mo.unrestricted);
+			const dusk::Result parent = converge(mol, basis, ecp(mol), o, usable ? &gbw_mo : nullptr, nullptr, usable ? &out.e_seed : nullptr);
 			if (!usable) out.e_seed = std::numeric_limits<double>::quiet_NaN();
 			out.e_orca = orca_energy((w.get_path().parent_path() / (w.get_path().stem().string() + ".out")).string());
 			if (std::isnan(out.e_orca))
 				out.e_orca = orca_energy((w.get_path().parent_path() / (w.get_path().stem().string() + ".log")).string());
-			entry p{ "parent", "ORCA gbw, re-converged in occ " + label, occ_terms(parent.wfn, charge), parent.iterations, -1, parent.converged };
+			entry p{ "parent", "ORCA gbw, re-converged in DUSK " + label, dusk_terms(parent, mol), parent.iterations, -1, parent.converged };
 			if (opt.eqc_cold)
-				p.cold_iterations = converge(*proc, charge, mult, kind, nullptr, nullptr).iterations;
+				p.cold_iterations = converge(mol, basis, ecp(mol), o, nullptr, nullptr).iterations;
 			out.rows.push_back(p);
-			const Mat D_parent = half_density(parent.wfn.mo);
+			const Mat D_parent = half_density(parent.wfn);
 			for (size_t i = 0; i < opt.eqc_frags.size(); i++)
 			{
 				const auto &fr = opt.eqc_frags[i];
-				const fragment_basis f = cut(basis, fr.atoms);
+				const fragment f = cut(mol, basis, fr.atoms, fr.charge, fr.mult);
 				Mat D(f.ao.size(), f.ao.size());
 				for (size_t r = 0; r < f.ao.size(); r++)
 					for (size_t c = 0; c < f.ao.size(); c++)
 						D(r, c) = D_parent(f.ao[r], f.ao[c]);
-				auto fproc = procedure<P>(opt.eqc_method, f.basis);
-				const SpinorbitalKind fkind = fr.mult > 1 ? SpinorbitalKind::Unrestricted : SpinorbitalKind::Restricted;
-				const scf_result res = converge(*fproc, fr.charge, fr.mult, fkind, nullptr, &D);
-				entry e{ "fragment " + std::to_string(i + 1), "occ " + label + ", seeded from the parent", occ_terms(res.wfn, fr.charge),
+				const dusk::Options fo = settings(opt, fr.mult > 1);
+				const dusk::Result res = converge(f.mol, f.basis, ecp(f.mol), fo, nullptr, &D);
+				entry e{ "fragment " + std::to_string(i + 1), "DUSK " + label + ", seeded from the parent", dusk_terms(res, f.mol),
 					res.iterations, -1, res.converged };
 				if (opt.eqc_cold)
-					e.cold_iterations = converge(*fproc, fr.charge, fr.mult, fkind, nullptr, nullptr).iterations;
+					e.cold_iterations = converge(f.mol, f.basis, ecp(f.mol), fo, nullptr, nullptr).iterations;
 				out.rows.push_back(e);
 			}
 			return out;
@@ -539,13 +472,13 @@ namespace eqc
 				}
 			for (int a = 0; a < w.get_ncen(); a++)
 				err_checkf(seen[a] == 1, "-eqc_frag: atom " + std::to_string(a) + " is in " + std::to_string(seen[a]) + " fragments, it must be in exactly one", std::cout);
-			std::vector<occ::core::Atom> atoms;
+			dusk::Molecule mol;
 			int Z = 0, ecp = 0;
 			for (int a = 0; a < w.get_ncen(); a++)
 			{
 				const atom at = w.get_atom(a);
 				const d3 p = at.get_pos();
-				atoms.push_back({ at.get_charge(), p[0], p[1], p[2] });
+				mol.atoms.push_back({ at.get_charge(), { p[0], p[1], p[2] } });
 				Z += at.get_charge();
 				ecp += at.get_ECP_electrons();
 			}
@@ -559,41 +492,34 @@ namespace eqc
 			}
 			const int charge = Z - ecp - static_cast<int>(std::lround(n_explicit));
 			const int mult = w.get_is_unrestricted() ? static_cast<int>(std::lround(std::abs(n_a - n_b))) + 1 : 1;
-			occ::gto::AOBasis basis;
+			mol.charge = charge;
+			mol.multiplicity = mult;
+			err_checkf(ecp == 0 || !opt.eqc_basis.empty(), "The gbw uses ECPs, whose parameters it does not store in a form DUSK reads; name the basis with -eqc_basis (e.g. -eqc_basis def2-svp)", std::cout);
+			const bite::Basis basis = opt.eqc_basis.empty() ? gbw_basis(w) : dusk::load_basis(mol, opt.eqc_basis);
 			if (!opt.eqc_basis.empty())
 			{
-				basis = occ::gto::AOBasis::load(atoms, opt.eqc_basis);
-				basis.set_pure(true);
-				const std::string why = basis_mismatch(basis, gbw_basis(w, atoms));
+				const std::string why = basis_mismatch(basis, gbw_basis(w));
 				err_checkf(why.empty(), "-eqc_basis " + opt.eqc_basis + " is not the basis of the gbw: " + why, std::cout);
 			}
-			else
-			{
-				err_checkf(ecp == 0, "The gbw uses ECPs, whose parameters it does not store in a form occ reads; name the basis with -eqc_basis (e.g. -eqc_basis def2-svp)", std::cout);
-				basis = gbw_basis(w, atoms);
-			}
-			const MolecularOrbitals gbw_mo = gbw_orbitals(w, basis);
+			const dusk::Wavefunction gbw_mo = gbw_orbitals(w, basis);
 			std::cout << "EQC analysis, Mode 1: " << opt.wfn.filename().string() << ", charge " << charge << ", multiplicity " << mult
 				<< ", " << basis.nbf() << " basis functions (" << (opt.eqc_basis.empty() ? "from the gbw" : opt.eqc_basis) << "), "
 				<< opt.eqc_frags.size() << " fragments, method " << opt.eqc_method << std::endl;
-			occ::log::set_log_file((opt.wfn.parent_path() / (opt.wfn.stem().string() + "_eqc_occ.log")).string());
-			occ::parallel::set_num_threads(opt.threads > 0 ? opt.threads : omp_get_max_threads());
-			const mode1_out m = opt.eqc_method == "hf" ? mode1<occ::qm::HartreeFock>(opt, w, basis, gbw_mo, charge, mult)
-				: mode1<occ::dft::DFT>(opt, w, basis, gbw_mo, charge, mult);
+			const mode1_out m = mode1(opt, w, mol, basis, gbw_mo);
 			rows = m.rows;
-			const double e_occ = rows[0].t.E;
+			const double e_dusk = rows[0].t.E;
 			std::ostringstream s;
 			//E(ORCA) comes from the .out beside the gbw, which need not be there
 			const bool have_orca = !std::isnan(m.e_orca);
 			s << std::fixed << std::setprecision(9) << "Parent: E(ORCA) ";
 			if (have_orca) s << m.e_orca;
 			else s << "n/a (no " << opt.wfn.stem().string() << ".out)";
-			s << ", E(occ) at the gbw orbitals " << m.e_seed << ", E(occ) converged " << e_occ << " hartree\n        "
+			s << ", E(DUSK) at the gbw orbitals " << m.e_seed << ", E(DUSK) converged " << e_dusk << " hartree\n        "
 				<< std::scientific << std::setprecision(3);
-			if (have_orca) s << "E(occ) - E(ORCA) " << e_occ - m.e_orca << ", ";
-			s << "E(occ, gbw orbitals) - E(occ) " << m.e_seed - e_occ << ", nX(occ) - nX(ORCA) " << rows[0].t.nX - m.nx_orca
+			if (have_orca) s << "E(DUSK) - E(ORCA) " << e_dusk - m.e_orca << ", ";
+			s << "E(DUSK, gbw orbitals) - E(DUSK) " << m.e_seed - e_dusk << ", nX(DUSK) - nX(ORCA) " << rows[0].t.nX - m.nx_orca
 				<< "\n        gbw max|C^T S C - 1| " << m.ortho << ", " << rows[0].iterations << " iterations to re-converge\n"
-				<< "Mode 1 (seeded): parent from the ORCA gbw re-converged in occ, fragments converged in occ from the parent's density block; SCF iterations";
+				<< "Mode 1 (seeded): parent from the ORCA gbw re-converged in DUSK, fragments converged in DUSK from the parent's density block; SCF iterations";
 			for (const entry &e : rows) s << " " << e.name << " " << e.iterations << (e.cold_iterations >= 0 ? " (cold " + std::to_string(e.cold_iterations) + ")" : "");
 			mode_line = s.str();
 		}

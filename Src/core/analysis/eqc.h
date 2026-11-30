@@ -1,7 +1,7 @@
 #pragma once
 //Rahm and Hoffmann's EQC decomposition (github.com/martinrahm/X-analysis) of A + B + ... -> C:
 //E = nX + Vnn - Eee per wavefunction, Vnn over the full Z (ECP or not, as cclib), Eee the remainder.
-//Mode 1 (-eqc gbw -eqc_frag): parent re-converged in occ from the gbw, fragments from its density blocks.
+//Mode 1 (-eqc gbw -eqc_frag): parent re-converged in DUSK from the gbw, fragments from its density blocks.
 //Mode 2 (-eqc_wfn): terms from files; wfn, gbw and molden take E from the ORCA .out.
 #include <array>
 #include <string>

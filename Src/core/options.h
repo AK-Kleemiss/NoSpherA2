@@ -187,28 +187,17 @@ struct options
 		bool grid_double = false;
 	};
 
-	// What the SCF solver reads: the convergence thresholds with their running state, the damping
+	// What the SCF solver reads: the convergence thresholds, the damping
 	// and level shift schedule, the spin kind and the second-order switches
+	enum class spin_kind { restricted, unrestricted };
 	struct SCF_settings {
 		//The thresholds default to the `normal` preset of the XCW settings file
 		double quant_diff = 1e-6;
-		double current_quant_diff = 0;
-		bool conv_quant_diff = false;
 		double max_diis_error = 1e-5;
-		double current_max_diis_error = 0;
-		bool conv_max_diis_error = false;
 		double gradient = 7e-5;
-		double current_gradient = 0;
-		bool conv_gradient = false;
 		double RMSP_diff = 1e-6;
-		double current_RMSP_diff = 0;
-		bool conv_RMSP_diff = false;
 		double MaxP_diff = 1e-5;
-		double current_MaxP_diff = 0;
-		bool conv_MaxP_diff = false;
-		//The four damping/shift values default to off: `fast_conv` only clears the apply
-		//flags, yet run_lambda copies alpha_damp and level_shift and SCF_iteration mixes the
-		//density with alpha_damp regardless of the flag
+		//The damping/shift values default to off
 		double diis_stop_damping = 0;
 		//`check_hessian`: finite-difference check of the Hessian-vector product on the first
 		//second-order step, reported in SCF.log; it enters TRAH once the DIIS error is below
@@ -225,17 +214,14 @@ struct options
 		//`broken_symmetry [angle]`: the alpha HOMO and LUMO of a closed-shell UHF guess rotated by angle degrees (45 without
 		//one), as ORCA's GuessMix; 0 is off
 		double broken_symmetry = 0;
-		bool apply_shift = true;
 		bool method_apply_shift = true;
 		double diis_stop_shift = 0;
-		bool apply_damping = true;
 		bool method_apply_damping = true;
 		//`guess_basis <name>`: the first lambda starts from a Hartree-Fock converged in this
-		//(smaller) basis by OCC's own driver, its density projected into the orbital basis
+		//(smaller) basis by DUSK, its density projected into the orbital basis
 		std::string guess_basis_name;
-		occ::qm::SpinorbitalKind hf_type = occ::qm::SpinorbitalKind::Restricted;
-		//`rohf`: unrestricted containers whose two spin blocks hold the same orbitals. HIGHLY EXPERIMENTAL, DO NOT USE YET:
-		//read the warning above SCF_solver::rohf_fock (Src/core/xcw/SCF_solver.cpp) before touching any ROHF code
+		spin_kind hf_type = spin_kind::restricted;
+		//`rohf`: DUSK's restricted-open reference. HIGHLY EXPERIMENTAL, DO NOT USE YET
 		bool rohf = false;
 		double alpha_damp = 0;
 		double level_shift = 0;
@@ -244,55 +230,16 @@ struct options
 		int multiplicity = 1;
 		// Not settings-file keys: filled by XCW_wrapper from the options when it builds the SCF solver
 		bool incremental = true;
-		bool gpu_eri = false;
-		bool no_date = false;
 		// `save_eri <path>` / `read_eri <path>`: the stored two-electron integrals, for a later run on the same geometry and basis
 		std::filesystem::path eri_read_path, eri_save_path;
-
-		// Clears the convergence flags
-		void clear() {
-			conv_quant_diff = false;
-			conv_max_diis_error = false;
-			conv_gradient = false;
-			conv_RMSP_diff = false;
-			conv_MaxP_diff = false;
-			apply_shift = method_apply_shift;
-			apply_damping = method_apply_damping;
-		}
-
-		// Performs the convergence check and sets flags accordingly
-		bool convergence_check() const {
-			if (conv_quant_diff == true && conv_max_diis_error == true && conv_gradient == true && conv_RMSP_diff == true && conv_MaxP_diff == true) {
-				return true;
-			}
-			else {
-				return false;
-			}
-		}
-
-		// Updates the SCF routine in regards to damping and level shift
-		void update(std::ostream& file, double& alpha_damp) {
-			if (current_max_diis_error < diis_stop_damping && apply_damping == true) {
-				apply_damping = false;
-				alpha_damp = 0;
-				print_centered_message("***Turned off damping***", 100, file);
-			}
-			if (current_max_diis_error < diis_stop_shift && apply_shift == true) {
-				apply_shift = false;
-				print_centered_message("***Turned off level shift***", 100, file);
-			}
-		}
 	};
 
 	// What XCW_wrapper reads itself; the two slices above go to structure_factors and the SCF solver
 	struct XCW_settings : SF_settings, SCF_settings {
 		//`df_basis <name>`: density fitting of the Fock build with this auxiliary basis
 		std::string df_basis_name;
-		//`hessian_df_basis <name>`: density fitting of the TRAH Hessian products only, iterations keep exact Fock builds.
-		//Unset, def2-universal-jkfit is used by itself when the ERIs do not fit in memory; `none` keeps them exact
-		std::string hessian_df_basis_name;
-		//`scf_backend occ|dusk` (or -scf_backend): the SCF of the fit, occ's XCW_solver or dusk (dusk_scf.h)
-		std::string scf_backend = "occ";
+		//`scf_backend dusk` (or -scf_backend): the SCF of the fit (dusk_scf.h), the only one
+		std::string scf_backend = "dusk";
 		double xcw_start_value;
 		int num_xcw_steps;
 		double xcw_step_size;
@@ -334,15 +281,14 @@ struct options
 	//rather than the last one alone; the step is small and the trajectory smooth.
 	bool xcw_extrapolate = true;
 	//Build the two-electron Fock matrix from the change of the density between iterations,
-	//rather than from the whole density every time: the stored integrals skip the segments
-	//the difference cannot reach (stored_eri::JK), the direct kernel skips shell quartets.
+	//rather than from the whole density every time (DUSK's incremental_fock).
 	//The direct build only with xcw_int_precision 1e-12: at 1e-10 the increments' screening
 	//error accumulates to a gradient floor of 3e-5 and the SCF never meets its 1e-5, and the
 	//full build at 1e-10 is the faster of the two anyway.
 	bool xcw_incremental = false;
 	//-print_F: every converged lambda step writes its F_calc table, NA2_<lambda>_Fcalc.txt
 	bool print_F = false;
-	//Integral screening threshold of the XCW Fock build; OCC's own default is 1e-12.
+	//Integral screening threshold of the XCW Fock build; DUSK's own default is 1e-12.
 	double xcw_int_precision = 1e-10;
 	//-gflops reports achieved GFLOP/s per stage for the CPU and GPU paths at the end of a
 	//run. The thresholds deciding what goes to the device were calibrated on one machine;
@@ -353,7 +299,7 @@ struct options
 	//a run uses depends on the card, so neither path can be pinned. -gpu_fp64 wins if both
 	//are given, the accurate path being the safer thing to fall back to.
 	bool gpu_fp32 = false;
-	//-no_gpu_itensor keeps the XCW grid GEMMs and the stored integrals' Fock build on the CPU. On by
+	//-no_gpu_itensor keeps the XCW grid GEMMs on the CPU (the Fock build is DUSK's, on the CPU). On by
 	//default: it moves the total energy only in the tenth significant figure. Read together with
 	//use_gpu, so -no_gpu turns it off as well.
 	bool gpu_itensor = true;

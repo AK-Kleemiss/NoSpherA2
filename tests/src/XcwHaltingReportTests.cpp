@@ -125,12 +125,12 @@ namespace {
 	}
 
 	//The P1 molecule's stored two-electron integrals, which XcwScfTests.SharedEriBuild writes under ctest; without
-	//them the run builds its own, with the same numbers
+	//them the run builds its own, with the same numbers. dusk keeps `read_eri <path>` in <path>.dusk
 	std::string shared_eri(const std::filesystem::path& dir)
 	{
 		const char* d = std::getenv("NOS_TEST_SHARED_DIR");
-		if (d == nullptr || *d == '\0' || !std::filesystem::exists(std::filesystem::path(d) / "xcw_p1_subset_eri.bin")) return "";
-		std::filesystem::copy_file(std::filesystem::path(d) / "xcw_p1_subset_eri.bin", dir / "shared_eri.bin", std::filesystem::copy_options::overwrite_existing);
+		if (d == nullptr || *d == '\0' || !std::filesystem::exists(std::filesystem::path(d) / "xcw_p1_subset_eri.bin.dusk")) return "";
+		std::filesystem::copy_file(std::filesystem::path(d) / "xcw_p1_subset_eri.bin.dusk", dir / "shared_eri.bin.dusk", std::filesystem::copy_options::overwrite_existing);
 		return " read_eri shared_eri.bin";
 	}
 

@@ -2,7 +2,7 @@
 #include "ibo.h"
 #include "wfn_class.h"
 #include "integration_params.h"
-#include "libCintMain.h"
+#include "gto_integrals.h"
 #include "basis_set.h"
 #include "constants.h"
 #include "citations.h"
@@ -81,7 +81,7 @@ IBOResult intrinsic_bond_orbitals(const WFN &wavy, const bool boys)
 	Int_Params pw(wavy), pm(minao);
 	Int_Params pc(pw, pm);
 	vec flat;
-	compute2C<Overlap2C_SPH>(pc, flat);
+	compute2C(Int2C::Overlap_SPH, pc, flat);
 	const int n1 = static_cast<int>(pw.get_nao()), n2 = static_cast<int>(pm.get_nao()), n = n1 + n2;
 	err_checkf(flat.size() == static_cast<size_t>(n) * n,"IBO: combined overlap has the wrong size", std::cout);
 	const ivec ao_atom = function_atoms(pw), iao_atom = function_atoms(pm);
@@ -166,7 +166,7 @@ IBOResult intrinsic_bond_orbitals(const WFN &wavy, const bool boys)
 	std::array<MatrixXd, 3> R;
 	if (boys) {
 		vec dflat;
-		compute2C<Dipole2C_SPH>(pw, dflat, 3);
+		compute2C(Int2C::Dipole_SPH, pw, dflat);
 		err_checkf(dflat.size() == 3 * static_cast<size_t>(n1) * n1, "Boys: dipole integrals have the wrong size", std::cout);
 		for (int c = 0; c < 3; c++) {
 			MatrixXd D(n1, n1);

@@ -3,16 +3,18 @@
 #include "AtomGrid.h"
 #include "spherical_density.h"
 #include "tuning.h"
+#include <bite/grid.hpp>
 
 //TFVC, MBIS and EMBIS shares on XCW's grid from the density the SCF carries, see structure_factors::xcw_grid. The fits are
 //the stand-alone ones, make_chi, make_MBIS_vectors and make_EMBIS_tensors, on setup_grid's points, each MBIS/EMBIS fit
 //starting from the last. Their response to rho is left out of the perturbation: within an evaluation the shares are fixed
 struct xcw_weights {
+	explicit xcw_weights(const bite::Basis& b) : ao(b) {}
 	PartitionType part = PartitionType::Hirshfeld;
 	WFN atoms;
 	vec3 grid; //[atom][GridData::GridIndex] what the fits read: points, w0 and rho
 	ivec np;
-	occ::qm::AOBasis ao;
+	bite::Basis ao;
 	vec x, y, z, chi;
 	ivec Z;
 	std::vector<std::pair<vec, vec>> mbis;
@@ -22,13 +24,12 @@ struct xcw_weights {
 	std::string said;
 };
 
-void structure_factors::setup_grid_weights(const occ::qm::AOBasis& ao)
+void structure_factors::setup_grid_weights(const bite::Basis& ao)
 {
 	const int ng = static_cast<int>(XG.w0.size());
-	XG.ws = std::make_shared<xcw_weights>();
+	XG.ws = std::make_shared<xcw_weights>(ao);
 	xcw_weights& W = *XG.ws;
 	W.part = opt->partition_type;
-	W.ao = ao;
 	W.x.resize(ng); W.y.resize(ng); W.z.resize(ng); W.Z.resize(ng);
 	W.grid.assign(ng, vec2(GridData::GridIndex::WFN_DENSITY + 1));
 	W.np.resize(ng);
@@ -64,14 +65,15 @@ void structure_factors::update_grid_weights(const vec2& rho, const dMatrix2& D)
 	if (W.part == PartitionType::TFVC) {
 		//chi from the line densities of D itself, rho = 2 chi^T D chi as grid_rho has it
 		const int n = static_cast<int>(D.extent(0));
-		occ::Mat Dm(n, n);
+		Mat Dm(n, n);
 		for (int i = 0; i < n; i++)
 			for (int j = 0; j < n; j++) Dm(i, j) = D(i, j);
 		const DensityBatch line = [&](const int m, const double* x, const double* y, const double* z, double* out) {
-			occ::Mat3N p(3, m);
+			Mat3N p(3, m);
 			for (int i = 0; i < m; i++) { p(0, i) = x[i]; p(1, i) = y[i]; p(2, i) = z[i]; }
-			const occ::Mat phi = occ::gto::evaluate_basis(W.ao, p, 0).phi;
-			const occ::Mat t = phi * Dm;
+			Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor> phi(m, n);
+			bite::ao_values(W.ao, m, p.data(), 0, phi.data());
+			const Mat t = phi * Dm;
 			for (int i = 0; i < m; i++) out[i] = 2.0 * t.row(i).dot(phi.row(i));
 		};
 		//make_chi's warnings once each, not at every fit

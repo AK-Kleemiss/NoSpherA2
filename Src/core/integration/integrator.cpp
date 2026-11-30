@@ -1,6 +1,6 @@
 #include "pch.h"
 #include "integrator.h"
-#include "libCintMain.h"
+#include "gto_integrals.h"
 #undef I // I had to include complex.h, so I have to undefine I for it to work in Linux.
 #include "nos_math.h"
 #include "GridManager.h"
@@ -10,8 +10,6 @@
 #include "nao.h"
 #include "citations.h"
 #include "tuning.h"
-#include <occ/disp/d4.h>
-#include <occ/interaction/polarization.h>
 
 
 vec einsum_ijk_ij_p(const dMatrix3& v1, const dMatrix2& v2)
@@ -935,7 +933,7 @@ vec DensityFitting::density_fit(
 			factored = jc->j_factored;
 		}
 		else {
-			compute2C<Coulomb2C_SPH>(aux_basis, eri2c);
+			compute2C(Int2C::Coulomb_SPH, aux_basis, eri2c);
 			for (size_t i = 0; i < n_aux; i++) diag[i] = eri2c[i * (n_aux + 1)];
 			factored = cholesky_factor(eri2c, n_aux) == 0;
 			//row A of X = J^-1 n_A: the change in atom A's population per unit error in rho
@@ -958,24 +956,13 @@ vec DensityFitting::density_fit(
 			}
 		}
 		if (!factored) std::cout << "Coulomb metric not positive definite, the fit runs unscreened" << std::endl;
-		computeRho<Coulomb3C_SPH>(
-			normal_basis,
-			aux_basis,
-			dm,
-			rho,
-			config.asym_atm_list,
-			factored ? &sens : nullptr);
+		computeRho(Int3C::Coulomb_SPH, normal_basis, aux_basis, dm, rho, factored ? &sens : nullptr);
 		break;
 	}
 
 	case METRIC_TYPE::OVERLAP:
-		compute2C<Overlap2C_SPH>(aux_basis, eri2c);
-		computeRho<Overlap3C_SPH>(
-			normal_basis,
-			aux_basis,
-			dm,
-			rho,
-			config.asym_atm_list);
+		compute2C(Int2C::Overlap_SPH, aux_basis, eri2c);
+		computeRho(Int3C::Overlap_SPH, normal_basis, aux_basis, dm, rho);
 		break;
 	}
 
@@ -1217,83 +1204,6 @@ namespace {
 			d
 		);
 	}
-	// Field -grad phi at R of the nuclei and fitted density of one molecule, the density part by central differences of the potential
-	void molecule_field(
-		const WFN& aux,
-		const aux_density_table& table,
-		const vec& coef,
-		const double* R,
-		double* F)
-	{
-		const double h = 1e-4;
-		F[0] = F[1] = F[2] = 0.0;
-		// Nuclear contribution
-		for (int a = 0; a < aux.get_ncen(); ++a)
-		{
-			double d[3], r2 = 0.0;
-			for (int x = 0; x < 3; ++x)
-			{
-				d[x] = R[x] - aux.get_atom_coordinate(a, x);
-				r2 += d[x] * d[x];
-			}
-
-			const double f = (aux.get_atom_charge(a) - aux.get_atom_ECP_electrons(a)) / (r2 * std::sqrt(r2));
-			for (int x = 0; x < 3; ++x)
-				F[x] += f * d[x];
-		}
-
-		// Fitted-density contribution
-		for (int i = 0; i < static_cast<int>(coef.size()); ++i)
-		{
-			for (int x = 0; x < 3; ++x)
-			{
-				double Rp[3] = { R[0], R[1], R[2] };
-				double Rm[3] = { R[0], R[1], R[2] };
-				Rp[x] += h;
-				Rm[x] -= h;
-				F[x] += coef[i]* (function_potential(table, i, Rp)- function_potential(table, i, Rm)) / (2.0 * h);
-			}
-		}
-	}
-	// -1/2 sum alpha_a |F_a|^2 over the atoms of aux in the field of partner, Thakkar polarizabilities as in CrystalExplorer
-	double polarization(
-		const WFN& aux,
-		const WFN& partner,
-		const aux_density_table& partner_table,
-		const vec& coef_P)
-	{
-		occ::IVec Z(aux.get_ncen());
-		occ::Mat3N F(3, aux.get_ncen());
-
-		for (int a = 0; a < aux.get_ncen(); ++a)
-		{
-			const double R[3] = {aux.get_atom_coordinate(a, 0), aux.get_atom_coordinate(a, 1), aux.get_atom_coordinate(a, 2)};
-			double f[3];
-			molecule_field(partner, partner_table, coef_P, R, f);
-
-			Z(a) = aux.get_atom_charge(a);
-
-			for (int x = 0; x < 3; ++x)
-				F(x, a) = f[x];
-		}
-
-		return occ::interaction::ce_model_polarization_energy(Z, F, aux.get_charge() != 0);
-	}
-	std::vector<occ::core::Atom> occ_atoms(const WFN& aux)
-	{
-		std::vector<occ::core::Atom> atoms(aux.get_ncen());
-		for (int a = 0; a < aux.get_ncen(); a++)
-			atoms[a] = { aux.get_atom_charge(a), aux.get_atom_coordinate(a, 0), aux.get_atom_coordinate(a, 1), aux.get_atom_coordinate(a, 2) };
-		return atoms;
-	}
-	//PBE-D4 with EEQ charges, as the cpp-d4 library did; occ carries the D4 reference data compiled in, so no OCC_DATA_PATH is needed
-	double d4_energy(const std::vector<occ::core::Atom>& atoms, const int charge)
-	{
-		occ::disp::D4Dispersion d4(atoms, occ::disp::RefqMode::DFT);
-		d4.set_functional("pbe");
-		d4.set_charges_eeq(charge);
-		return d4.energy();
-	}
 	// Gordon-Kim exchange-repulsion of the fitted densities on a Becke grid over the dimer: gk[0] the Thomas-Fermi kinetic
 	// energy, gk[1] 1/9 of the von Weizsaecker gradient correction and gk[2] the Dirac exchange of rhoA + rhoB minus the
 	// monomers, gk[3], gk[4] the electron counts of A and B on the grid. Gradients are analytic (aux_density::at_grad) and
@@ -1462,7 +1372,7 @@ DensityFitting::Interaction_Energy DensityFitting::interaction_energy(const vec&
 	err_checkf(na == (int)coef_A.size() && nao - na == (int)coef_B.size(), "Two-centre integral dimension does not match the coefficients", std::cout);
 	//only the A x B block of J and S
 	vec J;
-	compute2C<Coulomb2C_SPH>(pAB, J, 1, pA.get_nbas());
+	compute2C(Int2C::Coulomb_SPH, pAB, J, pA.get_nbas());
 	for (int i = 0; i < na; i++)
 		for (int j = 0; j < nao - na; j++) {
 			const double e = coef_A[i] * J[i + j * na] * coef_B[j];
@@ -1473,7 +1383,7 @@ DensityFitting::Interaction_Energy DensityFitting::interaction_energy(const vec&
 			E.rank[table_A.sh_l[shell_A] + 1][table_B.sh_l[shell_B] + 1] += e;
 		}
 	vec S;
-	compute2C<Overlap2C_SPH>(pAB, S, 1, pA.get_nbas());
+	compute2C(Int2C::Overlap_SPH, pAB, S, pA.get_nbas());
 	for (int i = 0; i < na; i++)
 		for (int j = 0; j < nao - na; j++) E.overlap += coef_A[i] * S[i + j * na] * coef_B[j];
 	if (repulsion_K > 0.0) E.rep = repulsion_K * E.overlap;
@@ -1483,12 +1393,6 @@ DensityFitting::Interaction_Energy DensityFitting::interaction_energy(const vec&
 		E.rep_kin = gk[0], E.rep_vw = gk[1], E.rep_x = gk[2], E.n_A = gk[3], E.n_B = gk[4], E.x_fun = x_fun;
 		E.rep = E.rep_kin + E.rep_x;
 	}
-	E.pol_A = polarization(aux_A, aux_B, table_B, coef_B);
-	E.pol_B = polarization(aux_B, aux_A, table_A, coef_A);
-	std::vector<occ::core::Atom> atoms = occ_atoms(aux_A), atoms_B = occ_atoms(aux_B);
-	E.disp = -d4_energy(atoms, aux_A.get_charge()) - d4_energy(atoms_B, aux_B.get_charge());
-	atoms.insert(atoms.end(), atoms_B.begin(), atoms_B.end());
-	E.disp += d4_energy(atoms, aux_A.get_charge() + aux_B.get_charge());
 	return E;
 }
 
@@ -1502,8 +1406,7 @@ void DensityFitting::print_interaction_energy(const Interaction_Energy& E, const
 	file << "\nElectrostatic interaction energy of the fitted densities\n";
 	for (int i = 0; i < (KS ? 12 : 13); i++) {
 		if (i == 5) {
-			file << "\nBeyond electrostatics: Thakkar polarizabilities in the partner's field, D4 with PBE damping, density overlap S = Int rhoA rhoB\n";
-			citations::cite(citations::Method::D4, file);
+			file << "\nBeyond electrostatics: polarization and D4 dispersion need DUSK, not available yet (0 below), density overlap S = Int rhoA rhoB\n";
 			if (!KS) citations::cite(citations::Method::GordonKim, file);
 			file << "  S                " << std::scientific << std::setprecision(6) << std::setw(14) << E.overlap << " e^2/bohr^3" << std::fixed;
 			if (KS) file << "  (repulsion K*S)\n";

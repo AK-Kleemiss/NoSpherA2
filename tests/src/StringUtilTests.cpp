@@ -22,13 +22,10 @@
 #include "core/NoSpherA2.h"
 #include "core/properties/isosurface.h"
 #include "core/base/npy.h"
-#include "core/integration/libCintMain.h"
+#include "core/integration/gto_integrals.h"
 #include "core/base/throughput.h"
 #include "core/tsc/tsc_label_converter.h"
 #include "core/base/sphere_lebedev_rule.h"
-#include <occ/qm/hf.h>
-#include <occ/qm/scf.h>
-#include <spdlog/spdlog.h>
 #undef I
 #ifdef NOSPHERA2_USE_GPU
 #include "core/gpu/blas_gpu.h"

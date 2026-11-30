@@ -495,172 +495,50 @@ endif()
 
 
 # ---------------------------------------------------------------------------
-# libcint
+# Eigen, nlohmann_json and libxc (dusk takes the parent's xc target)
 # ---------------------------------------------------------------------------
-
-set(WITH_FORTRAN OFF)
-set(WITH_CINT2_INTERFACE OFF)
-set(ENABLE_STATIC ON)
-set(PYPZPX ON)
-set(WITH_RANGE_COULOMB ON)
-set(WITH_PYTHON_BINDINGS OFF)
-set(BUILD_SHARED_LIBS OFF)
-
-add_subdirectory(
-    libcint
-    "${CMAKE_BINARY_DIR}/_deps/libcint"
-    EXCLUDE_FROM_ALL
-)
-
-# Patch libcint GCC ivdep pragmas for MSVC without modifying the submodule.
-# clang-cl defines _MSC_VER but gets C99 _Complex from cint.h, so its _MSC_VER branches must not see it
-if(MSVC)
-    set(_libcint_ivdep_pragma
-        "#if defined(_MSC_VER) && !defined(__clang__)\n#pragma loop(ivdep)\n#elif defined(__GNUC__) || defined(__clang__)\n#pragma GCC ivdep\n#endif"
-    )
-
-    get_target_property(_cint_sources cint SOURCES)
-
-    foreach(_libcint_ivdep_source IN ITEMS
-        "src/cart2sph.c"
-        "src/g1e_grids.c"
-        "src/fblas.c"
-        "src/breit.c"
-    )
-        set(_libcint_ivdep_in
-            "${CMAKE_CURRENT_SOURCE_DIR}/libcint/${_libcint_ivdep_source}"
-        )
-        set(_libcint_ivdep_out
-            "${CMAKE_CURRENT_BINARY_DIR}/patched/libcint/${_libcint_ivdep_source}"
-        )
-
-        file(READ "${_libcint_ivdep_in}" _libcint_ivdep_text)
-        string(REPLACE
-            "#pragma GCC ivdep"
-            "${_libcint_ivdep_pragma}"
-            _libcint_ivdep_text
-            "${_libcint_ivdep_text}"
-        )
-        string(REPLACE "#ifdef _MSC_VER" "#if defined(_MSC_VER) && !defined(__clang__)"
-            _libcint_ivdep_text "${_libcint_ivdep_text}")
-        # UCRT's complex.h declares creal/cimag/conj for _Dcomplex only
-        string(REPLACE "#include <complex.h>"
-            "#include <complex.h>\n#if defined(_MSC_VER) && defined(__clang__)\n#define creal __builtin_creal\n#define cimag __builtin_cimag\n#define conj __builtin_conj\n#endif"
-            _libcint_ivdep_text "${_libcint_ivdep_text}")
-
-        # write only on change: a fresh mtime recompiles cint after every configure
-        set(_libcint_ivdep_old "")
-        if(EXISTS "${_libcint_ivdep_out}")
-            file(READ "${_libcint_ivdep_out}" _libcint_ivdep_old)
-        endif()
-        if(NOT _libcint_ivdep_old STREQUAL _libcint_ivdep_text)
-            file(WRITE "${_libcint_ivdep_out}" "${_libcint_ivdep_text}")
-        endif()
-
-        list(REMOVE_ITEM _cint_sources "${_libcint_ivdep_source}")
-        list(APPEND _cint_sources "${_libcint_ivdep_out}")
-    endforeach()
-
-    set_target_properties(cint PROPERTIES SOURCES "${_cint_sources}")
-endif()
-
-if(NOT TARGET cint)
-    message(FATAL_ERROR
-        "The bundled libcint project did not define the target 'cint'"
-    )
-endif()
-
-# libcint's current CMake target does not expose all source-tree public
-# headers when consumed directly with add_subdirectory().
-target_include_directories(
-    cint
-    PUBLIC
-        "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/libcint/include>"
-)
-#Android below API 26 (legacy APK line, API 21): libm lacks the C99 complex functions (creal, conj, ...)
-if(ANDROID AND ANDROID_PLATFORM_LEVEL LESS 26)
-    target_compile_options(cint PRIVATE -include "${CMAKE_CURRENT_SOURCE_DIR}/cmake/android_complex_compat.h")
-endif()
-
-if(NOT TARGET libcint::libcint)
-    add_library(libcint::libcint ALIAS cint)
-endif()
-
-# ---------------------------------------------------------------------------
-# OCC
-# ---------------------------------------------------------------------------
-
+include(FetchContent)
+# No C++ modules here; a dependency's policy range would turn on module scanning, and every configure
+# rewrites its CXXDependInfo.json
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 #MSVC does not define __ARM_NEON and Eigen 3.4's NEON code does not compile under it, so on Windows
-#ARM64 every Eigen kernel ran scalar. 5.0 compiles it; occ's own CPMAddPackage(eigen3) then reuses
-#this one and skips making the target.
+#ARM64 every Eigen kernel ran scalar; 5.0 compiles it
 if(MSVC AND CMAKE_CXX_COMPILER_ARCHITECTURE_ID STREQUAL "ARM64")
-    include("${CMAKE_CURRENT_SOURCE_DIR}/occ/cmake/CPM.cmake")
-    CPMAddPackage(
-        NAME eigen3
-        URL "https://gitlab.com/libeigen/eigen/-/archive/5.0.1/eigen-5.0.1.zip"
-        DOWNLOAD_ONLY YES
-    )
-    add_library(Eigen3::Eigen INTERFACE IMPORTED GLOBAL)
-    target_include_directories(Eigen3::Eigen INTERFACE "${eigen3_SOURCE_DIR}")
+    FetchContent_Declare(eigen3 URL "https://gitlab.com/libeigen/eigen/-/archive/5.0.1/eigen-5.0.1.zip" SOURCE_SUBDIR _none)
+else()
+    FetchContent_Declare(eigen3 URL "https://gitlab.com/libeigen/eigen/-/archive/3.4.0/eigen-3.4.0.zip" SOURCE_SUBDIR _none)
+endif()
+FetchContent_MakeAvailable(eigen3)
+add_library(Eigen3::Eigen INTERFACE IMPORTED GLOBAL)
+target_include_directories(Eigen3::Eigen INTERFACE "${eigen3_SOURCE_DIR}")
+if(MSVC AND CMAKE_CXX_COMPILER_ARCHITECTURE_ID STREQUAL "ARM64")
     target_compile_definitions(Eigen3::Eigen INTERFACE __ARM_NEON)
     target_compile_options(Eigen3::Eigen INTERFACE
         "$<$<COMPILE_LANGUAGE:CXX>:/FI${CMAKE_CURRENT_SOURCE_DIR}/cmake/eigen5_compat.h>")
 endif()
 
-# No C++ modules here; oneTBB's policy range would turn on module scanning, and every configure
-# rewrites its CXXDependInfo.json, which recompiles all of tbb
-set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
+FetchContent_Declare(nlohmann_json URL "https://github.com/nlohmann/json/releases/download/v3.11.3/json.tar.xz")
+FetchContent_MakeAvailable(nlohmann_json)
 
-#Android: oneTBB static, so the APK ships one executable and no libtbb.so.12 (a versioned SONAME
-#cannot live in jniLibs). occ's own CPMAddPackage(oneTBB) then reuses this one.
-if(ANDROID)
-    include("${CMAKE_CURRENT_SOURCE_DIR}/occ/cmake/CPM.cmake")
-    set(_nos_bsl ${BUILD_SHARED_LIBS})
-    set(BUILD_SHARED_LIBS OFF)
-    CPMAddPackage(
-        NAME oneTBB
-        GITHUB_REPOSITORY "uxlfoundation/oneTBB"
-        VERSION "2022.2.0"
-        OPTIONS "TBB_TEST OFF" "TBB_EXAMPLES OFF" "TBB_STRICT OFF" "BUILD_SHARED_LIBS OFF"
-                "TBB_DISABLE_HWLOC_AUTOMATIC_SEARCH ON"
-    )
-    set(BUILD_SHARED_LIBS ${_nos_bsl})
-endif()
-
-set(USE_SYSTEM_LIBCINT ON)
-set(BUILD_FPIC ON)
-set(WITH_PYTHON_BINDINGS OFF)
+set(BUILD_TESTING OFF)
+set(ENABLE_XHOST OFF CACHE BOOL "" FORCE)
+set(BUILD_FPIC ON CACHE BOOL "" FORCE)
+set(DISABLE_KXC ON CACHE BOOL "" FORCE)
+set(DISABLE_LXC ON CACHE BOOL "" FORCE)
+set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
+#libxc's option(BUILD_TESTING) would otherwise take the cache's ON and register ~20000 tests nothing builds
+set(CMAKE_POLICY_DEFAULT_CMP0077 NEW)
+set(_nos_bsl ${BUILD_SHARED_LIBS})
 set(BUILD_SHARED_LIBS OFF)
-# lld cannot read GCC's LTO objects
-if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
-    set(WITH_LLD OFF)
-endif()
-
-add_subdirectory(
-    occ
-    "${CMAKE_BINARY_DIR}/_deps/occ"
-    EXCLUDE_FROM_ALL
-)
-#the shipped libtbb.so.12 would need GCC 14's GLIBCXX_3.4.32, which RHEL 9 does not have
-if(LINUX AND TARGET tbb)
-    target_link_options(tbb PRIVATE -static-libstdc++)
-endif()
-#libxc ignores CMAKE_POSITION_INDEPENDENT_CODE (it takes occ's BUILD_FPIC, OFF), but it is linked
-#into the shared library
-if(TARGET xc)
-    set_target_properties(xc PROPERTIES POSITION_INDEPENDENT_CODE ON)
-endif()
-#32-bit Android: clang 18 at -O3 needs >45 min per big generated libecpint Q*.cpp for i686 (6 min
-#on arm64); ECP integrals only run for ECP basis sets, so -O1 there costs nothing for light atoms
-if(ANDROID AND CMAKE_SIZEOF_VOID_P EQUAL 4 AND TARGET libecpint_static)
-    target_compile_options(libecpint_static PRIVATE -O1)
-endif()
-#scnlib hands clang-cl a bare PUBLIC /EHsc, which nvcc takes for a second input file
-if(MSVC AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND TARGET scn)
-    get_target_property(_scn_opts scn INTERFACE_COMPILE_OPTIONS)
-    list(TRANSFORM _scn_opts REPLACE "^/EHsc$" "$<$<COMPILE_LANGUAGE:CXX>:/EHsc>")
-    set_target_properties(scn PROPERTIES INTERFACE_COMPILE_OPTIONS "${_scn_opts}")
-endif()
+FetchContent_Declare(Libxc URL "https://gitlab.com/libxc/libxc/-/archive/6.2.2/libxc-6.2.2.tar.gz")
+FetchContent_MakeAvailable(Libxc)
+set(BUILD_SHARED_LIBS ${_nos_bsl})
+unset(CMAKE_POLICY_VERSION_MINIMUM)
+unset(CMAKE_POLICY_DEFAULT_CMP0077)
+#the OFF above is for libxc only; include(CTest) further down must see the cache value
+unset(BUILD_TESTING)
+#libxc ignores CMAKE_POSITION_INDEPENDENT_CODE, but it is linked into the shared library
+set_target_properties(xc PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 # ---------------------------------------------------------------------------
 # mdspan
@@ -848,29 +726,19 @@ elseif(NOSPHERA2_OPENBLAS)
     endif()
 else()
     find_package(MKL CONFIG REQUIRED)
-    #occ's correlated densities (occ/src/qm/cc/density.cpp) call MKL's cblas_dgemm instead of Eigen's gemm: the
-    #large products as one threaded call, the (T) loop as an OpenMP loop inside which MKL runs serially
-    set_source_files_properties("${CMAKE_SOURCE_DIR}/occ/src/qm/cc/density.cpp" TARGET_DIRECTORY occ_cc_obj PROPERTIES
-        COMPILE_DEFINITIONS "OCC_DENSITY_CBLAS;EIGEN_DONT_PARALLELIZE"
-        COMPILE_OPTIONS "$<IF:$<BOOL:${MSVC}>,/openmp:experimental,-fopenmp>")
-    target_link_libraries(occ_cc PUBLIC MKL::MKL)
 endif()
 
 # ---------------------------------------------------------------------------
-# dusk: the second SCF of the XCW fit (settings key `scf_backend dusk`), built when NOSPHERA2_DUSK_DIR names its source tree
+# bite (integrals) and dusk (SCF): MKL is found above, so bite reuses MKL::MKL and its libiomp5md
 # ---------------------------------------------------------------------------
-set(NOSPHERA2_DUSK_DIR "" CACHE PATH "dusk source tree for the XCW scf_backend dusk; empty builds without it")
-if(NOSPHERA2_DUSK_DIR AND NOT NOSPHERA2_OPENBLAS AND NOT APPLE)
-    set(DUSK_BITE_PREFIX "${NOSPHERA2_DUSK_DIR}/extern/bite" CACHE PATH "bite (dusk's integral library) install prefix")
-    #bite's package names the MKL and libiomp5md of the environment it was built in. Found here first, on MKL_DIR above, with
-    #its OpenMP runtime set to ours, dusk's own find_package sees these targets: one MKL and one libiomp5md in the link
-    find_package(bite CONFIG REQUIRED PATHS "${DUSK_BITE_PREFIX}" NO_DEFAULT_PATH)
-    set_target_properties(bite::bite_openmp PROPERTIES INTERFACE_COMPILE_OPTIONS ""
-        INTERFACE_LINK_LIBRARIES "${MICROMAMBA_ENV_PREFIX}/Library/lib/libiomp5md.lib")
-    set(DUSK_BUILD_TESTS OFF CACHE BOOL "" FORCE)
-    add_subdirectory("${NOSPHERA2_DUSK_DIR}" "${CMAKE_BINARY_DIR}/_deps/dusk" EXCLUDE_FROM_ALL)
-    target_compile_options(dusk PRIVATE "SHELL:-Xclang -fopenmp")
+if(APPLE)
+    set(BITE_OPENMP SYSTEM CACHE STRING "" FORCE)
+elseif(NOSPHERA2_OPENBLAS)
+    set(BITE_BLAS NONE CACHE STRING "" FORCE)
+    set(BITE_OPENMP SYSTEM CACHE STRING "" FORCE)
 endif()
+add_subdirectory(bite "${CMAKE_BINARY_DIR}/_deps/bite" EXCLUDE_FROM_ALL)
+add_subdirectory(dusk "${CMAKE_BINARY_DIR}/_deps/dusk" EXCLUDE_FROM_ALL)
 
 
 # ---------------------------------------------------------------------------

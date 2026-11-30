@@ -67,9 +67,7 @@ public:
 		return _elementCounts[element - 1] != 0;
 	}
 
-	occ::qm::AOBasis to_AOBasis(const std::vector<occ::core::Atom>& atoms) const;
-	//The elements given, in the JSON layout OCC's basis reader takes, so OCC can load a
-	//set from this library by file name
+	//The elements given in the Basis Set Exchange's JSON layout, which `basis_overrides` reads
 	void write_occ_json(const std::filesystem::path& path, const ivec& atomic_numbers) const;
 private:
 	std::vector<SimplePrimitive> _ownedPrimitives;

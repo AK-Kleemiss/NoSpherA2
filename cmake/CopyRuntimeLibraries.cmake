@@ -8,16 +8,9 @@ function(nosphera2_copy_runtime_libraries target)
         )
     endif()
 
-    # Android: TBB, OpenMP and OpenBLAS are linked statically; there is nothing to copy
+    # Android: OpenMP and OpenBLAS are linked statically; there is nothing to copy
     if(ANDROID)
         return()
-    endif()
-
-    if(NOT TARGET TBB::tbb)
-        message(FATAL_ERROR
-            "nosphera2_copy_runtime_libraries(): "
-            "TBB::tbb does not exist"
-        )
     endif()
 
     if(NOT DEFINED MICROMAMBA_ENV_PREFIX)
@@ -32,15 +25,10 @@ function(nosphera2_copy_runtime_libraries target)
         set(_openmp_source
             "${NOSPHERA2_OPENBLAS_DLL}"
         )
-        set(_tbb_destination_name
-            "$<TARGET_FILE_NAME:TBB::tbb>"
-        )
     elseif(WIN32)
+        # bite links this libiomp5md too (its BITE_OPENMP_RUNTIME_DLL property)
         set(_openmp_source
             "${MICROMAMBA_ENV_PREFIX}/Library/bin/libiomp5md.dll"
-        )
-        set(_tbb_destination_name
-            "$<TARGET_FILE_NAME:TBB::tbb>"
         )
     elseif(UNIX AND NOSPHERA2_OPENBLAS)
         # aarch64: ship OpenBLAS and the gfortran runtime its LAPACK needs (clang's libomp below)
@@ -50,9 +38,6 @@ function(nosphera2_copy_runtime_libraries target)
         set(_extra_runtime_source
             "${MICROMAMBA_ENV_PREFIX}/lib/libgfortran.so.5"
         )
-        set(_tbb_destination_name
-            "$<TARGET_SONAME_FILE_NAME:TBB::tbb>"
-        )
         set(_runtime_rpath
             "$ORIGIN"
         )
@@ -60,18 +45,12 @@ function(nosphera2_copy_runtime_libraries target)
         set(_openmp_source
             "${MICROMAMBA_ENV_PREFIX}/lib/libomp.dylib"
         )
-        set(_tbb_destination_name
-            "$<TARGET_SONAME_FILE_NAME:TBB::tbb>"
-        )
         set(_runtime_rpath
             "@loader_path"
         )
     elseif(UNIX)
         set(_openmp_source
             "${MICROMAMBA_ENV_PREFIX}/lib/libiomp5.so"
-        )
-        set(_tbb_destination_name
-            "$<TARGET_SONAME_FILE_NAME:TBB::tbb>"
         )
         set(_runtime_rpath
             "$ORIGIN"
@@ -82,12 +61,9 @@ function(nosphera2_copy_runtime_libraries target)
         )
     endif()
 
-    # ArmPL is linked statically and OpenMP is the compiler's (libomp, vcomp): only TBB to ship, so
-    # the OpenMP copy below repeats the TBB one, which copy_if_different skips
+    # ArmPL is linked statically and OpenMP is the compiler's (libomp below, vcomp): no runtime of its own
     if(NOSPHERA2_ARMPL)
-        set(_openmp_source "$<TARGET_FILE:TBB::tbb>")
-        set(_openmp_real_source "${_openmp_source}")
-        set(_openmp_destination_name "${_tbb_destination_name}")
+        unset(_openmp_real_source)
         unset(_extra_runtime_source)
         if(NOSPHERA2_ARMPL_DLL)
             # Windows Debug links the ArmPL DLL instead (see CMakeLists.txt)
@@ -124,30 +100,20 @@ function(nosphera2_copy_runtime_libraries target)
         )
     endif()
 
-    add_custom_command(
-        TARGET "${target}"
-        POST_BUILD
-
-        # TBB: copy the real file under its runtime SONAME.
-        #
-        # Example:
-        #   libtbb.so.12.16 -> libtbb.so.12
-        COMMAND
-            "${CMAKE_COMMAND}" -E copy_if_different
-            "$<TARGET_FILE:TBB::tbb>"
-            "$<TARGET_FILE_DIR:${target}>/${_tbb_destination_name}"
-
-        # OpenMP: copy the real file under its public runtime name.
-        COMMAND
-            "${CMAKE_COMMAND}" -E copy_if_different
-            "${_openmp_real_source}"
-            "$<TARGET_FILE_DIR:${target}>/${_openmp_destination_name}"
-
-        COMMENT
-            "Copying TBB and OpenMP runtimes for ${target}"
-
-        VERBATIM
-    )
+    # OpenMP: copy the real file under its public runtime name.
+    if(DEFINED _openmp_real_source)
+        add_custom_command(
+            TARGET "${target}"
+            POST_BUILD
+            COMMAND
+                "${CMAKE_COMMAND}" -E copy_if_different
+                "${_openmp_real_source}"
+                "$<TARGET_FILE_DIR:${target}>/${_openmp_destination_name}"
+            COMMENT
+                "Copying the OpenMP runtime for ${target}"
+            VERBATIM
+        )
+    endif()
 
     # clang's -fopenmp links LLVM's libomp where gcc's linked the system libgomp, and no distribution
     # installs libomp by default: it travels with the binary

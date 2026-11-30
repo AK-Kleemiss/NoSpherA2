@@ -6,9 +6,7 @@
 #include "core/xcw/cell.h"
 #include "core/wfn/wfn_class.h"
 #include "core/wfn/mo_class.h"
-#include <occ/qm/hf.h>
-#include <occ/qm/scf.h>
-#include <spdlog/spdlog.h>
+#include "core/wfn/wfn_dusk.h"
 #undef I
 
 #include <cmath>
@@ -1065,94 +1063,104 @@ namespace
 		expect_same_density(loud, quiet, 1e-12);
 	}
 
-	//------------------------------------------------------------ occ bridge ------------------------------------------------------------
+	//------------------------------------------------------------ dusk bridge ------------------------------------------------------------
 
-	//H2 in a one-primitive s + p basis through OCC's SCF (deliberately compact exponents, so the orbital energies are
-	//positive, but the SCF is well defined); lmax = 4 adds d, f and g and tilts the bond off z so every m mixes in
-	static occ::qm::Wavefunction h2_occ_wavefunction(const int lmax = 1)
+	struct h2_dusk
 	{
-		spdlog::set_level(spdlog::level::err);
-		const std::vector<occ::core::Atom> atoms = lmax == 1
-			? std::vector<occ::core::Atom>{ { 1, 0.0, 0.0, -0.7 }, { 1, 0.0, 0.0, 0.7 } }
-			: std::vector<occ::core::Atom>{ { 1, -0.31, -0.42, -0.5 }, { 1, 0.31, 0.42, 0.5 } };
-		std::vector<occ::gto::Shell> shells;
-		for (const auto& at : atoms)
-			for (int l = 0; l <= lmax; l++)
-			{
-				shells.emplace_back(l, vec{ l == 0 ? 1.2 : 0.9 }, vec2{ { 1.0 } }, std::array<double, 3>{ at.x, at.y, at.z });
-				shells.back().kind = occ::gto::Shell::Kind::Spherical;
-				shells.back().incorporate_shell_norm();
-			}
-		occ::gto::AOBasis basis(atoms, shells, "sp");
-		basis.set_pure(true);
-		occ::qm::HartreeFock hf(basis);
-		occ::qm::SCF<occ::qm::HartreeFock> scf(hf, occ::qm::SpinorbitalKind::Restricted);
-		scf.set_charge_multiplicity(0, 1);
-		scf.compute_initial_guess();
-		scf.compute_scf_energy();
-		return scf.wavefunction();
+		dusk::Input in;
+		dusk::Result r;
+	};
+
+	//H2 in a one-primitive s + p basis through DUSK's SCF (deliberately compact exponents, so the orbital energies are
+	//positive, but the SCF is well defined); lmax = 4 adds d, f and g and tilts the bond off z so every m mixes in
+	static h2_dusk h2_dusk_wavefunction(const int lmax = 1)
+	{
+		h2_dusk h;
+		h.in.atomic_numbers = { 1, 1 };
+		h.in.positions = lmax == 1 ? std::vector<d3>{ { 0.0, 0.0, -0.7 }, { 0.0, 0.0, 0.7 } } : std::vector<d3>{ { -0.31, -0.42, -0.5 }, { 0.31, 0.42, 0.5 } };
+		for (int l = 0; l <= lmax; l++) h.in.basis.elements[1].push_back(dusk::BasisShell{ l, { l == 0 ? 1.2 : 0.9 }, { 1.0 }, 1 });
+		h.in.options.reference = dusk::Reference::Restricted;
+		h.in.options.verbosity = 0;
+		h.r = dusk::make_scf(h.in).run();
+		EXPECT_TRUE(h.r.converged) << "lmax " << lmax;
+		return h;
 	}
 
-	//OCC's wavefunction into a WFN and back through wfn_to_occ_wavefunction: the rebuilt basis has the same size,
-	//the electron bookkeeping and the orbital energies survive and the WFN built from the rebuilt wavefunction has
-	//the same density as the first one
-	TEST(WfnReadIoTests, OccRoundTripKeepsDensity)
+	//the total density of the doubly occupied orbitals of w
+	static dusk::Matrix closed_shell_density(const dusk::Wavefunction& w)
 	{
-		const occ::qm::Wavefunction wf = h2_occ_wavefunction();
-		WFN w(wf, false);
-		EXPECT_EQ(w.get_origin(), e_origin::OCC);
+		dusk::Matrix D(w.nbf, w.nbf);
+		for (size_t i = 0; i < w.nbf; i++)
+			for (size_t j = 0; j < w.nbf; j++)
+				for (int n = 0; n < w.nalpha; n++) D(i, j) += 2.0 * w.C[0](i, n) * w.C[0](j, n);
+		return D;
+	}
+
+	//DUSK's wavefunction into a WFN, and through write_pure_fchk back into DUSK's orbitals (dusk_guess_from_fchk): the
+	//basis has the same size, the electron bookkeeping and the orbital energies survive (to the fchk's nine digits) and the
+	//WFN read from the fchk has the same density as the first one
+	TEST(WfnReadIoTests, DuskRoundTripKeepsDensity)
+	{
+		const h2_dusk h = h2_dusk_wavefunction();
+		WFN w = wfn_from_dusk(h.r, h.in);
+		EXPECT_EQ(w.get_origin(), e_origin::XCW_fit);
 		EXPECT_EQ(w.get_ncen(), 2);
 		EXPECT_EQ(w.get_nex(), 8);
 		EXPECT_EQ(w.get_nmo(), 8);
 		EXPECT_EQ(w.get_nmo(true), 1);
 		EXPECT_NEAR(w.get_MO_occ(0), 2.0, 1e-12);
-		occ::qm::Wavefunction back;
-		w.wfn_to_occ_wavefunction(back);
-		EXPECT_EQ(back.basis.nbf(), wf.basis.nbf());
-		EXPECT_EQ(back.basis.shells().size(), wf.basis.shells().size());
-		EXPECT_EQ(back.mo.n_alpha, 1);
-		EXPECT_EQ(back.mo.n_beta, 1);
-		EXPECT_EQ(back.num_electrons, 2);
-		ASSERT_EQ(back.mo.energies.size(), wf.mo.energies.size());
-		for (int i = 0; i < wf.mo.energies.size(); i++)
-			EXPECT_NEAR(back.mo.energies(i), wf.mo.energies(i), 1e-12);
-		WFN again(back, false);
+		const std::filesystem::path fchk = tmp_path("dusk_roundtrip.fchk");
+		write_pure_fchk(fchk, h.in, h.r.wfn, h.r.wfn.total_density(), h.r.energy);
+		const dusk::Wavefunction back = dusk_guess_from_fchk(fchk, dusk_bite_basis(h.in));
+		EXPECT_EQ(back.nbf, h.r.wfn.nbf);
+		EXPECT_EQ(back.nalpha, 1);
+		EXPECT_EQ(back.nbeta, 1);
+		EXPECT_FALSE(back.unrestricted);
+		ASSERT_EQ(back.eps[0].size(), h.r.wfn.eps[0].size());
+		for (size_t i = 0; i < back.eps[0].size(); i++)
+			EXPECT_NEAR(back.eps[0][i], h.r.wfn.eps[0][i], 1e-8 * std::max(1.0, std::abs(h.r.wfn.eps[0][i])));
+		WFN again(fchk, false);
 		expect_same_density(w, again, 1e-6);
+		std::filesystem::remove(fchk);
 	}
 
-	//the rebuilt OCC wavefunction carries the density matrix OCC converged, in the same normalised AO basis
-	//(the rebuilt shells are normalised like OCC's loaders do, with the dominant contraction coefficient positive)
-	TEST(WfnReadIoTests, OccRoundTripKeepsDensityMatrix)
+	//the orbitals read back carry the density matrix DUSK converged, in the same normalised AO basis
+	TEST(WfnReadIoTests, DuskRoundTripKeepsDensityMatrix)
 	{
-		const occ::qm::Wavefunction wf = h2_occ_wavefunction();
-		WFN w(wf, false);
-		occ::qm::Wavefunction back;
-		w.wfn_to_occ_wavefunction(back);
-		ASSERT_EQ(back.mo.D.rows(), wf.mo.D.rows());
-		for (int i = 0; i < wf.mo.D.rows(); i++)
-			for (int j = 0; j < wf.mo.D.cols(); j++)
-				EXPECT_NEAR(back.mo.D(i, j), wf.mo.D(i, j), 1e-6) << i << "," << j;
+		const h2_dusk h = h2_dusk_wavefunction();
+		const std::filesystem::path fchk = tmp_path("dusk_roundtrip_dm.fchk");
+		write_pure_fchk(fchk, h.in, h.r.wfn, h.r.wfn.total_density(), h.r.energy);
+		const dusk::Matrix D = h.r.wfn.total_density(), back = closed_shell_density(dusk_guess_from_fchk(fchk, dusk_bite_basis(h.in)));
+		ASSERT_EQ(back.rows, D.rows);
+		for (size_t i = 0; i < D.rows; i++)
+			for (size_t j = 0; j < D.cols; j++)
+				EXPECT_NEAR(back(i, j), D(i, j), 1e-6) << i << "," << j;
+		std::filesystem::remove(fchk);
 	}
 
-	//f(+-3), g(+-3) and g(+-4) change sign between the sph2cart tables and OCC in both directions; a missed flip
+	//f(+-3), g(+-3) and g(+-4) change sign between the sph2cart tables and bite in both directions; a missed flip
 	//on the way back leaves those rows of D with the wrong sign and the second WFN with another density
-	TEST(WfnReadIoTests, OccRoundTripKeepsFAndGPhases)
+	TEST(WfnReadIoTests, DuskRoundTripKeepsFAndGPhases)
 	{
-		const occ::qm::Wavefunction wf = h2_occ_wavefunction(4);
-		WFN w(wf, false);
-		occ::qm::Wavefunction back;
-		w.wfn_to_occ_wavefunction(back);
-		ASSERT_EQ(back.mo.D.rows(), wf.mo.D.rows());
+		const h2_dusk h = h2_dusk_wavefunction(4);
+		const WFN w = wfn_from_dusk(h.r, h.in);
+		const dusk::Matrix D = h.r.wfn.total_density();
+		const bite::Basis basis = dusk_bite_basis(h.in);
 		double flipped = 0.0;
-		for (size_t s = 0; s < wf.basis.size(); s++)
-			for (int m = 3; m <= wf.basis[s].l; m++)
-				flipped = std::max(flipped, wf.mo.D.row(wf.basis.first_bf()[s] + wf.basis[s].l + m).cwiseAbs().maxCoeff());
+		for (size_t s = 0; s < basis.nshell(); s++)
+			for (int m = 3; m <= basis.shell(s).l; m++)
+				for (size_t j = 0; j < D.cols; j++) flipped = std::max(flipped, std::abs(D(basis.shell(s).offset + basis.shell(s).l + m, j)));
 		ASSERT_GT(flipped, 1e-4) << "the tilted bond should put weight on the |m| >= 3 rows";
-		for (int i = 0; i < wf.mo.D.rows(); i++)
-			for (int j = 0; j < wf.mo.D.cols(); j++)
-				EXPECT_NEAR(back.mo.D(i, j), wf.mo.D(i, j), 1e-6) << i << "," << j;
-		WFN again(back, false);
+		const std::filesystem::path fchk = tmp_path("dusk_roundtrip_fg.fchk");
+		write_pure_fchk(fchk, h.in, h.r.wfn, D, h.r.energy);
+		const dusk::Matrix back = closed_shell_density(dusk_guess_from_fchk(fchk, basis));
+		ASSERT_EQ(back.rows, D.rows);
+		for (size_t i = 0; i < D.rows; i++)
+			for (size_t j = 0; j < D.cols; j++)
+				EXPECT_NEAR(back(i, j), D(i, j), 1e-6) << i << "," << j;
+		WFN again(fchk, false);
 		expect_same_density(w, again, 1e-6);
+		std::filesystem::remove(fchk);
 	}
 
 	//------------------------------------------------------------ death tests ------------------------------------------------------------

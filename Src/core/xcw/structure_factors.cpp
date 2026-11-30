@@ -166,7 +166,7 @@ structure_factors::structure_factors(options& opt_in) {
 			std::cerr << "hkl_enlarged size: " << scatter_data.hkl_enlarged.size() << std::endl;
 		}
 	}
-	// occ only finds this inside the first SCF, and its message names neither the atom count nor the charge
+	// checked here: the SCF would find this only later, without naming the atom count or the charge
 	int n_electrons = -opt_in.xcw_settings.charge;
 	for (int at = 0; at < model_data.ncen; at++) n_electrons += asym_atoms[at].type;
 	err_checkf(n_electrons > 0 && (n_electrons + opt_in.xcw_settings.multiplicity - 1) % 2 == 0,
@@ -510,8 +510,8 @@ bool structure_factors::refine_extinction_step() {
 		return sum;
 		};
 
-	occ::Mat JtJ = occ::Mat::Zero(np, np);
-	occ::Vec JtR = occ::Vec::Zero(np), J(np);
+	Mat JtJ = Mat::Zero(np, np);
+	Vec JtR = Vec::Zero(np), J(np);
 	double chi2 = 0.0;
 	for (int r = 0; r < model_data.nr; r++) {
 		if (!scatter_data.hkl_mask[r]) continue;
@@ -534,7 +534,7 @@ bool structure_factors::refine_extinction_step() {
 	}
 	//Levenberg damping, so a direction the data barely sees does not throw the step
 	for (Eigen::Index p = 0; p < np; p++) JtJ(p, p) *= 1.001;
-	const occ::Vec step = JtJ.ldlt().solve(-JtR);
+	const Vec step = JtJ.ldlt().solve(-JtR);
 	if (!step.allFinite() || step.norm() == 0.0) return false;
 	const vec start = ext_p_;
 	for (int half = 0; half < 8; half++) {
@@ -1066,29 +1066,22 @@ void structure_factors::ensure_inv_H2_weights() {
 	}
 }
 
-void structure_factors::create_prims(std::vector<ao_data>& ao_data_shells, const occ::qm::AOBasis& occ_basis_set) {
-	for (int atm = 0; atm < model_data.ncen; atm++) {
-		d3 pos = { occ_basis_set.atoms()[atm].x, occ_basis_set.atoms()[atm].y, occ_basis_set.atoms()[atm].z };
-		const int first_shell = *occ_basis_set.atom_to_shell()[atm].begin();
-		const int last_shell = occ_basis_set.atom_to_shell()[atm].back();
-		for (int shell = first_shell; shell <= last_shell; shell++) {
-			occ::gto::Shell current_shell = occ_basis_set.shells()[shell];
-			const int shell_type = current_shell.l;
+void structure_factors::create_prims(std::vector<ao_data>& ao_data_shells, const bite::Basis& basis) {
+	//bite's coefficients of a unit-normalised spherical shell multiply r^l Y_lm e^(-a r^2), Y_lm orthonormal
+	for (int s = 0; s < static_cast<int>(basis.nshell()); s++) {
+		const bite::ShellView sh = basis.shell(s);
+		const d3 pos = { sh.center[0], sh.center[1], sh.center[2] };
+		for (int k = 0; k < sh.ncontr; k++) {
 			std::vector<primitive> tmp_prims;
-			for (int prim_idx = 0; prim_idx < current_shell.exponents.size(); prim_idx++) {
-				const double alpha = current_shell.exponents[prim_idx];
-				const double coeff = current_shell.contraction_coefficients(prim_idx);
-				tmp_prims.emplace_back(0, shell_type, alpha, coeff);
-			}
-			for (int m = -shell_type; m <= shell_type; m++) {
-				ao_data_shells.push_back({ tmp_prims, pos, m });
-			}
+			for (int p = 0; p < sh.nprim; p++) tmp_prims.emplace_back(0, sh.l, sh.exps[p], sh.coefs[k * sh.nprim + p]);
+			for (int m = -sh.l; m <= sh.l; m++) ao_data_shells.push_back({ tmp_prims, pos, m });
 		}
 	}
 	model_data.nmo = ao_data_shells.size();
 }
 
-void structure_factors::setup_grid(const occ::gto::AOBasis& aobasis) {
+void structure_factors::setup_grid(const bite::Basis& aobasis) {
+	err_checkf(aobasis.angular() == bite::Angular::Spherical, "XCW needs a spherical orbital basis", std::cout);
 	if (!DW_set_) std::cout << "Debye-Waller factors are not computed and set to 1. Continuing." << std::endl;
 	if (!phases_set_) std::cout << "Phase factors are not computed and set to 1. Continuing." << std::endl;
 	if (!anom_set_) std::cout << "Anomalous dispersion corrections are not computed and set to 0. Continuing." << std::endl;
@@ -1502,7 +1495,7 @@ void structure_factors::calc_F_calc(std::vector<WFN>& wavefunctions, GridManager
 	calc_F_calc(tsc_table(wavefunctions, grids, log));
 }
 
-void structure_factors::perturbation(occ::Mat& perturb, const bool unrestricted, std::ostream& log, const double tol) {
+void structure_factors::perturbation(Mat& perturb, const bool unrestricted, std::ostream& log, const double tol) {
 	ensure_inv_H2_weights();
 	ensure_cryst_weights();
 
@@ -1546,7 +1539,7 @@ void structure_factors::perturbation(occ::Mat& perturb, const bool unrestricted,
 	//closing function
 }
 
-occ::Mat structure_factors::perturbation_response(const dMatrix2& dD_eff, const double lambda) {
+Mat structure_factors::perturbation_response(const dMatrix2& dD_eff, const double lambda) {
 	//dF_r = dF_r/dD dD_eff: calc_F_calc with the fixed part zeroed
 	const cvec F0 = scatter_data.F_calc, fixed = scatter_data.anom_correction;
 	std::fill(scatter_data.anom_correction.begin(), scatter_data.anom_correction.end(), cdouble(0.0, 0.0));
@@ -1626,14 +1619,14 @@ occ::Mat structure_factors::perturbation_response(const dMatrix2& dD_eff, const 
 			}
 		}
 	}
-	occ::Mat M = occ::Mat::Zero(nt, nt);
-	occ::Vec b = occ::Vec::Zero(nt);
+	Mat M = Mat::Zero(nt, nt);
+	Vec b = Vec::Zero(nt);
 	for (int ch = 0; ch < nchunk; ch++)
 		for (int i = 0; i < nt; i++) {
 			for (int j = 0; j < nt; j++) M(i, j) += part[static_cast<size_t>(ch) * nm + i * nt + j];
 			b(i) += part[static_cast<size_t>(ch) * nm + nt * nt + i];
 		}
-	occ::Vec dth = occ::Vec::Zero(nt);
+	Vec dth = Vec::Zero(nt);
 	if (M.allFinite() && M.norm() > 0) dth = -M.fullPivLu().solve(b);
 	if (!dth.allFinite()) dth.setZero();
 	//dq_r of q_r = w e e_z c_F, the scalar perturbation contracts with prefactor's scale power folded in:
@@ -1650,7 +1643,7 @@ occ::Mat structure_factors::perturbation_response(const dMatrix2& dD_eff, const 
 		}
 		dq[r] = T.wi * ((de * T.ez + T.e * dez) * T.cF + T.e * T.ez * T.dcF);
 	}
-	occ::Mat dP;
+	Mat dP;
 	grid_contract(dP, dq);
 	dP *= (against_F2 ? 4.0 : 2.0) / (model_data.nr_fit - n_params()) * lambda;
 	return dP;
@@ -1660,7 +1653,7 @@ occ::Mat structure_factors::perturbation_response(const dMatrix2& dD_eff, const 
 //partition: its per-atom transform at D is the table, so after the first step, whose tsc-route table
 //gives the layout, no second grid, no WFN pass and no tsc machinery run per lambda.
 //NOSPHERA2_XCW_GRID_TSCB_OLD keeps the tsc route on every step
-itsc_block structure_factors::result_table(const occ::Mat& D_wfn, std::vector<WFN>& wavefunctions, std::ostream& log, const bool refit_shares) {
+itsc_block structure_factors::result_table(const Mat& D_wfn, std::vector<WFN>& wavefunctions, std::ostream& log, const bool refit_shares) {
 	itsc_block result;
 	const bool grid_tscb = !opt->electron_diffraction && !tuning("NOSPHERA2_XCW_GRID_TSCB_OLD");
 	cvec sfc, sft;

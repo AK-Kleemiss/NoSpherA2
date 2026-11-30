@@ -1,11 +1,12 @@
 //XCW SCF driver: XCW_wrapper::run on the P1 fixture through the settings file, observed through
-//SCF.log, stdout and the files a run leaves behind.
+//SCF.log, stdout and the files a run leaves behind; what dusk keeps out of SCF.log (<S^2>, the
+//stability analysis, the Hessian check) through dusk's result of the same SCF (p1_scf).
 //
 //Every run uses the sto-3g basis of tests/P1_test at a single lambda on every 8th reflection of
 //P1_test.hkl (402 of 3215). The GooF values of the subset are nobody's golden, so the runs check
 //determinism (two runs, one answer), physical sanity (finite, bounded, descending) and the one
 //number the subset cannot move: at lambda = 0 the perturbation is zero and the converged energy is
-//the Hartree-Fock energy of P1_test_XCW.good, -1961.925585145 Eh. One test sets up the grid for H2
+//the Hartree-Fock energy of P1_test.cif, -1961.925589591 Eh. One test sets up the grid for H2
 //in a cubic cell and compares its structure factors with the analytic Fourier transform of the
 //Gaussians.
 #include "pch.h"
@@ -13,6 +14,7 @@
 
 #include "core/base/convenience.h"
 #include "core/xcw/XCW_wrapper.h"
+#include "core/wfn/wfn_dusk.h"
 #include "core/wfn/basis_set.h"
 #include "core/tsc/tsc_block.h"
 #include "core/base/tuning.h"
@@ -180,12 +182,12 @@ namespace {
 
 	//The stored two-electron integrals depend on geometry and basis only. Under ctest, SharedEriBuild writes the P1
 	//molecule's into NOS_TEST_SHARED_DIR once and the runs that test the SCF rather than these read them; without that
-	//directory or file every run builds its own, with the same numbers.
+	//directory or file every run builds its own, with the same numbers. dusk keeps `read_eri <path>` in <path>.dusk
 	std::filesystem::path shared_eri()
 	{
 		const char* d = std::getenv("NOS_TEST_SHARED_DIR");
 		if (d == nullptr || *d == '\0') return {};
-		return std::filesystem::path(d) / "xcw_p1_subset_eri.bin";
+		return std::filesystem::path(d) / "xcw_p1_subset_eri.bin.dusk";
 	}
 
 	//A read path is one settings token, so the file is copied into dir rather than named where it lies
@@ -193,8 +195,63 @@ namespace {
 	{
 		const auto p = shared_eri();
 		if (p.empty() || !std::filesystem::exists(p)) return "";
-		std::filesystem::copy_file(p, dir / "shared_eri.bin", std::filesystem::copy_options::overwrite_existing);
+		std::filesystem::copy_file(p, dir / "shared_eri.bin.dusk", std::filesystem::copy_options::overwrite_existing);
 		return " read_eri shared_eri.bin";
+	}
+
+	//What XCW_wrapper gives the SCF, without density-following shares: F_calc, scale and criteria of the effective density
+	struct sf_coupling : SCF_coupling {
+		structure_factors& sf;
+		std::ostringstream log;
+		explicit sf_coupling(structure_factors& s) : sf(s) {}
+		void evaluate_cryst_crit(const dMatrix2& dm_eff, const bool incremental) override {
+			sf.XG.track = incremental;
+			sf.calc_F_calc(dm_eff);
+			sf.XG.track = false;
+			sf.eval_scale();
+			sf.calc_criteria();
+		}
+		fit_quality cryst_crit() const override {
+			return { sf.criterion(false), sf.quality_criteria.GooF2, sf.quality_criteria.R1, sf.criterion(true), sf.quality_criteria.R1_all, sf.quality_criteria.wR2, sf.quality_criteria.wR2_all };
+		}
+		void perturbation_matrix(Mat& perturb, const bool unrestricted, const double, const bool) override { sf.perturbation(perturb, unrestricted, log); }
+		Mat perturbation_matrix_response(const dMatrix2& dD_eff, const double lambda) override { return sf.perturbation_response(dD_eff, lambda); }
+		void save_F_calc() override { sf.save_F_calc(); }
+		void restore_F_calc() override { sf.restore_F_calc(); }
+	};
+
+	//The SCF XCW_wrapper runs at lambda on the reflection subset, set up as setup_system and setup_structure_factors do,
+	//cold, with dusk's whole result: what the SCF knows beyond SCF.log
+	dusk::Result p1_scf(const std::filesystem::path& dir, const std::string& settings_text, const double lambda)
+	{
+		const auto hkl = dir / "subset.hkl";
+		write_subset_hkl(hkl);
+		options opt = xcw_options(dir, p1_fixture() / "P1_test.cif", hkl, settings_text, false, 2);
+		cwd_guard cwd(dir);
+		cout_capture capture;
+		opt.loadXCWsettings();
+		structure_factors sf(opt);
+		const options::XCW_settings& xs = opt.xcw_settings;
+		ivec Z;
+		std::vector<d3> pos;
+		for (const asym_atom& a : sf.asym_atoms) {
+			Z.push_back(a.type);
+			pos.push_back(a.pos);
+		}
+		dusk::Input in = dusk_input(Z, pos, xs.charge, xs.multiplicity, *sf.orbital_basis);
+		options::SCF_settings s = xs;
+		s.incremental = opt.xcw_incremental;
+		std::ostringstream slog;
+		in.options = scf_options(s, slog);
+		sf.set_DW();
+		sf.set_phases();
+		sf.set_anom();
+		sf.setup_grid(dusk_bite_basis(in));
+		sf_coupling c(sf);
+		XCW_log_writer writer((dir / "SCF.log").string());
+		dusk_solver solver(std::move(in), writer, c);
+		solver.scf.set_strength(0, lambda);
+		return solver.scf.run();
 	}
 
 	//One line of the lambda table XCW_wrapper::run prints per converged step:
@@ -238,8 +295,9 @@ namespace {
 		return std::isfinite(v) && v > 0.0 && v < 1e3;
 	}
 
-	//P1_test_XCW.good, lambda = 0: the Hartree-Fock energy of P1_test.cif, which no reflection subset moves
-	constexpr double golden_energy = -1961.925585145;
+	//lambda = 0: the Hartree-Fock energy of P1_test.cif, which no reflection subset moves (P1_test_XCW.good's -1961.925585145
+	//is at the positions rounded to 6 digits in angstrom)
+	constexpr double golden_energy = -1961.925589591;
 	constexpr int p1_nmo = 103;
 	constexpr int p1_pairs = p1_nmo * (p1_nmo + 1) / 2;
 	constexpr int p1_atoms = 23;
@@ -260,14 +318,13 @@ TEST(XcwScfTests, SharedEriBuild)
 	std::filesystem::create_directories(shared_eri().parent_path());
 	std::filesystem::remove(shared_eri());
 	const p1_run run = run_on_p1(dir, "normal normal_conv params 177 basis_set sto-3g max_iter 1 charge 0 mult 1 f rhf start 0 step_size 0.01 end 0 save_eri eri.bin");
-	ASSERT_TRUE(std::filesystem::exists(dir / "eri.bin")) << run.log;
-	std::filesystem::copy_file(dir / "eri.bin", shared_eri());
+	ASSERT_TRUE(std::filesystem::exists(dir / "eri.bin.dusk")) << run.log;
+	std::filesystem::copy_file(dir / "eri.bin.dusk", shared_eri());
 	std::filesystem::remove_all(dir);
 }
 
 //lambda = 0 is a plain Hartree-Fock: the energy of P1_test_XCW.good, the .tscb/.wfn/.fchk
-//of that step, damping and level shift switched off along the way; a second run lands on the
-//same numbers
+//of that step and the iteration table from dusk's callback; a second run lands on the same numbers
 TEST(XcwScfTests, LambdaZeroIsTheHartreeFockEnergy)
 {
 	if (p1_fixture().empty()) GTEST_SKIP() << "fixture tests/P1_test not found";
@@ -295,13 +352,12 @@ TEST(XcwScfTests, LambdaZeroIsTheHartreeFockEnergy)
 	//No perturbation at lambda = 0: the target quantity is the energy
 	EXPECT_EQ(rows[0].quant, rows[0].energy);
 
+	EXPECT_NE(first.log.find("XCW SCF backend: dusk"), std::string::npos) << first.log;
 	EXPECT_NE(first.log.find("Starting XCW SCF solver with lambda = 0.00000"), std::string::npos);
+	EXPECT_NE(first.log.find("\n 1\t\t\t"), std::string::npos) << first.log;
 	EXPECT_NE(first.log.find("***SCF converged in "), std::string::npos);
 	EXPECT_EQ(first.log.find("did not converge"), std::string::npos);
-	EXPECT_GE(occurrences(first.log, "***Turned off damping***"), 1u);
-	EXPECT_EQ(occurrences(first.log, "***Turned off level shift***"), 1u);
 	EXPECT_NE(first.log.find("Creating .tscb file from converged SCF calculation..."), std::string::npos);
-	EXPECT_NE(first.log.find("of two-electron integrals over"), std::string::npos);
 
 	//The converged step's files: to_string(0.0) minus its dot, padded to seven digits
 	EXPECT_TRUE(std::filesystem::exists(dir / "NA2_0000000.wfn"));
@@ -356,9 +412,7 @@ TEST(XcwScfTests, LambdaPointZeroOneRaisesTheEnergy)
 	std::filesystem::remove_all(dir);
 }
 
-//`guess_basis`: the first lambda starts from OCC's own Hartree-Fock in that basis. With the
-//orbital basis itself as the guess basis the small SCF is the whole answer, so the log line
-//carries the golden energy and the XCW loop has nothing left to do beyond recognising it.
+//`basis_overrides` with every element's shells as the library has them is the library basis: the same energy and criterion
 TEST(XcwScfTests, OrbitalJsonOverridesMatchTheLibraryBasis)
 {
 	if (p1_fixture().empty()) GTEST_SKIP() << "P1 fixture not found";
@@ -374,23 +428,16 @@ TEST(XcwScfTests, OrbitalJsonOverridesMatchTheLibraryBasis)
 	EXPECT_NEAR(a[0].d(a[0].energy), b[0].d(b[0].energy), 1e-8);
 	EXPECT_NEAR(a[0].d(a[0].criterion), b[0].d(b[0].criterion), 1e-6);
 	EXPECT_NE(overridden.log.find("_overrides_override basis.json"), std::string::npos);
-	//The library basis's stored integrals are keyed on every exponent, coefficient and centre: read back, the
-	//override is that basis to the last bit
-	if (!eri.empty()) EXPECT_NE(overridden.log.find("read from shared_eri.bin"), std::string::npos) << overridden.log;
 	std::filesystem::remove_all(dir);
 }
 
+//`guess_basis`: the first lambda starts from dusk's Hartree-Fock in that basis. With the orbital basis itself as the guess
+//basis the small SCF is the whole answer, and the XCW loop has nothing left to do beyond recognising it
 TEST(XcwScfTests, SmallBasisGuessStartsFromConvergedDensity)
 {
 	if (p1_fixture().empty()) GTEST_SKIP() << "fixture tests/P1_test not found";
 	const auto dir = scratch_dir();
 	const p1_run run = run_on_p1(dir, common + "f rhf start 0 step_size 0.01 end 0 guess_basis sto-3g" + read_shared_eri(dir));
-
-	const std::string key = "XCW: initial guess from a sto-3g Hartree-Fock (";
-	ASSERT_NE(run.log.find(key), std::string::npos) << run.log;
-	EXPECT_EQ(static_cast<int>(number_after(run.log, key)), p1_nmo);
-	EXPECT_NEAR(number_after(run.log, "functions), E = "), golden_energy, 1e-5);
-	EXPECT_NE(run.log.find(" Eh"), std::string::npos);
 
 	ASSERT_NE(run.log.find("***SCF converged in "), std::string::npos) << run.log;
 	//Iteration 1 can never converge (the quantity difference is measured against zero);
@@ -417,8 +464,6 @@ TEST(XcwScfTests, UnrestrictedClosedShellAgainstF2MatchesRestricted)
 	const p1_run run = run_on_p1(dir, common + "f2 uhf start 0 step_size 0.01 end 0" + read_shared_eri(dir));
 
 	ASSERT_NE(run.log.find("***SCF converged in "), std::string::npos) << run.log;
-	EXPECT_EQ(occurrences(run.log, "***Turned off level shift***"), 1u);
-	EXPECT_NE(run.log.find("<S^2>: expected 0.0000, found 0.0000"), std::string::npos) << run.log;
 	const auto rows = lambda_rows(run.out);
 	ASSERT_EQ(rows.size(), 1u) << run.out;
 	EXPECT_NEAR(rows[0].d(rows[0].criterion), rows[0].d(rows[0].goof2) * rows[0].d(rows[0].goof2), 1e-4 * rows[0].d(rows[0].goof2) + 1e-4);
@@ -435,17 +480,15 @@ TEST(XcwScfTests, UnrestrictedClosedShellAgainstF2MatchesRestricted)
 	std::filesystem::remove_all(dir);
 }
 
-//<S^2> of a converged UHF doublet: S_z(S_z + 1) = 0.75 expected, the found value never below it
+//<S^2> of a converged UHF doublet: S_z(S_z + 1) = 0.75 expected, the found value never below it (to four
+//decimals)
 TEST(XcwScfTests, ConvergedUhfDoubletReportsItsSpin)
 {
 	if (p1_fixture().empty()) GTEST_SKIP() << "fixture tests/P1_test not found";
 	const auto dir = scratch_dir();
-	const p1_run run = run_on_p1(dir, "normal normal_conv params 177 basis_set sto-3g max_iter 100 charge 1 mult 2 f2 uhf start 0 step_size 0.01 end 0" + read_shared_eri(dir));
-	ASSERT_NE(run.log.find("***SCF converged in "), std::string::npos) << run.log;
-	const size_t at = run.log.find("<S^2>: expected 0.7500, found ");
-	ASSERT_NE(at, std::string::npos) << run.log;
-	const double s2 = std::stod(run.log.substr(at + 30));
-	EXPECT_GE(s2, 0.75);
+	const dusk::Result r = p1_scf(dir, "normal normal_conv params 177 basis_set sto-3g max_iter 100 charge 1 mult 2 f2 uhf start 0 step_size 0.01 end 0" + read_shared_eri(dir), 0.0);
+	ASSERT_TRUE(r.converged);
+	EXPECT_GE(r.s_squared, 0.75 - 5e-5);
 	std::filesystem::remove_all(dir);
 }
 
@@ -462,37 +505,38 @@ TEST(XcwScfTests, ClosedShellUhfLeavesTheRhfSaddlePoint)
 	double energy[3];
 	const std::string kinds[3] = { "f2 uhf stability_check", "f2 uhf notrah stability_check", "f2 uhf broken_symmetry" };
 	for (int k = 0; k < 3; k++) {
-		const p1_run run = run_on_p1(dir, common + kinds[k] + tail);
-		ASSERT_NE(run.log.find("***SCF converged in "), std::string::npos) << kinds[k] << "\n" << run.log;
+		const dusk::Result r = p1_scf(dir, common + kinds[k] + tail, 0.0);
+		ASSERT_TRUE(r.converged) << kinds[k];
 		if (k < 2) {
-			const size_t followed = run.log.find("***Saddle point: on from the orbitals");
-			ASSERT_NE(run.log.find("Hessian products): a saddle point"), std::string::npos) << run.log;
-			ASSERT_NE(followed, std::string::npos) << run.log;
-			EXPECT_NE(run.log.find("Hessian products): a minimum", followed), std::string::npos) << run.log;
+			EXPECT_GE(r.stability_follows, 1) << kinds[k];
+			//the last analysis, at the point it converged to after following: a minimum
+			EXPECT_GE(r.lowest_hessian_eigenvalue, -1e-4) << kinds[k];
 		}
-		else EXPECT_NE(run.log.find("Broken-symmetry guess: alpha HOMO and LUMO rotated by 45.0 degrees"), std::string::npos) << run.log;
-		const size_t at = run.log.find("<S^2>: expected 0.0000, found ");
-		ASSERT_NE(at, std::string::npos) << run.log;
-		EXPECT_GT(std::stod(run.log.substr(at + 30)), 0.5) << kinds[k];
-		const auto rows = lambda_rows(run.out);
-		ASSERT_EQ(rows.size(), 1u) << run.out;
-		energy[k] = rows[0].d(rows[0].energy);
+		EXPECT_GT(r.s_squared, 0.5) << kinds[k];
+		energy[k] = r.energy;
 		EXPECT_LT(energy[k], golden_energy - 1e-2) << kinds[k];
 	}
 	EXPECT_NEAR(energy[1], energy[0], 1e-6);
 	EXPECT_NEAR(energy[2], energy[0], 1e-6);
-	const p1_run plain = run_on_p1(dir, common + "f2 uhf" + tail);
-	EXPECT_EQ(plain.log.find("Stability analysis:"), std::string::npos) << plain.log;
-	EXPECT_EQ(plain.log.find("Broken-symmetry guess"), std::string::npos) << plain.log;
-	EXPECT_NE(plain.log.find("<S^2>: expected 0.0000, found 0.0000"), std::string::npos) << plain.log;
-	const p1_run rhf = run_on_p1(dir, common + "f2 rhf broken_symmetry" + tail);
-	EXPECT_NE(rhf.out.find("A broken-symmetry guess was requested but applies to closed-shell UHF only; the guess is left as it is."), std::string::npos) << rhf.out;
-	EXPECT_EQ(rhf.log.find("Broken-symmetry guess"), std::string::npos) << rhf.log;
+	const dusk::Result plain = p1_scf(dir, common + "f2 uhf" + tail, 0.0);
+	ASSERT_TRUE(plain.converged);
+	EXPECT_EQ(plain.stability_follows, 0);
+	EXPECT_LT(std::abs(plain.s_squared), 5e-5);
+	EXPECT_NEAR(plain.energy, golden_energy, 1e-6);
+	{
+		options opt = xcw_options(dir, p1_fixture() / "P1_test.cif", dir / "subset.hkl", common + "f2 rhf broken_symmetry" + tail);
+		cwd_guard cwd(dir);
+		cout_capture capture;
+		opt.loadXCWsettings();
+		XCW_wrapper x(opt);
+		EXPECT_NE(capture.buf.str().find("A broken-symmetry guess was requested but applies to closed-shell UHF only; the guess is left as it is."), std::string::npos) << capture.buf.str();
+	}
 	std::filesystem::remove_all(dir);
 }
 
 //ROHF of the P1 cation: a pure doublet, the same state by DIIS with SOSCF, TRAH and DIIS alone, and the energy ORCA 6.1
-//reaches from its HCore guess (-1961.654402851 Eh, 1.1e-7 below as for RHF and UHF); the closed shell is the RHF solution
+//reaches from its HCore guess at the CIF positions rounded to 6 digits in angstrom (-1961.654402851 Eh, which DUSK gives
+//to 7.5e-7 there); at the exact positions -1961.654406033. The closed shell is the RHF solution
 TEST(XcwScfTests, RohfCationIsAPureDoubletOnOrcasState)
 {
 	if (p1_fixture().empty()) GTEST_SKIP() << "fixture tests/P1_test not found";
@@ -500,12 +544,10 @@ TEST(XcwScfTests, RohfCationIsAPureDoubletOnOrcasState)
 	const std::string tail = " start 0 step_size 0.01 end 0" + read_shared_eri(dir);
 	const std::string kinds[3] = { "f2 rohf charge 1 mult 2", "f2 rohf charge 1 mult 2 nososcf", "f2 rohf charge 1 mult 2 notrah nososcf" };
 	for (int k = 0; k < 3; k++) {
-		const p1_run run = run_on_p1(dir, common + kinds[k] + tail);
-		ASSERT_NE(run.log.find("***SCF converged in "), std::string::npos) << kinds[k] << "\n" << run.log;
-		EXPECT_NE(run.log.find("<S^2>: expected 0.7500, found 0.7500"), std::string::npos) << run.log;
-		const auto rows = lambda_rows(run.out);
-		ASSERT_EQ(rows.size(), 1u) << run.out;
-		EXPECT_NEAR(rows[0].d(rows[0].energy), -1961.654402851, 1e-6) << kinds[k];
+		const dusk::Result r = p1_scf(dir, common + kinds[k] + tail, 0.0);
+		ASSERT_TRUE(r.converged) << kinds[k];
+		EXPECT_NEAR(r.s_squared, 0.75, 5e-5) << kinds[k];
+		EXPECT_NEAR(r.energy, -1961.654406033, 1e-6) << kinds[k];
 	}
 	const p1_run closed = run_on_p1(dir, common + "f2 rohf" + tail);
 	const auto rows = lambda_rows(closed.out);
@@ -514,9 +556,8 @@ TEST(XcwScfTests, RohfCationIsAPureDoubletOnOrcasState)
 	std::filesystem::remove_all(dir);
 }
 
-//`fast_conv` runs DIIS alone: nothing to switch off, so the log never says so, and the
-//weighted criterion is announced and used. The preset sets neither damping nor shift;
-//SCF_settings defaults both to 0.
+//`fast_conv` runs DIIS without damping or shift (DuskBackendTests.SettingsFileReachesDusk has the options), and the
+//weighted criterion is announced and used
 TEST(XcwScfTests, FastConvWeightedRunsWithoutDampingOrShift)
 {
 	if (p1_fixture().empty()) GTEST_SKIP() << "fixture tests/P1_test not found";
@@ -526,8 +567,6 @@ TEST(XcwScfTests, FastConvWeightedRunsWithoutDampingOrShift)
 	EXPECT_NE(run.out.find("XCW: fitting against the 1/|H|^2-weighted residual self-energy criterion"), std::string::npos) << run.out;
 	EXPECT_NE(run.log.find("XCW: fitting against the 1/|H|^2-weighted residual self-energy criterion"), std::string::npos);
 	ASSERT_NE(run.log.find("***SCF converged in "), std::string::npos) << run.log;
-	EXPECT_EQ(occurrences(run.log, "Turned off"), 0u);
-	EXPECT_EQ(occurrences(run.log, "Decreased damping"), 0u);
 	const auto rows = lambda_rows(run.out);
 	ASSERT_EQ(rows.size(), 1u) << run.out;
 	//The weighted criterion is a different number from GooF(F2), not a copy of it
@@ -538,7 +577,7 @@ TEST(XcwScfTests, FastConvWeightedRunsWithoutDampingOrShift)
 	std::filesystem::remove_all(dir);
 }
 
-//Five iterations at lambda = 0.01 from the core guess, twice: the same five SCF.log rows to
+//Five iterations at lambda = 0.01 from the guess, twice: the same five SCF.log rows to
 //the last printed digit (the grid contraction, the Fock build and DIIS are all in
 //them), energies within a few Hartree of the Hartree-Fock minimum and lower at the end
 //than at the start, criteria positive. No converged result is asked for.
@@ -551,7 +590,7 @@ TEST(XcwScfTests, FiveIterationsAreDeterministicAndPhysical)
 	const p1_run first = run_on_p1(dir, settings);
 	const auto rows = iteration_rows(first.log);
 	ASSERT_EQ(rows.size(), 5u) << first.log;
-	EXPECT_NE(first.log.find("***SCF did not converge***"), std::string::npos);
+	EXPECT_NE(first.log.find("***SCF did not converge in "), std::string::npos) << first.log;
 	EXPECT_TRUE(lambda_rows(first.out).empty()) << first.out;
 	for (size_t i = 0; i < rows.size(); i++) {
 		EXPECT_EQ(rows[i].lambda, std::to_string(i + 1));
@@ -579,23 +618,17 @@ TEST(XcwScfTests, FiveIterationsAreDeterministicAndPhysical)
 	std::filesystem::remove_all(dir);
 }
 
-//One iteration can never satisfy the perturbed-energy criterion (it is measured against
-//zero), so max_iter 1 fails the first lambda: the five-line verdict goes to the log, no
-//tscb is written, the scan stops before lambda 0.01 and the run still ends properly.
+//One iteration can never satisfy the energy criterion (there is no earlier energy to compare
+//with), so max_iter 1 fails the first lambda: the log says so, no tscb is written, the scan
+//stops before lambda 0.01 and the run still ends properly.
 TEST(XcwScfTests, MaxIterOneStopsScanWithoutTscb)
 {
 	if (p1_fixture().empty()) GTEST_SKIP() << "fixture tests/P1_test not found";
 	const auto dir = scratch_dir();
 	const p1_run run = run_on_p1(dir, "normal normal_conv params 177 basis_set sto-3g max_iter 1 charge 0 mult 1 f rhf start 0 step_size 0.01 end 0.01" + read_shared_eri(dir));
 
-	EXPECT_NE(run.log.find("***SCF did not converge***"), std::string::npos) << run.log;
+	EXPECT_NE(run.log.find("***SCF did not converge in 1 iterations"), std::string::npos) << run.log;
 	EXPECT_EQ(run.log.find("***SCF converged in "), std::string::npos);
-	EXPECT_NE(run.log.find("NOT CONVERGED for perturbed energy: "), std::string::npos);
-	EXPECT_NE(run.log.find(" for DIIS error: "), std::string::npos);
-	EXPECT_NE(run.log.find(" for orbital gradient: "), std::string::npos);
-	EXPECT_NE(run.log.find(" for maximum difference in density matrix: "), std::string::npos);
-	EXPECT_NE(run.log.find(" for RMSD of density matrix: "), std::string::npos);
-	EXPECT_EQ(occurrences(run.log, "CONVERGED"), 5u);
 	EXPECT_EQ(occurrences(run.log, "Starting XCW SCF solver with lambda = "), 1u);
 	EXPECT_EQ(run.log.find("Creating .tscb file"), std::string::npos);
 	EXPECT_NE(run.log.find("\n 1\t"), std::string::npos);
@@ -701,11 +734,16 @@ TEST(XcwScfTests, GridOfH2MatchesAnalyticGaussianTransform)
 		cout_capture capture;
 		opt.loadXCWsettings();
 		structure_factors sf(opt);
-		const occ::core::Molecule mol = SCF_solver::setup_SCF_mol(sf.asym_atoms, 0, 1);
+		ivec Z;
+		std::vector<d3> pos;
+		for (const asym_atom& at : sf.asym_atoms) {
+			Z.push_back(at.type);
+			pos.push_back(at.pos);
+		}
 		sf.set_DW();
 		sf.set_phases();
 		sf.set_anom();
-		sf.setup_grid(sf.orbital_basis->to_AOBasis(mol.atoms()));
+		sf.setup_grid(dusk_bite_basis(dusk_input(Z, pos, 0, 1, *sf.orbital_basis)));
 		ASSERT_EQ(sf.model_data.nmo, 2);
 		rows.assign(sf.scatter_data.hkl.begin(), sf.scatter_data.hkl.end());
 		got.assign(rows.size(), cvec(3));
@@ -831,18 +869,15 @@ TEST(XcwScfTests, ScaleIsStationaryForTheCriterion)
 
 //`check_hessian` hands the step to the second-order solver once the DIIS error is below 1e-2; from
 //there the trust-region augmented-Hessian steps on the orbital rotations have to reach the
-//same lambda = 0 minimum as the Roothaan/DIIS iterations, with micro-iterations reported
+//same lambda = 0 minimum as the Roothaan/DIIS iterations, the Hessian check showing they ran
 TEST(XcwScfTests, SecondOrderStepsReachTheGoldenEnergy)
 {
 	if (p1_fixture().empty()) GTEST_SKIP() << "fixture tests/P1_test not found";
 	const auto dir = scratch_dir();
-	const p1_run run = run_on_p1(dir, common + "f rhf start 0 step_size 0.01 end 0 check_hessian" + read_shared_eri(dir));
-	EXPECT_NE(run.log.find("second-order steps on the orbital rotations from here"), std::string::npos) << run.log;
-	EXPECT_NE(run.log.find("TRAH: "), std::string::npos) << run.log;
-	EXPECT_NE(run.log.find("***SCF converged in"), std::string::npos) << run.log;
-	const auto rows = lambda_rows(run.out);
-	ASSERT_EQ(rows.size(), 1u) << run.out;
-	EXPECT_NEAR(rows[0].d(rows[0].energy), golden_energy, 1e-6);
+	const dusk::Result r = p1_scf(dir, common + "f rhf start 0 step_size 0.01 end 0 check_hessian" + read_shared_eri(dir), 0.0);
+	ASSERT_TRUE(r.converged);
+	EXPECT_FALSE(std::isnan(r.hessian_check));
+	EXPECT_NEAR(r.energy, golden_energy, 1e-6);
 	std::filesystem::remove_all(dir);
 }
 
@@ -860,9 +895,6 @@ TEST(XcwScfTests, MethodSwitchesReachTheSameSteps)
 		const auto rows = lambda_rows(run.out);
 		ASSERT_EQ(rows.size(), 2u) << sw << run.out;
 		EXPECT_EQ(occurrences(run.log, "***SCF converged in "), 2u) << sw;
-		const bool soscf = run.log.find("SOSCF: |g|") != std::string::npos, trah = run.log.find("TRAH: ") != std::string::npos;
-		EXPECT_EQ(soscf, sw.find("nososcf") == std::string::npos) << sw;
-		EXPECT_EQ(trah, sw.find("notrah") == std::string::npos) << sw;
 		if (ref.empty()) ref = rows;
 		for (size_t i = 0; i < 2; i++)
 			EXPECT_NEAR(rows[i].d(rows[i].quant), ref[i].d(ref[i].quant), 2e-6) << sw << " lambda " << rows[i].lambda;
@@ -884,69 +916,42 @@ TEST(XcwScfTests, HessianVectorProductMatchesFiniteDifference)
 		{ "f rhf extinction bc_lorentzian fixed 0.05", 1e-8 }, { "f2 uhf extinction bc_gaussian 0.01", 1e-5 }, { "f2 rohf charge 1 mult 2", 1e-4 } };
 	for (const auto& [kind, tol] : kinds) {
 		const auto dir = scratch_dir();
-		const p1_run run = run_on_p1(dir, common + kind + " start 0.02 step_size 0.01 end 0.02 i_double check_hessian" + read_shared_eri(dir));
-		const size_t at = run.log.find("Hessian check: |Hv - FD| / |FD| = ");
-		ASSERT_NE(at, std::string::npos) << run.log;
-		const double rel = std::stod(run.log.substr(at + std::string("Hessian check: |Hv - FD| / |FD| = ").size()));
-		EXPECT_LT(rel, tol) << kind << ": " << run.log.substr(at, 160);
-		std::cout << kind << ": " << run.log.substr(at, 130) << std::endl;
+		const dusk::Result r = p1_scf(dir, common + kind + " start 0.02 step_size 0.01 end 0.02 i_double check_hessian" + read_shared_eri(dir), 0.02);
+		ASSERT_FALSE(std::isnan(r.hessian_check)) << kind;
+		EXPECT_LT(r.hessian_check, tol) << kind;
+		std::cout << kind << ": Hessian check |Hv - FD| / |FD| = " << r.hessian_check << std::endl;
 		std::filesystem::remove_all(dir);
 	}
 }
 
-#ifdef NOSPHERA2_USE_DUSK
-//------------------------------------------------------------------
-//scf_backend dusk: the runs above on dusk's SCF, against the golden energy and against the occ backend
-
-TEST(XcwScfTests, DuskLambdaZeroIsTheHartreeFockEnergy)
-{
-	if (p1_fixture().empty()) GTEST_SKIP() << "fixture tests/P1_test not found";
-	const auto dir = scratch_dir();
-	const p1_run run = run_on_p1(dir, common + "f rhf start 0 step_size 0.01 end 0 scf_backend dusk");
-	EXPECT_NE(run.out.find("XCW SCF backend: dusk"), std::string::npos) << run.out;
-	const auto rows = lambda_rows(run.out);
-	ASSERT_EQ(rows.size(), 1u) << run.out;
-	EXPECT_NEAR(rows[0].d(rows[0].energy), golden_energy, 1e-6);
-	EXPECT_TRUE(physical_criterion(rows[0].criterion)) << rows[0].criterion;
-	EXPECT_EQ(rows[0].penalty, "0.000");
-	EXPECT_EQ(rows[0].quant, rows[0].energy);
-	EXPECT_NE(run.log.find("Starting XCW SCF solver with lambda = 0.00000"), std::string::npos);
-	EXPECT_NE(run.log.find("***SCF converged in "), std::string::npos) << run.log;
-	EXPECT_NE(run.log.find("\n 1\t\t\t"), std::string::npos) << run.log;  //the iteration table, from dusk's callback
-	EXPECT_TRUE(std::filesystem::exists(dir / "NA2_0000000.tscb"));
-	EXPECT_TRUE(std::filesystem::exists(dir / "NA2_0000000.wfn"));
-	EXPECT_TRUE(std::filesystem::exists(dir / "NA2_0000000.fchk"));
-	std::filesystem::remove_all(dir);
-}
-
-//Both backends at lambda 0, 0.01 and 0.02 under very_tight: the same energies and criteria to what the table prints
-TEST(XcwScfTests, DuskScanMatchesOcc)
+//lambda 0, 0.01 and 0.02 under very_tight: the Hartree-Fock energy at 0, then the energy rises and the criterion falls with
+//lambda, the target quantity E + lambda criterion to what the table prints
+TEST(XcwScfTests, DuskVeryTightScanRaisesTheEnergyAndLowersTheCriterion)
 {
 	if (p1_fixture().empty()) GTEST_SKIP() << "fixture tests/P1_test not found";
 	const auto dir = scratch_dir();
 	const std::string settings = "very_tight normal_conv params 177 basis_set sto-3g max_iter 100 charge 0 mult 1 f rhf start 0 step_size 0.01 end 0.02";
 	const auto a = lambda_rows(run_on_p1(dir, settings + read_shared_eri(dir)).out);
-	const auto b = lambda_rows(run_on_p1(dir, settings + " scf_backend dusk").out);
 	ASSERT_EQ(a.size(), 3u);
-	ASSERT_EQ(b.size(), 3u);
+	EXPECT_NEAR(a[0].d(a[0].energy), golden_energy, 1e-6);
 	for (size_t i = 0; i < a.size(); i++) {
-		EXPECT_EQ(a[i].lambda, b[i].lambda);
-		EXPECT_NEAR(a[i].d(a[i].energy), b[i].d(b[i].energy), 1e-6) << a[i].lambda;
-		EXPECT_NEAR(a[i].d(a[i].criterion), b[i].d(b[i].criterion), 1e-4) << a[i].lambda;
-		EXPECT_NEAR(a[i].d(a[i].quant), b[i].d(b[i].quant), 1e-6) << a[i].lambda;
+		EXPECT_NEAR(a[i].d(a[i].quant), a[i].d(a[i].energy) + a[i].d(a[i].lambda) * a[i].d(a[i].criterion), 1e-3) << a[i].lambda;
+		if (i == 0) continue;
+		EXPECT_GT(a[i].d(a[i].energy), a[i - 1].d(a[i - 1].energy)) << a[i].lambda;
+		EXPECT_LE(a[i].d(a[i].criterion), a[i - 1].d(a[i - 1].criterion)) << a[i].lambda;
 	}
 	std::filesystem::remove_all(dir);
 }
 
-//save_eri / read_eri with dusk: its own file beside occ's name, written once and read back to the same result
+//save_eri / read_eri: dusk's own file beside the name given, written once and read back to the same result
 TEST(XcwScfTests, DuskStoredIntegralFile)
 {
 	if (p1_fixture().empty()) GTEST_SKIP() << "fixture tests/P1_test not found";
 	const auto dir = scratch_dir();
-	const auto a = lambda_rows(run_on_p1(dir, common + "f rhf start 0 step_size 0.01 end 0 scf_backend dusk save_eri eri.bin").out);
+	const auto a = lambda_rows(run_on_p1(dir, common + "f rhf start 0 step_size 0.01 end 0 save_eri eri.bin").out);
 	ASSERT_TRUE(std::filesystem::exists(dir / "eri.bin.dusk"));
 	EXPECT_FALSE(std::filesystem::exists(dir / "eri.bin"));
-	const auto b = lambda_rows(run_on_p1(dir, common + "f rhf start 0 step_size 0.01 end 0 scf_backend dusk read_eri eri.bin").out);
+	const auto b = lambda_rows(run_on_p1(dir, common + "f rhf start 0 step_size 0.01 end 0 read_eri eri.bin").out);
 	ASSERT_EQ(a.size(), 1u);
 	ASSERT_EQ(b.size(), 1u);
 	EXPECT_EQ(a[0].energy, b[0].energy);
@@ -957,8 +962,8 @@ TEST(XcwScfTests, DuskUnrestrictedClosedShellMatchesRestricted)
 {
 	if (p1_fixture().empty()) GTEST_SKIP() << "fixture tests/P1_test not found";
 	const auto dir = scratch_dir();
-	const auto u = lambda_rows(run_on_p1(dir, common + "f2 uhf start 0.01 step_size 0.01 end 0.01 scf_backend dusk").out);
-	const auto r = lambda_rows(run_on_p1(dir, common + "f2 rhf start 0.01 step_size 0.01 end 0.01 scf_backend dusk").out);
+	const auto u = lambda_rows(run_on_p1(dir, common + "f2 uhf start 0.01 step_size 0.01 end 0.01").out);
+	const auto r = lambda_rows(run_on_p1(dir, common + "f2 rhf start 0.01 step_size 0.01 end 0.01").out);
 	ASSERT_EQ(u.size(), 1u);
 	ASSERT_EQ(r.size(), 1u);
 	EXPECT_EQ(u[0].goof2, r[0].goof2);
@@ -966,14 +971,14 @@ TEST(XcwScfTests, DuskUnrestrictedClosedShellMatchesRestricted)
 	std::filesystem::remove_all(dir);
 }
 
-//The perturbation as dusk sees it, through the AO storage change and occ's half density: dE_p/dD and its response
+//The perturbation as dusk sees it, through the row-major storage and the half density: dE_p/dD and its response
 //against central differences, the grid in double
 TEST(XcwScfTests, DuskPerturbationMatchesFiniteDifferences)
 {
 	if (p1_fixture().empty()) GTEST_SKIP() << "fixture tests/P1_test not found";
 	const auto dir = scratch_dir();
 	set_tuning("NOSPHERA2_DUSK_FD_CHECK", "1");
-	const p1_run run = run_on_p1(dir, common + "f rhf start 0.01 step_size 0.01 end 0.01 i_double scf_backend dusk");
+	const p1_run run = run_on_p1(dir, common + "f rhf start 0.01 step_size 0.01 end 0.01 i_double");
 	set_tuning("NOSPHERA2_DUSK_FD_CHECK", nullptr);
 	ASSERT_EQ(occurrences(run.out, "dusk FD check "), 4u) << run.out;
 	for (size_t at = run.out.find("dusk FD check "); at != std::string::npos; at = run.out.find("dusk FD check ", at + 1)) {
@@ -984,4 +989,3 @@ TEST(XcwScfTests, DuskPerturbationMatchesFiniteDifferences)
 	}
 	std::filesystem::remove_all(dir);
 }
-#endif

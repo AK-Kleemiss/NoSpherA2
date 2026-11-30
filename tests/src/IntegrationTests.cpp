@@ -394,14 +394,6 @@ static UT_Result run_inprocess_test(const std::filesystem::path& repo_root,
 		return UT_Result{false, "Test source directory does not exist: " + test_src_dir.string()};
 	}
 
-	// Inject OCC_DATA_PATH for in-process runs.
-	const std::string occDataPath = (repo_root / "occ" / "share").string();
-#ifdef _WIN32
-	_putenv_s("OCC_DATA_PATH", occDataPath.c_str());
-#else
-	setenv("OCC_DATA_PATH", occDataPath.c_str(), 1);
-#endif
-
 	// Build argv: NoSpherA2 -key value...
 	std::vector<std::string> argv_storage;
 	argv_storage.emplace_back("NoSpherA2");
@@ -497,12 +489,6 @@ TEST(TomlIntegrationTests, CcsdOrcaNat)
 	EXPECT_TRUE(result.success) << result.message;
 }
 
-TEST(TomlIntegrationTests, CcsdTOccWater)
-{
-	const UT_Result result = run_inprocess_test(get_repo_root(), "ccsd_t_occ_water");
-	EXPECT_TRUE(result.success) << result.message;
-}
-
 TEST(TomlIntegrationTests, CcsdTOrcaAutoci)
 {
 	const UT_Result result = run_inprocess_test(get_repo_root(), "ccsd_t_orca_autoci");
@@ -518,12 +504,6 @@ TEST(TomlIntegrationTests, Mp2OccWater)
 TEST(TomlIntegrationTests, Mp2OrcaNat)
 {
 	const UT_Result result = run_inprocess_test(get_repo_root(), "mp2_orca_nat");
-	EXPECT_TRUE(result.success) << result.message;
-}
-
-TEST(TomlIntegrationTests, Mp4OccWater)
-{
-	const UT_Result result = run_inprocess_test(get_repo_root(), "mp4_occ_water");
 	EXPECT_TRUE(result.success) << result.message;
 }
 

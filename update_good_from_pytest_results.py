@@ -173,7 +173,6 @@ def run_test(
     root: Path,
     test: TestEntry,
     exe: str,
-    occ_data_path: str | None,
     timeout: float,
 ) -> tuple[bool, str]:
     if test.name in SUBPROCESS_INCOMPATIBLE_TESTS:
@@ -186,7 +185,6 @@ def run_test(
     argv = build_argv(exe, test.args)
 
     env = os.environ.copy()
-    env.setdefault("OCC_DATA_PATH", occ_data_path or str(root / "Lib" / "occ" / "share" / "occ"))
 
     try:
         proc = subprocess.run(
@@ -343,11 +341,6 @@ def parse_args() -> argparse.Namespace:
         "for --run when --exe/$NOS_EXE aren't set",
     )
     parser.add_argument(
-        "--occ-data-path",
-        default=None,
-        help="OCC_DATA_PATH for --run (default: <root>/Lib/occ/share/occ if not already set)",
-    )
-    parser.add_argument(
         "--timeout",
         type=float,
         default=600.0,
@@ -421,7 +414,7 @@ def main() -> int:
             continue
 
         if args.run:
-            ran_ok, run_message = run_test(root, entry, exe, args.occ_data_path, args.timeout)
+            ran_ok, run_message = run_test(root, entry, exe, args.timeout)
             print(run_message)
             if not ran_ok:
                 skipped += 1

@@ -22,8 +22,6 @@ void set_tuning(const std::string &name, const char *value)
 //The knobs and defaults of docs/wiki/Tuning-Knobs.md, which scripts/check_tuning_knobs.py keeps equal to this table
 static const std::vector<std::pair<std::string, std::string>> documented_knobs = {
 	{"NOSPHERA2_XCW_RCHECK=<fchk>", "unset"},
-	{"NOSPHERA2_XCW_ERI_NO_BUDGET", "off"},
-	{"NOSPHERA2_ERI_DYNAMIC", "off"},
 	{"NOSPHERA2_XCW_ADJOINT_CHECK", "off"},
 	{"NOSPHERA2_DUSK_FD_CHECK", "off"},
 	{"NOSPHERA2_DUSK_WARM_TRAH", "on (dusk default)"},
@@ -99,7 +97,7 @@ static const std::vector<std::pair<std::string, std::string>> documented_knobs =
 	{"NOS_RGBI_GROUP_LP", "0.99"},
 	{"NOS_RGBI_PAIR_LP", "0.999"},
 	{"NOS_RGBI_NONREL_FREEATOM", "off"},
-	{"NOS_RGBI_FREE_ATOM_MAXITER=<n>", "occ's default"},
+	{"NOS_RGBI_FREE_ATOM_MAXITER=<n>", "DUSK's default"},
 	{"NOS_RGBI_NO_FREEATOM_CACHE", "off"},
 	{"NOS_FREEATOM_CACHE_DIR=<dir>", "~/.cache/NoSpherA2/free_atom_cache"},
 	{"NOS_RGBI_PARALLEL_FREEATOM", "off"},

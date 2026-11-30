@@ -25,7 +25,7 @@ std::string NoSpherA2_message(bool no_date)
 		t.append("      Lucas Militao,\n");
 		t.append("      Johannes Bartusel,\n");
 		t.append("      and many more in communications or by feedback!\n");
-		t.append("NoSpherA2 uses featomic, Metatensor, and the mdspan library, as well as OCC for the calculation of wavefunctions, when required.\n");
+		t.append("NoSpherA2 uses featomic, Metatensor, and the mdspan library, as well as DUSK (SCF) and BITE (integrals) for the calculation of wavefunctions, when required.\n");
 		t.append("The used packages are published under BSD-3 clause License or explicit consent for the use in this project was given.\n");
 		t.append("Please see, respectively:\n");
 		t.append("   https://github.com/Luthaf/featomic\n");
@@ -37,8 +37,8 @@ std::string NoSpherA2_message(bool no_date)
 #else
 		t.append("   This software utilizes Intel(c) Math Kernel Library (oneMKL), version 2025.2.0.629, for optimized mathematical computations\n");
 #endif
-		t.append("OCC can be found at: https://github.com/peterspackman/occ\n");
-		t.append("OCC was published at        : Spackman, J. Open Source Softw. 2026, 11, 9609, doi:10.21105/joss.09609.\n");
+		t.append("DUSK can be found at: https://github.com/RealUranar/DUSK\n");
+		t.append("BITE can be found at: https://github.com/RealUranar/BITE\n");
 		t.append("NoSpherA2 was published at  : Kleemiss et al. Chem. Sci., 2021, 12, 1675 - 1692.\n");
 		t.append("Slater IAM was published at : Kleemiss et al. J. Appl. Cryst. 2024, 57, 161 - 174.\n");
 		t.append("ECP correction functions at : Kleemiss et al. J. Appl. Cryst. 2025, 58, 374 - 382.\n");

@@ -31,11 +31,9 @@ set_tests_properties(
 set_tests_properties(
     TomlIntegrationTests.CcsdOccWater
     TomlIntegrationTests.CcsdOrcaNat
-    TomlIntegrationTests.CcsdTOccWater
     TomlIntegrationTests.CcsdTOrcaAutoci
     TomlIntegrationTests.Mp2OccWater
     TomlIntegrationTests.Mp2OrcaNat
-    TomlIntegrationTests.Mp4OccWater
     PROPERTIES
         RESOURCE_LOCK integration_ccsd_water
 )

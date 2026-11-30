@@ -7,6 +7,7 @@
 #include "GTO_ion_delta_coefs.h"
 #include "ECPs_corrections.h"
 #include "constants.h"
+#include <Eigen/Dense>
 
 // Optimized integer power function for small exponents
 // This is much faster than std::pow for integer exponents

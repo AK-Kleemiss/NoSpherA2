@@ -3,27 +3,25 @@
 #include "basis_set.h"
 #include "integrator.h"
 #include "tuning.h"
-#include <occ/qm/integral_engine_df.h>
-#include <occ/qm/integral_engine.h>
-#include <occ/gto/gto.h>
+#include <bite/drivers.hpp>
+#include <bite/grid.hpp>
 
 //XCW's per-atom form factors from an RI fit of rho(D) instead of the grid weights, see structure_factors::xcw_ri
 namespace {
-	//real spherical harmonics as occ's spherical functions carry them, the convention of the integrals it hands out:
-	//a one-primitive shell e^(-r^2) at the origin on the unit sphere, times e; rows m, columns the directions
-	occ::Mat occ_ylm(const int l, const occ::Mat3N& dirs)
+	//real spherical harmonics as bite's spherical functions carry them, the convention of its integrals: a raw
+	//one-primitive shell e^(-r^2) at the origin on the unit sphere, times e; rows m, columns the directions
+	Mat bite_ylm(const int l, const Mat3N& dirs)
 	{
-		occ::gto::Shell sh(l, { 1.0 }, { { 1.0 } }, { 0.0, 0.0, 0.0 });
-		sh.kind = occ::gto::Shell::Kind::Spherical;
-		occ::gto::AOBasis b({ occ::core::Atom{ 1, 0.0, 0.0, 0.0 } }, { sh });
-		b.set_pure(true);
-		return occ::gto::evaluate_basis(b, dirs, 0).phi.transpose() * std::exp(1.0);
+		const bite::Basis b({ bite::Shell{ l, { 0.0, 0.0, 0.0 }, { 1.0 }, { 1.0 } } }, bite::Angular::Spherical, bite::Normalization::Raw);
+		Mat Y(2 * l + 1, dirs.cols());
+		bite::ao_values(b, dirs.cols(), dirs.data(), 0, Y.data());
+		return Y * std::exp(1.0);
 	}
 
-	occ::Mat3N unit(const vec& x, const vec& y, const vec& z, vec& r)
+	Mat3N unit(const vec& x, const vec& y, const vec& z, vec& r)
 	{
 		const int n = static_cast<int>(x.size());
-		occ::Mat3N d(3, n);
+		Mat3N d(3, n);
 		r.resize(n);
 		for (int p = 0; p < n; p++) {
 			r[p] = std::sqrt(x[p] * x[p] + y[p] * y[p] + z[p] * z[p]);
@@ -34,11 +32,12 @@ namespace {
 	}
 }
 
-void structure_factors::setup_ri(const occ::qm::AOBasis& ao)
+void structure_factors::setup_ri(const bite::Basis& ao)
 {
+	const int ng = model_data.ncen;
 	WFN atoms_wfn(e_origin::NOT_YET_DEFINED);
-	for (const auto& a : ao.atoms())
-		atoms_wfn.push_back_atom(constants::atnr2letter(a.atomic_number), a.x, a.y, a.z, a.atomic_number);
+	for (int g = 0; g < ng; g++)
+		atoms_wfn.push_back_atom(constants::atnr2letter(asym_atoms[g].type), asym_atoms[g].pos[0], asym_atoms[g].pos[1], asym_atoms[g].pos[2], asym_atoms[g].type);
 	//gen_auto_aux reads the WFN-file convention, types from 1; the library stores l
 	for (int a = 0; a < atoms_wfn.get_ncen(); a++)
 		for (const SimplePrimitive& p : (*orbital_basis)[atoms_wfn.get_atom_charge(a) - 1])
@@ -52,13 +51,22 @@ void structure_factors::setup_ri(const occ::qm::AOBasis& ao)
 		if (b->get_primitive_count() == 0) b->gen_auto_aux(atoms_wfn);
 	for (size_t i = 1; i < aux.size(); i++) *aux[0] += *aux[i];
 	XR.aux_set = aux[0];
-	setup_ri(ao, aux[0]->to_AOBasis(ao.atoms()), opt->multipole_lmax, opt->multipole_strength, opt->multipole_scheme);
+	//the shells atom by atom as BasisSet::to_AOBasis listed them, unit-normalised
+	std::vector<bite::Shell> sh;
+	for (int g = 0; g < ng; g++) {
+		const std::span<const SimplePrimitive> p = (*aux[0])[asym_atoms[g].type - 1];
+		for (int i = 0; i < static_cast<int>(p.size()); i++) {
+			if (i == 0 || p[i].shell != p[i - 1].shell) sh.push_back({ p[i].type, { asym_atoms[g].pos[0], asym_atoms[g].pos[1], asym_atoms[g].pos[2] }, {}, {}, 1, g });
+			sh.back().exponents.push_back(p[i].exp);
+			sh.back().coefficients.push_back(p[i].coefficient);
+		}
+	}
+	setup_ri(ao, bite::Basis(std::move(sh), bite::Angular::Spherical), opt->multipole_lmax, opt->multipole_strength, opt->multipole_scheme);
 }
 
-void structure_factors::setup_ri(const occ::qm::AOBasis& ao, const occ::qm::AOBasis& aux_in, const int lmax, const double strength, const MultipoleScheme scheme)
+void structure_factors::setup_ri(const bite::Basis& ao, const bite::Basis& aux, const int lmax, const double strength, const MultipoleScheme scheme)
 {
-	occ::qm::AOBasis aux = aux_in;
-	aux.set_pure(true);
+	err_checkf(aux.angular() == bite::Angular::Spherical, "-xcw_partition ri: the auxiliary basis has to be spherical", std::cout);
 	XR.aux = aux;
 	const int ng = model_data.ncen, nc = static_cast<int>(XG.inversion_link.size()), n = static_cast<int>(ao.nbf()), na = static_cast<int>(aux.nbf());
 	const size_t bytes = static_cast<size_t>(n) * n * na * sizeof(double);
@@ -67,43 +75,40 @@ void structure_factors::setup_ri(const occ::qm::AOBasis& ao, const occ::qm::AOBa
 	XR.naux = na;
 	XR.lmax = lmax;
 	XR.n_mom = (lmax + 1) * (lmax + 1);
-	occ::qm::IntegralEngineDF df(ao.atoms(), ao.shells(), aux.shells());
-	//occ's store, column P the nbf x nbf block (mu nu|P)
-	df.compute_stored_integrals();
-	XR.B = df.integral_store();
-	//(mu nu|P) = (nu mu|P): only mu <= nu is kept, row mu n - mu (mu - 1) / 2 + nu - mu, half the store;
-	//NOSPHERA2_XCW_RI_FULL keeps the square
+	//(mu nu|P) = (nu mu|P): bite's store keeps mu >= nu only, (P, mu (mu + 1) / 2 + nu) read column-major, half the
+	//square; NOSPHERA2_XCW_RI_FULL keeps the square, (P, mu n + nu)
 	XR.packed = tuning("NOSPHERA2_XCW_RI_FULL") == nullptr;
-	if (XR.packed) {
-		occ::Mat P(static_cast<size_t>(n) * (n + 1) / 2, na);
-#pragma omp parallel for schedule(static)
-		for (int c = 0; c < na; c++) {
-			size_t k = 0;
-			for (int i = 0; i < n; i++)
-				for (int j = i; j < n; j++) P(k++, c) = XR.B(static_cast<size_t>(i) * n + j, c);
-		}
-		//NOSPHERA2_XCW_RI_PACK_CHECK: 2 B^T D of the square and of the packed store at a random symmetric D
-		if (tuning("NOSPHERA2_XCW_RI_PACK_CHECK")) {
-			std::mt19937 gen(11);
-			std::uniform_real_distribution<double> u(-1.0, 1.0);
-			occ::Mat D(n, n);
-			for (int i = 0; i < n; i++)
-				for (int j = i; j < n; j++) D(i, j) = D(j, i) = u(gen);
-			occ::Vec Df(static_cast<size_t>(n) * n), Dp(P.rows());
-			for (int i = 0, k = 0; i < n; i++)
-				for (int j = 0; j < n; j++) {
-					Df(static_cast<size_t>(i) * n + j) = D(i, j);
-					if (j >= i) Dp(k++) = j == i ? D(i, j) : D(i, j) + D(j, i);
-				}
-			const occ::Vec a = 2.0 * (XR.B.transpose() * Df), b = 2.0 * (P.transpose() * Dp);
-			std::cout << "XCW RI packed store check: max |dg| / max |g| " << std::scientific << std::setprecision(3)
-				<< (a - b).cwiseAbs().maxCoeff() / a.cwiseAbs().maxCoeff() << std::defaultfloat << std::endl;
-		}
-		XR.B.swap(P);
+	XR.B.resize(na, XR.packed ? static_cast<size_t>(n) * (n + 1) / 2 : static_cast<size_t>(n) * n);
+	if (XR.packed) bite::coulomb_3c_packed(ao, aux, XR.B.data());
+	else bite::coulomb_3c(ao, aux, XR.B.data());
+	//NOSPHERA2_XCW_RI_PACK_CHECK: 2 B D of the square and of the packed store at a random symmetric D
+	if (XR.packed && tuning("NOSPHERA2_XCW_RI_PACK_CHECK")) {
+		Mat Q(na, static_cast<size_t>(n) * n);
+		bite::coulomb_3c(ao, aux, Q.data());
+		std::mt19937 gen(11);
+		std::uniform_real_distribution<double> u(-1.0, 1.0);
+		Mat D(n, n);
+		for (int i = 0; i < n; i++)
+			for (int j = i; j < n; j++) D(i, j) = D(j, i) = u(gen);
+		Vec Df(static_cast<size_t>(n) * n), Dp(XR.B.cols());
+		for (int i = 0, k = 0; i < n; i++)
+			for (int j = 0; j < n; j++) {
+				Df(static_cast<size_t>(i) * n + j) = D(i, j);
+				if (j <= i) Dp(k++) = j == i ? D(i, j) : D(i, j) + D(j, i);
+			}
+		const Vec a = 2.0 * (Q * Df), b = 2.0 * (XR.B * Dp);
+		std::cout << "XCW RI packed store check: max |dg| / max |g| " << std::scientific << std::setprecision(3)
+			<< (a - b).cwiseAbs().maxCoeff() / a.cwiseAbs().maxCoeff() << std::defaultfloat << std::endl;
 	}
-	occ::Mat H = df.aux_engine().one_electron_operator(occ::qm::cint::Operator::coulomb, false);
+	Mat H(na, na);
+	bite::coulomb_2c(aux, H.data());
 	//the aux functions by atom: a basis lists its shells atom by atom
-	const ivec& bf_atom = aux.bf_to_atom();
+	ivec bf_atom(na);
+	for (int s = 0; s < static_cast<int>(aux.nshell()); s++) {
+		const bite::ShellView sh = aux.shell(s);
+		err_checkf(sh.atom >= 0 && sh.atom < ng, "-xcw_partition ri: aux shell " + std::to_string(s) + " is on no atom of the model", std::cout);
+		for (int f = 0; f < sh.nfunc; f++) bf_atom[sh.offset + f] = sh.atom;
+	}
 	XR.atom_start.assign(ng + 1, 0);
 	for (int P = 0; P < na; P++) {
 		err_checkf(P == 0 || bf_atom[P] >= bf_atom[P - 1], "The auxiliary basis does not list its shells atom by atom", std::cout);
@@ -117,7 +122,7 @@ void structure_factors::setup_ri(const occ::qm::AOBasis& ao, const occ::qm::AOBa
 		kx[c] = k_pt[0][idx]; ky[c] = k_pt[1][idx]; kz[c] = k_pt[2][idx];
 	}
 	ri_kernels(kx, ky, kz, XR.F, -1);
-	if (lmax >= 0) XR.R = occ::Mat::Zero(static_cast<size_t>(ng) * XR.n_mom, na);
+	if (lmax >= 0) XR.R = Mat::Zero(static_cast<size_t>(ng) * XR.n_mom, na);
 	XR.s2.assign(static_cast<size_t>(ng) * XR.n_mom, 0.0);
 	for (int g = 0; g < ng; g++) {
 		const double r_cov = constants::ang2bohr(constants::covalent_radii[asym_atoms[g].type]);
@@ -125,47 +130,47 @@ void structure_factors::setup_ri(const occ::qm::AOBasis& ao, const occ::qm::AOBa
 			for (int m = 0; m <= 2 * l; m++)
 				XR.s2[static_cast<size_t>(g) * XR.n_mom + static_cast<size_t>(l) * l + m] = std::pow(strength * (l == 0 ? std::sqrt(constants::FOUR_PI) : std::pow(r_cov, -l)), 2);
 	}
-	for (size_t s = 0; s < aux.size(); s++) {
-		const auto& sh = aux[s];
-		const int l = sh.l, P0 = static_cast<int>(aux.first_bf()[s]), g = bf_atom[P0];
+	for (int s = 0; s < static_cast<int>(aux.nshell()); s++) {
+		const bite::ShellView sh = aux.shell(s);
+		const int l = sh.l, P0 = static_cast<int>(sh.offset), g = sh.atom;
 		double moment = 0.0;
-		for (int p = 0; p < sh.num_primitives(); p++)
-			moment += sh.contraction_coefficients(p, 0) * std::tgamma(l + 1.5) / (2.0 * std::pow(sh.exponents(p), l + 1.5));
+		for (int p = 0; p < sh.nprim; p++)
+			moment += sh.coefs[p] * std::tgamma(l + 1.5) / (2.0 * std::pow(sh.exps[p], l + 1.5));
 		if (l <= lmax)
 			for (int m = 0; m <= 2 * l; m++)
 				XR.R(static_cast<size_t>(g) * XR.n_mom + static_cast<size_t>(l) * l + m, P0 + m) = moment;
 	}
 	//the grid partition's moments about each nucleus, r^l Y_lm at the points of the atom's grid, and per l the map from
-	//constants::spherical_harmonic's real harmonics to occ's, fitted on 64 directions
+	//constants::spherical_harmonic's real harmonics to bite's, fitted on 64 directions
 	if (lmax >= 0) {
 		std::mt19937 gen(3);
 		std::normal_distribution<double> nd;
 		vec x(64), y(64), z(64), r;
 		for (int i = 0; i < 64; i++) { x[i] = nd(gen); y[i] = nd(gen); z[i] = nd(gen); }
-		const occ::Mat3N dirs = unit(x, y, z, r);
-		XR.A.assign(lmax + 1, occ::Mat());
+		const Mat3N dirs = unit(x, y, z, r);
+		XR.A.assign(lmax + 1, Mat());
 		for (int l = 0; l <= lmax; l++) {
-			occ::Mat Yn(2 * l + 1, 64);
+			Mat Yn(2 * l + 1, 64);
 			for (int i = 0; i < 64; i++) {
 				const double d[3] = { dirs(0, i), dirs(1, i), dirs(2, i) };
 				for (int m = -l; m <= l; m++) Yn(l + m, i) = constants::spherical_harmonic(l, m, d);
 			}
-			XR.A[l] = Yn.transpose().colPivHouseholderQr().solve(occ_ylm(l, dirs).transpose()).transpose();
+			XR.A[l] = Yn.transpose().colPivHouseholderQr().solve(bite_ylm(l, dirs).transpose()).transpose();
 		}
 		XR.M.assign(ng, vec());
 		for (int g = 0; g < ng; g++) {
 			vec r;
-			const occ::Mat3N d = unit(XG.d1[g], XG.d2[g], XG.d3[g], r);
+			const Mat3N d = unit(XG.d1[g], XG.d2[g], XG.d3[g], r);
 			const int np = static_cast<int>(r.size());
 			XR.M[g].assign(static_cast<size_t>(XR.n_mom) * np, 0.0);
 			for (int l = 0; l <= lmax; l++) {
-				const occ::Mat Y = occ_ylm(l, d);
+				const Mat Y = bite_ylm(l, d);
 				for (int m = 0; m <= 2 * l; m++)
 					for (int p = 0; p < np; p++)
 						XR.M[g][static_cast<size_t>(l * l + m) * np + p] = std::pow(r[p], l) * Y(m, p);
 			}
 		}
-		occ::Vec s2 = Eigen::Map<const occ::Vec>(XR.s2.data(), XR.s2.size());
+		Vec s2 = Eigen::Map<const Vec>(XR.s2.data(), XR.s2.size());
 		H += XR.R.transpose() * s2.asDiagonal() * XR.R;
 	}
 	XR.H.compute(H);
@@ -173,8 +178,14 @@ void structure_factors::setup_ri(const occ::qm::AOBasis& ao, const occ::qm::AOBa
 	XR.on = true;
 	XR.mulliken = lmax == 0 && scheme == MultipoleScheme::MULLIKEN;
 	if (XR.mulliken) {
-		XR.S = occ::qm::IntegralEngine(ao).one_electron_operator(occ::qm::cint::Operator::overlap);
-		XR.bf_atom.assign(ao.bf_to_atom().begin(), ao.bf_to_atom().end());
+		XR.S.resize(n, n);
+		bite::overlap(ao, XR.S.data());
+		XR.bf_atom.assign(n, 0);
+		for (int s = 0; s < static_cast<int>(ao.nshell()); s++) {
+			const bite::ShellView sh = ao.shell(s);
+			err_checkf(sh.atom >= 0 && sh.atom < ng, "-xcw_partition ri: orbital shell " + std::to_string(s) + " is on no atom of the model", std::cout);
+			for (int f = 0; f < sh.nfunc; f++) XR.bf_atom[sh.offset + f] = sh.atom;
+		}
 	}
 	else if (lmax == 0 && (scheme == MultipoleScheme::NUCLEAR || scheme == MultipoleScheme::SANDERSON)) {
 		WFN atoms(e_origin::NOT_YET_DEFINED);
@@ -192,30 +203,27 @@ void structure_factors::setup_ri(const occ::qm::AOBasis& ao, const occ::qm::AOBa
 //F_P(k) = i^l Y_lm(k^) Sum_p c_p pi^(3/2) (k/2)^l e^(-k^2/4a) / a^(l+3/2), the transform of c_p r^l e^(-a r^2) Y_lm
 void structure_factors::ri_kernels(const vec& kx, const vec& ky, const vec& kz, std::vector<cvec>& F, const int only) const
 {
-	const occ::qm::AOBasis& aux = XR.aux;
-	const ivec& bf_atom = aux.bf_to_atom();
-	const int ng = model_data.ncen, nk = static_cast<int>(kx.size());
-	int lmax_aux = 0;
-	for (const auto& sh : aux.shells()) lmax_aux = std::max(lmax_aux, static_cast<int>(sh.l));
+	const bite::Basis& aux = *XR.aux;
+	const int ng = model_data.ncen, nk = static_cast<int>(kx.size()), lmax_aux = aux.max_l();
 	vec k;
-	const occ::Mat3N kd = unit(kx, ky, kz, k);
-	std::vector<occ::Mat> Yk(lmax_aux + 1);
-	for (int l = 0; l <= lmax_aux; l++) Yk[l] = occ_ylm(l, kd);
+	const Mat3N kd = unit(kx, ky, kz, k);
+	std::vector<Mat> Yk(lmax_aux + 1);
+	for (int l = 0; l <= lmax_aux; l++) Yk[l] = bite_ylm(l, kd);
 	F.assign(ng, cvec());
 	//an atom with sym_fact 0 has no weight in F and no table
 	for (int g = 0; g < ng; g++)
 		if ((only < 0 || g == only) && asym_atoms[g].sym_fact != 0.0) F[g].assign(static_cast<size_t>(nk) * (XR.atom_start[g + 1] - XR.atom_start[g]), cdouble(0, 0));
 	const cdouble il[4] = { { 1, 0 }, { 0, 1 }, { -1, 0 }, { 0, -1 } };
-	for (size_t s = 0; s < aux.size(); s++) {
-		const auto& sh = aux[s];
-		const int l = sh.l, P0 = static_cast<int>(aux.first_bf()[s]), g = bf_atom[P0], j0 = P0 - XR.atom_start[g];
+	for (int s = 0; s < static_cast<int>(aux.nshell()); s++) {
+		const bite::ShellView sh = aux.shell(s);
+		const int l = sh.l, P0 = static_cast<int>(sh.offset), g = sh.atom, j0 = P0 - XR.atom_start[g];
 		if (F[g].empty()) continue;
 #pragma omp parallel for
 		for (int c = 0; c < nk; c++) {
 			double rad = 0.0;
-			for (int p = 0; p < sh.num_primitives(); p++) {
-				const double a = sh.exponents(p);
-				rad += sh.contraction_coefficients(p, 0) * constants::PI3_2 * std::pow(0.5 * k[c], l) * std::exp(-k[c] * k[c] / (4.0 * a)) / std::pow(a, l + 1.5);
+			for (int p = 0; p < sh.nprim; p++) {
+				const double a = sh.exps[p];
+				rad += sh.coefs[p] * constants::PI3_2 * std::pow(0.5 * k[c], l) * std::exp(-k[c] * k[c] / (4.0 * a)) / std::pow(a, l + 1.5);
 			}
 			for (int m = 0; m <= 2 * l; m++)
 				F[g][static_cast<size_t>(j0 + m) * nk + c] = il[l % 4] * (rad * Yk[l](m, c));
@@ -226,19 +234,19 @@ void structure_factors::ri_kernels(const vec& kx, const vec& ky, const vec& kz, 
 cvec structure_factors::ri_sfc(const dMatrix2& D)
 {
 	const int ng = model_data.ncen, nc = static_cast<int>(XG.inversion_link.size()), n = XR.nbf;
-	occ::Vec Dv(XR.B.rows());
+	Vec Dv(XR.B.cols());
 	for (int i = 0, k = 0; i < n; i++)
-		for (int j = XR.packed ? i : 0; j < n; j++) Dv(XR.packed ? k++ : static_cast<size_t>(i) * n + j) = XR.packed && j != i ? D(i, j) + D(j, i) : D(i, j);
-	occ::Vec g(XR.naux);
-	cblas_dgemv(CblasColMajor, CblasTrans, (int)XR.B.rows(), XR.naux, 2.0, XR.B.data(), (int)XR.B.rows(), Dv.data(), 1, 0.0, g.data(), 1);
+		for (int j = 0; j < (XR.packed ? i + 1 : n); j++) Dv(XR.packed ? k++ : static_cast<size_t>(i) * n + j) = XR.packed && j != i ? D(i, j) + D(j, i) : D(i, j);
+	Vec g(XR.naux);
+	cblas_dgemv(CblasColMajor, CblasNoTrans, XR.naux, (int)XR.B.cols(), 2.0, XR.B.data(), XR.naux, Dv.data(), 1, 0.0, g.data(), 1);
 	//the fixed targets are F's constant part, left out of a response to dD as the anomalous part is
 	if (XR.lmax >= 0 && XR.frozen) {
-		if (!XR.response) g += XR.R.transpose() * Eigen::Map<const occ::Vec>(XR.t0.data(), XR.t0.size());
+		if (!XR.response) g += XR.R.transpose() * Eigen::Map<const Vec>(XR.t0.data(), XR.t0.size());
 	}
 	else if (XR.lmax >= 0 && XR.mulliken) {
-		//2 Sum_{mu on a} (D S)_mumu with Y_00 in occ's convention
+		//2 Sum_{mu on a} (D S)_mumu with Y_00 in bite's convention
 		const double y = XR.A[0](0, 0) / std::sqrt(constants::FOUR_PI);
-		occ::Vec T = occ::Vec::Zero(XR.R.rows());
+		Vec T = Vec::Zero(XR.R.rows());
 		for (int i = 0; i < n; i++)
 			for (int j = 0; j < n; j++) T(XR.bf_atom[i]) += 2.0 * y * D(i, j) * XR.S(j, i);
 		for (int a = 0; a < ng; a++) T(a) *= XR.s2[a];
@@ -246,7 +254,7 @@ cvec structure_factors::ri_sfc(const dMatrix2& D)
 	}
 	else if (XR.lmax >= 0) {
 		const vec2& rho = grid_rho(D);
-		occ::Vec T = occ::Vec::Zero(XR.R.rows());
+		Vec T = Vec::Zero(XR.R.rows());
 		for (int a = 0; a < ng; a++) {
 			const int np = static_cast<int>(rho[a].size());
 			for (int k = 0; k < XR.n_mom; k++) {
@@ -258,7 +266,7 @@ cvec structure_factors::ri_sfc(const dMatrix2& D)
 		}
 		g += XR.R.transpose() * T;
 	}
-	const occ::Vec c = XR.H.solve(g);
+	const Vec c = XR.H.solve(g);
 	XR.c.assign(c.data(), c.data() + c.size());
 	cvec sfc(static_cast<size_t>(ng) * nc);
 #pragma omp parallel for schedule(dynamic)
@@ -274,11 +282,11 @@ cvec structure_factors::ri_sfc(const dMatrix2& D)
 	return sfc;
 }
 
-void structure_factors::ri_contract(const cvec& H, occ::Mat& out)
+void structure_factors::ri_contract(const cvec& H, Mat& out)
 {
 	const int ng = model_data.ncen, nc = static_cast<int>(XG.inversion_link.size()), n = XR.nbf;
 	//u_P = Re Sum_c H(g, c) F_P(c), the transpose of ri_sfc's last step, then back through H^-1 and B
-	occ::Vec u(XR.naux);
+	Vec u(XR.naux);
 #pragma omp parallel for schedule(dynamic)
 	for (int a = 0; a < ng; a++) {
 		const int p0 = XR.atom_start[a], np = XR.atom_start[a + 1] - p0;
@@ -288,18 +296,18 @@ void structure_factors::ri_contract(const cvec& H, occ::Mat& out)
 			u(p0 + j) = s;
 		}
 	}
-	const occ::Vec w = XR.H.solve(u);
-	occ::Vec o(XR.B.rows());
-	cblas_dgemv(CblasColMajor, CblasNoTrans, (int)XR.B.rows(), XR.naux, 1.0, XR.B.data(), (int)XR.B.rows(), w.data(), 1, 0.0, o.data(), 1);
+	const Vec w = XR.H.solve(u);
+	Vec o(XR.B.cols());
+	cblas_dgemv(CblasColMajor, CblasTrans, XR.naux, (int)XR.B.cols(), 1.0, XR.B.data(), XR.naux, w.data(), 1, 0.0, o.data(), 1);
 	out.resize(n, n);
 	for (int i = 0, k = 0; i < n; i++)
-		for (int j = XR.packed ? i : 0; j < n; j++) {
+		for (int j = 0; j < (XR.packed ? i + 1 : n); j++) {
 			out(i, j) = o(XR.packed ? k++ : static_cast<size_t>(i) * n + j);
 			if (XR.packed) out(j, i) = out(i, j);
 		}
 	if (XR.lmax < 0 || XR.frozen)
 		return;
-	const occ::Vec z = XR.R * w;
+	const Vec z = XR.R * w;
 	if (XR.mulliken) {
 		//T's transpose, y s2_a z_a S over the rows of atom a, made symmetric
 		const double y = XR.A[0](0, 0) / std::sqrt(constants::FOUR_PI);
@@ -321,7 +329,7 @@ void structure_factors::ri_contract(const cvec& H, occ::Mat& out)
 		}
 		for (int p = 0; p < np; p++) V[a][p] *= XG.w[a][p];
 	}
-	occ::Mat t = occ::Mat::Zero(n, n);
+	Mat t = Mat::Zero(n, n);
 	grid_apply_V(V, t);
 	out += t;
 }

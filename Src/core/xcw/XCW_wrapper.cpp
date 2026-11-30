@@ -4,15 +4,18 @@
 #include "xcw_grid_gpu.h"
 #endif
 #include "basis_set.h"
+#include "wfn_dusk.h"
 #include "gaussian_atom.h"
 #include "SALTED_utilities.h"
 #include "bondwise_analysis.h"
 #include "tuning.h"
+#include <bite/drivers.hpp>
+#include <bite/grid.hpp>
 #include <limits>
 
 XCW_wrapper::XCW_wrapper(options& opt_in) : opt(&opt_in), sf(opt_in) {
 	std::cout << "XCW orbital basis set: " << sf.orbital_basis->get_name() << std::endl;
-	if (opt_in.xcw_settings.broken_symmetry > 0 && (opt_in.xcw_settings.hf_type != occ::qm::SpinorbitalKind::Unrestricted || opt_in.xcw_settings.rohf || opt_in.xcw_settings.multiplicity != 1))
+	if (opt_in.xcw_settings.broken_symmetry > 0 && (opt_in.xcw_settings.hf_type != options::spin_kind::unrestricted || opt_in.xcw_settings.rohf || opt_in.xcw_settings.multiplicity != 1))
 		std::cout << "A broken-symmetry guess was requested but applies to closed-shell UHF only; the guess is left as it is." << std::endl;
 	writer.WAEmpiRe();
 	sf.weight_log_ = &writer.log;
@@ -239,42 +242,39 @@ static std::string lambda_tag(const double lambda) {
 //Guess for the next lambda step: the last orbitals rotated on by t times the rotation that led
 //to them from the step before. In the last step's MO frame the previous occupied projector has
 //the occupied-virtual block P(a,i) ~ kappa(a,i) of that rotation, so C exp(-t kappa) by the
-//Cayley transform, per spin. C and D stay consistent, which TRAH needs: it steps from the orbitals
-static void extrapolate_orbitals(occ::qm::MolecularOrbitals& mo, const occ::qm::MolecularOrbitals& prev, const occ::Mat& S, const double t) {
-	const Eigen::Index n = static_cast<Eigen::Index>(mo.n_ao), m = mo.C.cols();
-	const int nb = mo.kind == occ::qm::SpinorbitalKind::Unrestricted ? 2 : 1;
-	for (int b = 0; b < nb; b++) {
-		const Eigen::Index nocc = static_cast<Eigen::Index>(b == 0 ? mo.n_alpha : mo.n_beta);
-		const occ::Mat Cb = mo.C.middleRows(b * n, n);
-		const occ::Mat X = Cb.transpose() * S * prev.C.middleRows(b * n, n).leftCols(nocc);
-		const occ::Mat Pvo = X.bottomRows(m - nocc) * X.topRows(nocc).transpose();
-		occ::Mat K = occ::Mat::Zero(m, m);
+//Cayley transform, per spin. dusk takes the orbitals as its guess, the density follows from them
+static void extrapolate_orbitals(dusk::Wavefunction& w, const dusk::Wavefunction& prev, const Mat& S, const double t) {
+	const Eigen::Index m = static_cast<Eigen::Index>(w.nmo);
+	for (int b = 0; b < (w.unrestricted ? 2 : 1); b++) {
+		const Eigen::Index nocc = b == 0 ? w.nalpha : w.nbeta;
+		const Mat Cb = eigen_view(w.C[b]);
+		const Mat X = Cb.transpose() * S * eigen_view(prev.C[b]).leftCols(nocc);
+		const Mat Pvo = X.bottomRows(m - nocc) * X.topRows(nocc).transpose();
+		Mat K = Mat::Zero(m, m);
 		K.bottomLeftCorner(m - nocc, nocc) = -0.5 * t * Pvo;
 		K.topRightCorner(nocc, m - nocc) = 0.5 * t * Pvo.transpose();
-		const occ::Mat I = occ::Mat::Identity(m, m);
-		mo.C.middleRows(b * n, n) = Cb * (I - K).partialPivLu().solve(I + K);
+		const Mat I = Mat::Identity(m, m);
+		w.C[b] = to_dusk(Cb * (I - K).partialPivLu().solve(I + K));
 	}
-	mo.update_occupied_orbitals();
-	mo.update_density_matrix();
 }
 
-//The spin blocks of a density matrix summed, as the structure factors take it
-static dMatrix2 spin_summed(const occ::Mat& Dw) {
-	const int n = static_cast<int>(Dw.cols());
-	const bool unrestricted = Dw.rows() == 2 * Dw.cols();
+//Half the total density of w as the structure factors take it
+static dMatrix2 spin_summed(const dusk::Wavefunction& w) {
+	const Mat Dh = half_density(w);
+	const int n = static_cast<int>(Dh.cols());
 	dMatrix2 D(n, n);
 	for (int i = 0; i < n; i++)
-		for (int j = 0; j < n; j++) D(i, j) = Dw(i, j) + (unrestricted ? Dw(i + n, j) : 0.0);
+		for (int j = 0; j < n; j++) D(i, j) = Dh(i, j);
 	return D;
 }
 
 void XCW_wrapper::evaluate_cryst_crit(const dMatrix2& dm_eff, const bool incremental) {
 	//density-following shares refit at this evaluation only when NOSPHERA2_XCW_WEIGHT_UPDATE asks for it
-	sf.XG.refresh = sf.XG.ws && scf_solver.lambda != 0.0 && (weight_every_ > 0 ? weight_count_ % weight_every_ == 0 : weight_every_ == 0 && weight_count_ == 0);
+	sf.XG.refresh = sf.XG.ws && lambda_ != 0.0 && (weight_every_ > 0 ? weight_count_ % weight_every_ == 0 : weight_every_ == 0 && weight_count_ == 0);
 	weight_count_++;
 	//between solves refits also follow the density inside one while it moves by more than NOSPHERA2_XCW_WEIGHT_DTOL, and hold
 	//still for the rest of the solve once it moves less, so that TRAH near convergence sees one objective
-	if (sf.XG.ws && scf_solver.lambda != 0.0 && weight_every_ < 0 && weight_dtol_ > 0.0 && !weight_hold_) {
+	if (sf.XG.ws && lambda_ != 0.0 && weight_every_ < 0 && weight_dtol_ > 0.0 && !weight_hold_) {
 		const int n = static_cast<int>(dm_eff.extent(0));
 		double d = static_cast<int>(weight_D_fit_.extent(0)) == n ? 0.0 : 1e300;
 		for (int i = 0; i < n && d <= weight_dtol_; i++)
@@ -296,14 +296,15 @@ void XCW_wrapper::evaluate_cryst_crit(const dMatrix2& dm_eff, const bool increme
 }
 
 //NOSPHERA2_XCW_GRID_PTOL: bound on the entries of lambda P the blocks kept from the last iteration may leave out, 0 (off) by default.
+
 //WIP, see XG in structure_factors.h
-void XCW_wrapper::perturbation_matrix(occ::Mat& perturb, const bool unrestricted, const double lambda, const bool incremental) {
+void XCW_wrapper::perturbation_matrix(Mat& perturb, const bool unrestricted, const double lambda, const bool incremental) {
 	const char* pt = tuning("NOSPHERA2_XCW_GRID_PTOL");
 	const double ptol = pt && incremental && lambda != 0.0 ? std::atof(pt) / std::abs(lambda) : 0.0;
 	sf.perturbation(perturb, unrestricted, writer.log, ptol);
 }
 
-occ::Mat XCW_wrapper::perturbation_matrix_response(const dMatrix2& dD_eff, const double lambda) {
+Mat XCW_wrapper::perturbation_matrix_response(const dMatrix2& dD_eff, const double lambda) {
 	return sf.perturbation_response(dD_eff, lambda);
 }
 
@@ -319,37 +320,36 @@ void XCW_wrapper::restore_F_calc() {
 	sf.restore_F_calc();
 }
 
-bool XCW_wrapper::grid_on_device() const {
-	return sf.XG.on_device;
-}
-
 vec XCW_wrapper::ri_tshb_coefficients() {
-	const occ::qm::AOBasis& A = sf.XR.aux;
+	const bite::Basis& A = *sf.XR.aux;
 	if (tshb_map_.empty()) {
 		const aux_density_table t(*tshb_aux_.get_atoms_ptr());
-		if (t.n_sh != static_cast<int>(A.size()) || t.n_coef != sf.XR.naux) return vec();
+		if (t.n_sh != static_cast<int>(A.nshell()) || t.n_coef != sf.XR.naux) return vec();
 		std::mt19937 gen(5);
 		std::normal_distribution<double> nd;
 		vec unit(t.n_coef, 0.0);
 		const int np = 48;
 		for (int s = 0; s < t.n_sh; s++) {
 			const int l = t.sh_l[s], m = 2 * l + 1, o = t.coef_off[s];
-			if (static_cast<int>(A[s].l) != l || static_cast<int>(A.first_bf()[s]) != o) { tshb_map_.clear(); return vec(); }
+			const bite::ShellView sh = A.shell(s);
+			if (sh.l != l || static_cast<int>(sh.offset) != o) { tshb_map_.clear(); return vec(); }
 			//points where the shell is not negligible: the spread of its most diffuse primitive
-			double amin = A[s].exponents(0);
-			for (int q = 1; q < static_cast<int>(A[s].num_primitives()); q++) amin = std::min(amin, A[s].exponents(q));
-			occ::Mat3N p(3, np);
+			double amin = sh.exps[0];
+			for (int q = 1; q < sh.nprim; q++) amin = std::min(amin, sh.exps[q]);
+			Mat3N p(3, np);
 			for (int i = 0; i < np; i++)
-				for (int d = 0; d < 3; d++) p(d, i) = A[s].origin(d) + nd(gen) / std::sqrt(2.0 * amin);
-			occ::Mat N(np, m);
+				for (int d = 0; d < 3; d++) p(d, i) = sh.center[d] + nd(gen) / std::sqrt(2.0 * amin);
+			Mat N(np, m);
 			for (int k = 0; k < m; k++) {
 				unit[o + k] = 1.0;
 				for (int i = 0; i < np; i++) N(i, k) = t(p(0, i), p(1, i), p(2, i), unit.data());
 				unit[o + k] = 0.0;
 			}
-			const occ::Mat O = occ::gto::evaluate_basis(A, p, 0).phi.middleCols(o, m);
-			//phi_occ = phi_nos X, so rho = phi_occ c = phi_nos (X c)
-			const occ::Mat X = N.colPivHouseholderQr().solve(O);
+			const size_t only = s;
+			Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor> O(np, m);
+			bite::ao_values(A, std::span<const size_t>(&only, 1), np, p.data(), 0, O.data());
+			//phi_bite = phi_nos X, so rho = phi_bite c = phi_nos (X c)
+			const Mat X = N.colPivHouseholderQr().solve(O);
 			if ((N * X - O).cwiseAbs().maxCoeff() > 1e-9 * O.cwiseAbs().maxCoeff()) { tshb_map_.clear(); return vec(); }
 			tshb_map_.push_back(X);
 		}
@@ -405,19 +405,20 @@ void XCW_wrapper::write_tshb(WFN& wave, const tsc_block<int, cdouble>& table, co
 //The files of a converged lambda step, all named NA2_<lambda>: the scattering factor table (.tscb, or the
 //.tshb fit with -tshb), the wavefunction (.wfn, .fchk, and .47 for NBO when asked), with -print_F the F_calc it was
 //scored on and, with -rgbi, the RGBI analysis of the refined wavefunction
-void XCW_wrapper::write_step_results(const occ::qm::Wavefunction& wfn, const double lambda) {
+void XCW_wrapper::write_step_results(const dusk::Wavefunction& wfn, const double lambda) {
 	//what the step's writers print (tscb check, AutoAux, the .tshb fit) goes to SCF.log, so the console keeps
 	//only the lambda table; fatal errors still reach the console, error_check restores cout first
 	struct cout_restore { std::streambuf* b; ~cout_restore() { std::cout.rdbuf(b); } } console{ std::cout.rdbuf(writer.log.rdbuf()) };
 	writer.log << "Creating .tscb file from converged SCF calculation..." << std::endl;
-	std::vector<WFN> sf_wave_vec(1, { wfn, false });
-	//The constructor marks anything taken from OCC as OCC-origin. What this refinement holds
-	//is an OCC result over a basis this program loaded, so say that: Int_Params then reads the
-	//shells with the convention they actually have.
-	sf_wave_vec[0].set_origin(e_origin::XCW_fit);
+	//the energy of the run that left wfn, without the perturbation
+	dusk::Result r;
+	r.wfn = wfn;
+	r.energy = writer.v.E_total;
+	std::vector<WFN> sf_wave_vec;
+	sf_wave_vec.push_back(wfn_from_dusk(r, dusk_->in));
 	const _time_point fwd_t0 = get_time();
 	//the scattering factor table of the converged density: by the tsc route at the first step, from the grid after it
-	const itsc_block result = sf.result_table(wfn.mo.D, sf_wave_vec, writer.log, weight_every_ > 0 && lambda != 0.0);
+	const itsc_block result = sf.result_table(half_density(wfn), sf_wave_vec, writer.log, weight_every_ > 0 && lambda != 0.0);
 	//the atomic charges of density-following shares, from the partitioned rho of the table
 	if (sf.XG.ws && (!sf.XR.on || sf.XR.lmax >= 0)) {
 		writer.log << "XCW grid charges at lambda " << std::fixed << std::setprecision(5) << lambda << ":" << std::setprecision(6);
@@ -457,9 +458,9 @@ void XCW_wrapper::write_step_results(const occ::qm::Wavefunction& wfn, const dou
 		writer.log << "XCW lambda " << lambda << ": " << sf.extinction_report() << std::endl;
 	if (opt->print_F)
 		sf.write_F_calc(base + "_Fcalc.txt");
-	//OCC's fchk is already in Gaussian's phases, which are libcint's (FormatConsistencyTests.OccFchkMatchesBridge);
-	//flipping f(+-3), g(+-3), g(+-4) here wrote ORCA's and every fchk reader lost ~0.5 % of the electrons
-	occ::qm::Wavefunction(wfn).save(base + ".fchk"); //save() is not const
+	//Gaussian's phases are bite's: no f(+-3), g(+-3), g(+-4) sign flips here
+	err_checkf(wfn.nmo == wfn.nbf, "XCW: " + base + ".fchk would need all " + std::to_string(wfn.nbf) + " orbitals, the basis is linearly dependent (" + std::to_string(wfn.nmo) + " kept)", writer.log);
+	write_pure_fchk(base + ".fchk", dusk_->in, wfn, to_dusk(2.0 * half_density(wfn)), writer.v.E_total);
 	if (opt->xcw_settings.nbo_output)
 		sf_wave_vec[0].write_nbo(base + ".47", opt->debug, &writer.log);
 	//Neither file written above can carry this analysis - a .wfn has bare primitives and
@@ -476,76 +477,17 @@ void XCW_wrapper::write_step_results(const occ::qm::Wavefunction& wfn, const dou
 	}
 }
 
-static std::shared_ptr<BasisSet> fitting_set(const std::string& name, const std::vector<occ::core::Atom>& atoms, const BasisSet& orbital);
-
-//The OCC molecule, the orbital basis (and the density fitting basis when one is set) and the SCF solver
-occ::qm::HartreeFock XCW_wrapper::setup_system() {
-
-	// Sets up the OCC molecule
-	const occ::core::Molecule mol = SCF_solver::setup_SCF_mol(sf.asym_atoms, opt->xcw_settings.charge, opt->xcw_settings.multiplicity);
-	// Sets up the OCC basis set
-	const occ::qm::AOBasis occ_basis_set = sf.orbital_basis->to_AOBasis(mol.atoms());
-	occ::qm::HartreeFock hf(occ_basis_set);
-
-	const bool dusk = opt->xcw_settings.scf_backend == "dusk";
-	// Handles density fitting basis
-	sf.df_reserved_ = 0;
-	if (!dusk && !opt->xcw_settings.df_basis_name.empty()) density_fitting(hf, opt->xcw_settings.df_basis_name, "of the Fock build", sf.free_memory());
-
-	if (opt->xcw_int_precision > 0.0) hf.set_precision(opt->xcw_int_precision);
-
-	// The SCF gets its slice of the settings and no more
-	options::SCF_settings scf_settings = opt->xcw_settings;
-	scf_settings.incremental = opt->xcw_incremental;
-	scf_settings.gpu_eri = opt->gpu_itensor && opt->use_gpu;
-	scf_settings.no_date = opt->no_date;
-	scf_solver = XCW_solver(mol, occ_basis_set, scf_settings, writer, *this);
-	if (dusk) {
-#ifdef NOSPHERA2_USE_DUSK
-		dusk::Input in = dusk_occ::input(mol, *sf.orbital_basis);
-		dusk::Options& o = in.options;
-		o = dusk_occ::scf_options(scf_settings, writer.log);
-		if (opt->xcw_int_precision > 0.0) o.integral_threshold = opt->xcw_int_precision;
-		o.threads = std::max(0, opt->threads); //NoSpherA2's -1 (unset) is dusk's 0, the OpenMP default
-		//save_eri / read_eri: dusk reads <path>.dusk when it holds the integrals of this basis and geometry, else builds and
-		//writes it. Its format is bite's, occ's files are not interchangeable with it, hence the suffix: neither overwrites the other
-		const std::filesystem::path& eri = scf_settings.eri_save_path.empty() ? scf_settings.eri_read_path : scf_settings.eri_save_path;
-		if (!eri.empty()) o.eri_file = eri.string() + ".dusk";
-		//NOSPHERA2_DUSK_WARM_TRAH: a warm-started lambda goes straight to the second-order solver, as occ's path does;
-		//unset keeps dusk's default (on), =0 starts it under DIIS
-		if (const char* e = tuning("NOSPHERA2_DUSK_WARM_TRAH")) o.warm_start_second_order = std::string(e) != "0";
-		//NOSPHERA2_DUSK_VERBOSE: dusk's own iteration lines and solver messages on the console
-		if (const char* e = tuning("NOSPHERA2_DUSK_VERBOSE")) o.verbosity = std::atoi(e);
-		if (!scf_settings.guess_basis_name.empty()) in.guess_basis = dusk_occ::basis(*BasisSetLibrary::get_basis_set(scf_settings.guess_basis_name), mol.atoms());
-		if (!opt->xcw_settings.df_basis_name.empty()) {
-			in.aux_basis = dusk_occ::basis(*fitting_set(opt->xcw_settings.df_basis_name, mol.atoms(), *sf.orbital_basis), mol.atoms());
-			o.jk = dusk::JKMethod::RI;
-		}
-		std::cout << "XCW SCF backend: dusk" << std::endl;
-		writer.log << "XCW SCF backend: dusk";
-		if (!opt->xcw_settings.hessian_df_basis_name.empty()) writer.log << "; hessian_df_basis is occ-only, dusk's Hessian products use its J/K method";
-		if (!eri.empty()) writer.log << "; stored integrals in " << o.eri_file << (opt->xcw_settings.df_basis_name.empty() ? "" : " (unused: df_basis fits them)");
-		writer.log << std::endl;
-		dusk_ = std::make_unique<dusk_solver>(std::move(in), mol, occ_basis_set, writer, static_cast<SCF_coupling&>(*this));
-#else
-		err_checkf(false, "scf_backend dusk: this NoSpherA2 was built without dusk (configure with NOSPHERA2_DUSK_DIR)", std::cout);
-#endif
-	}
-	return hf;
-	// closing function
-}
-
-//The fitting set `name` for atoms: a copy, since the library's set is shared and AutoAux adds the elements it lacks (U in def2-universal-jkfit)
-static std::shared_ptr<BasisSet> fitting_set(const std::string& name, const std::vector<occ::core::Atom>& atoms, const BasisSet& orbital) {
+//The fitting set `name` for the atoms Z at pos: a copy, since the library's set is shared and AutoAux adds the elements it lacks (U in def2-universal-jkfit)
+static std::shared_ptr<BasisSet> fitting_set(const std::string& name, const ivec& Z, const std::vector<d3>& pos, const BasisSet& orbital) {
 	std::shared_ptr<BasisSet> aux = std::make_shared<BasisSet>(*BasisSetLibrary::get_basis_set(name));
-	if (!std::all_of(atoms.begin(), atoms.end(), [&](const occ::core::Atom& a) { return aux->has_element(a.atomic_number); })) {
+	if (!std::all_of(Z.begin(), Z.end(), [&](const int z) { return aux->has_element(z); })) {
 		//gen_auto_aux reads the WFN-file convention, types from 1; the library stores l
 		WFN atoms_wfn(e_origin::NOT_YET_DEFINED);
-		for (const auto& a : atoms) {
-			const int i = atoms_wfn.get_ncen();
-			atoms_wfn.push_back_atom(constants::atnr2letter(a.atomic_number), a.x, a.y, a.z, a.atomic_number);
-			for (const SimplePrimitive& p : orbital[a.atomic_number - 1])
-				atoms_wfn.push_back_atom_basis_set(i, p.exp, p.coefficient, p.type + 1, p.shell);
+		for (int i = 0; i < static_cast<int>(Z.size()); i++) {
+			atoms_wfn.push_back_atom(constants::atnr2letter(Z[i]), pos[i][0], pos[i][1], pos[i][2], Z[i]);
+			const std::span<const SimplePrimitive> p = orbital[Z[i] - 1];
+			for (int k = 0; k < static_cast<int>(p.size()); k++)
+				atoms_wfn.push_back_atom_basis_set(i, p[k].exp, p[k].coefficient, p[k].type + 1, p[k].shell);
 		}
 		gen_missing_basis_auto_aux(atoms_wfn, aux);
 	}
@@ -555,38 +497,52 @@ static std::shared_ptr<BasisSet> fitting_set(const std::string& name, const std:
 	return aux;
 }
 
-void XCW_wrapper::density_fitting(occ::qm::HartreeFock& target, const std::string& name, const char* what, const size_t avail) {
-	const occ::qm::AOBasis& basis = target.aobasis();
-	std::shared_ptr<BasisSet> aux = fitting_set(name, basis.atoms(), *sf.orbital_basis);
-	// Create a list storing all elements of the molecule
-	ivec elements;
-	for (const auto& a : basis.atoms())
-		if (std::find(elements.begin(), elements.end(), a.atomic_number) == elements.end())
-			elements.push_back(a.atomic_number);
-	const std::string file = aux->get_name() + "_df.json";
-	aux->write_occ_json(file, elements);
-	target.set_density_fitting_basis(file);
-	//OCC keeps the three-index integrals only under a 512 MB limit and otherwise recomputes
-	//them every iteration, which costs twice a direct build here. Held whenever they fit in
-	//half of what the process can have; they are computed once for the whole lambda scan.
-	const size_t naux = aux->to_AOBasis(basis.atoms()).nbf();
-	const size_t nbf = basis.nbf();
-	//OCC holds the full square nbf x nbf per auxiliary function, not the triangle
-	const size_t store = naux * nbf * nbf * sizeof(double);
-	const bool stored = avail == 0 || store < avail / 2;
-	if (stored) sf.df_reserved_ += store;
-	target.set_density_fitting_policy(stored ? occ::qm::IntegralEngineDF::Policy::Stored : occ::qm::IntegralEngineDF::Policy::Direct);
-	if (opt->xcw_int_precision > 0.0) target.set_precision(opt->xcw_int_precision);
-	std::cout << "XCW density fitting " << what << " with " << aux->get_name() << ": " << naux << " functions, "
-		<< (store / 1048576.0) << " MB of three-index integrals " << (stored ? "held in memory" : "recomputed every build") << std::endl;
+//The atoms (bohr), the orbital basis (and the density fitting basis when one is set) and dusk's SCF
+bite::Basis XCW_wrapper::setup_system() {
+	const options::XCW_settings& xs = opt->xcw_settings;
+	err_checkf(xs.scf_backend == "dusk", "scf_backend " + xs.scf_backend + ": only dusk; occ's SCF is removed", std::cout);
+	ivec Z;
+	std::vector<d3> pos;
+	for (int a = 0; a < static_cast<int>(sf.asym_atoms.size()); a++) {
+		Z.push_back(sf.asym_atoms[a].type);
+		pos.push_back(sf.asym_atoms[a].pos);
+	}
+	dusk::Input in = dusk_input(Z, pos, xs.charge, xs.multiplicity, *sf.orbital_basis);
+	// The SCF gets its slice of the settings and no more
+	options::SCF_settings scf_settings = xs;
+	scf_settings.incremental = opt->xcw_incremental;
+	dusk::Options& o = in.options;
+	o = scf_options(scf_settings, writer.log);
+	if (opt->xcw_int_precision > 0.0) o.integral_threshold = opt->xcw_int_precision;
+	o.threads = std::max(0, opt->threads); //NoSpherA2's -1 (unset) is dusk's 0, the OpenMP default
+	//save_eri / read_eri: dusk reads <path>.dusk when it holds the integrals of this basis and geometry, else builds and
+	//writes it, in bite's format
+	const std::filesystem::path& eri = xs.eri_save_path.empty() ? xs.eri_read_path : xs.eri_save_path;
+	if (!eri.empty()) o.eri_file = eri.string() + ".dusk";
+	//NOSPHERA2_DUSK_WARM_TRAH: a warm-started lambda goes straight to the second-order solver; unset keeps dusk's
+	//default (on), =0 starts it under DIIS
+	if (const char* e = tuning("NOSPHERA2_DUSK_WARM_TRAH")) o.warm_start_second_order = std::string(e) != "0";
+	//NOSPHERA2_DUSK_VERBOSE: dusk's own iteration lines and solver messages on the console
+	if (const char* e = tuning("NOSPHERA2_DUSK_VERBOSE")) o.verbosity = std::atoi(e);
+	if (!xs.guess_basis_name.empty()) in.guess_basis = dusk_basis(*BasisSetLibrary::get_basis_set(xs.guess_basis_name), Z);
+	if (!xs.df_basis_name.empty()) {
+		in.aux_basis = dusk_basis(*fitting_set(xs.df_basis_name, Z, pos, *sf.orbital_basis), Z);
+		o.jk = dusk::JKMethod::RI;
+	}
+	writer.log << "XCW SCF backend: dusk";
+	if (!eri.empty()) writer.log << "; stored integrals in " << o.eri_file << (xs.df_basis_name.empty() ? "" : " (unused: df_basis fits them)");
+	writer.log << std::endl;
+	const bite::Basis ao = dusk_bite_basis(in);
+	dusk_ = std::make_unique<dusk_solver>(std::move(in), writer, static_cast<SCF_coupling&>(*this));
+	return ao;
 }
 
 //Everything a converged step puts on screen, in the order it always has: the halting statistic
 //first so its A^2 can be the last column of the row
-void XCW_wrapper::report_lambda(const double lambda, const occ::qm::Wavefunction& wfn, const bool write_result) {
+void XCW_wrapper::report_lambda(const double lambda, const dusk::Wavefunction& wfn, const bool write_result) {
 	//lambda 0 does not feel F: density-following shares are fit once, to the converged density, and the row is of them
 	if (lambda == 0.0 && sf.XG.ws) {
-		weight_D_fit_ = spin_summed(wfn.mo.D);
+		weight_D_fit_ = spin_summed(wfn);
 		sf.XG.refresh = true;
 		sf.calc_F_calc(weight_D_fit_);
 		sf.XG.refresh = false;
@@ -630,8 +586,8 @@ void XCW_wrapper::report_lambda(const double lambda, const occ::qm::Wavefunction
 }
 
 //F_calc, scale and criteria are left of the refit shares
-bool XCW_wrapper::refit_moves(const occ::qm::Wavefunction& wfn, const double lambda) {
-	const dMatrix2 D = spin_summed(wfn.mo.D);
+bool XCW_wrapper::refit_moves(const dusk::Wavefunction& wfn, const double lambda) {
+	const dMatrix2 D = spin_summed(wfn);
 	sf.calc_F_calc(D);
 	const cvec F0 = sf.scatter_data.F_calc;
 	weight_D_fit_ = D;
@@ -655,8 +611,8 @@ bool XCW_wrapper::refit_moves(const occ::qm::Wavefunction& wfn, const double lam
 
 //F(D1, s1) against F(D1, s0), what the shares' move over the step does, and F(D1, s0) against F(D0, s0), what the density's does,
 //D0 and s0 the step before's; the first is the derivative term the perturbation leaves out, taken over a whole step
-void XCW_wrapper::weight_check(const occ::qm::Wavefunction& wfn, const double lambda) {
-	const dMatrix2 D1 = spin_summed(wfn.mo.D);
+void XCW_wrapper::weight_check(const dusk::Wavefunction& wfn, const double lambda) {
+	const dMatrix2 D1 = spin_summed(wfn);
 	const vec2 w1 = sf.XG.w;
 	if (weight_D_.extent(0) == 0) {
 		weight_D_ = D1;
@@ -700,15 +656,15 @@ void XCW_wrapper::weight_check(const occ::qm::Wavefunction& wfn, const double la
 
 //The structure factor side of the run: Debye-Waller and phase factors, the anomalous dispersion
 //corrections, XCW's integration grid and the RI partition when asked for, on the device when asked to
-void XCW_wrapper::setup_structure_factors(const occ::qm::HartreeFock& hf) {
+void XCW_wrapper::setup_structure_factors(const bite::Basis& ao) {
 	sf.set_DW();
 	sf.set_phases();
 	sf.set_anom();
 	//the symmetry links of the reflections, the AO pair screen, the atom grids and the AO values on them in blocks
-	sf.setup_grid(hf.aobasis());
+	sf.setup_grid(ao);
 	//(mu nu|P) and the factorised fit metric of the RI partition
 	if (opt->xcw_partition == "ri")
-		sf.setup_ri(hf.aobasis());
+		sf.setup_ri(ao);
 	const char* wu = tuning("NOSPHERA2_XCW_WEIGHT_UPDATE");
 	weight_every_ = wu ? std::max(0, std::atoi(wu)) : -1;
 	const char* wd = tuning("NOSPHERA2_XCW_WEIGHT_DTOL");
@@ -724,38 +680,16 @@ void XCW_wrapper::setup_structure_factors(const occ::qm::HartreeFock& hf) {
 #endif
 }
 
-//The two-electron integrals of the SCF: stored when they fit in memory, and a density-fitted Fock
-//build for the TRAH Hessian products
-void XCW_wrapper::setup_scf_integrals(const occ::qm::HartreeFock& hf) {
-	const size_t avail = sf.free_memory();
-	//read (read_eri) or built when they fit what is left; NOSPHERA2_XCW_ERI_NO_BUDGET holds them whatever -mem leaves
-	scf_solver.setup_eri(hf, tuning("NOSPHERA2_XCW_ERI_NO_BUDGET") ? 0 : avail);
-	//Fitted Hessian products only change the TRAH steps, never the converged result. Without stored
-	//integrals a product costs a direct build and two fitted builds are cheaper, so they are fitted
-	//then by default; `hessian_df_basis none` keeps them exact. Set up after the stored integrals so
-	//it never squeezes them out
-	const std::string& hdf = opt->xcw_settings.hessian_df_basis_name;
-	std::string hdf_name = hdf == "none" ? "" : hdf;
-	//elements def2-universal-jkfit lacks get AutoAux in density_fitting
-	if (hdf.empty() && !scf_solver.has_eri() && opt->xcw_settings.df_basis_name.empty())
-		hdf_name = "def2-universal-jkfit";
-	if (!hdf_name.empty()) {
-		occ::qm::HartreeFock hf_df(hf.aobasis());
-		density_fitting(hf_df, hdf_name, "of the Hessian products", scf_solver.has_eri() ? avail / 5 : avail);
-		scf_solver.set_hessian_df(std::move(hf_df));
-	}
-}
-
 //The orbitals a previous run wrote for the start lambda, when the settings ask for them
-bool XCW_wrapper::read_start_guess(occ::qm::Wavefunction& wfn) {
+bool XCW_wrapper::read_start_guess(dusk::Wavefunction& wfn, const bite::Basis& ao) {
 	if (!opt->xcw_settings.read_first_guess) return false;
-	wfn = occ::qm::Wavefunction::load("NA2_" + lambda_tag(opt->xcw_settings.xcw_start_value) + ".fchk");
+	wfn = dusk_guess_from_fchk("NA2_" + lambda_tag(opt->xcw_settings.xcw_start_value) + ".fchk", ao);
 	return true;
 }
 
 //One SCF at lambda from the orbitals in wfn (a fresh guess unless use_guess), reported when it
 //converged; wfn holds the result
-bool XCW_wrapper::run_lambda(occ::qm::HartreeFock& hf, const double lambda, occ::qm::Wavefunction& wfn, const bool use_guess, const bool write_result) {
+bool XCW_wrapper::run_lambda(const double lambda, dusk::Wavefunction& wfn, const bool use_guess, const bool write_result) {
 	using ws = options::SF_settings::weight_scheme;
 	const ws scheme = opt->xcw_settings.weight;
 	//SHELX weights held fixed for the whole step (as SHELXL within a cycle), P from the Fc it starts from; the
@@ -764,11 +698,11 @@ bool XCW_wrapper::run_lambda(occ::qm::HartreeFock& hf, const double lambda, occ:
 		sf.update_cryst_weights();
 		writer.log << "XCW weight: " << sf.weight_report() << std::endl;
 	}
-	scf_solver.lambda = lambda;
+	lambda_ = lambda;
 	weight_count_ = 0;
 	weight_hold_ = weight_moved_ = false;
 	//DIIS iterations with damping, level shift and rescue, then TRAH steps where DIIS stalls
-	auto solve = [&](const bool guess) { return dusk_ ? dusk_->run(lambda, wfn, guess) : scf_solver.run(hf, wfn, guess); };
+	auto solve = [&](const bool guess) { return dusk_->run(lambda, wfn, guess); };
 	bool converged = solve(use_guess);
 	//shares held within a solve and refit to its density until that no longer moves F: the fixed point refitting at every
 	//evaluation goes for, with every solve one objective for TRAH to accept steps on
@@ -788,7 +722,7 @@ bool XCW_wrapper::run_lambda(occ::qm::HartreeFock& hf, const double lambda, occ:
 //After lambda failed from last_lambda: halve the step until one converges, then try lambda again
 //from there, until lambda converges or the step falls below min_step. last_lambda and last_wfn
 //follow every intermediate step that converged
-bool XCW_wrapper::approach_lambda(occ::qm::HartreeFock& hf, const double lambda, const double min_step, double& last_lambda, occ::qm::Wavefunction& last_wfn, occ::qm::Wavefunction& wfn) {
+bool XCW_wrapper::approach_lambda(const double lambda, const double min_step, double& last_lambda, dusk::Wavefunction& last_wfn, dusk::Wavefunction& wfn) {
 	double lambda_step = lambda - last_lambda;
 	bool converged = false;
 	while (!converged && lambda_step > min_step) {
@@ -798,8 +732,8 @@ bool XCW_wrapper::approach_lambda(occ::qm::HartreeFock& hf, const double lambda,
 			<< " from converged lambda " << last_lambda << " with step " << lambda_step << std::endl;
 		std::cout << "XCW: retrying lambda " << std::fixed << std::setprecision(8) << trial_lambda
 			<< " with step " << lambda_step << std::endl;
-		occ::qm::Wavefunction trial = last_wfn;
-		if (!run_lambda(hf, trial_lambda, trial, true, trial_lambda == lambda)) continue;
+		dusk::Wavefunction trial = last_wfn;
+		if (!run_lambda(trial_lambda, trial, true, trial_lambda == lambda)) continue;
 		if (trial_lambda == lambda) {
 			wfn = std::move(trial);
 			return true;
@@ -808,7 +742,7 @@ bool XCW_wrapper::approach_lambda(occ::qm::HartreeFock& hf, const double lambda,
 		last_wfn = trial;
 		lambda_step = std::min(2.0 * lambda_step, lambda - last_lambda);
 		wfn = last_wfn;
-		converged = run_lambda(hf, lambda, wfn, true, true);
+		converged = run_lambda(lambda, wfn, true, true);
 	}
 	return converged;
 }
@@ -837,17 +771,14 @@ void XCW_wrapper::extend_scan(const double lambda, int& planned_steps, int& extr
 }
 
 void XCW_wrapper::run() {
-	//OCC parallelises through TBB, which does not read OMP_NUM_THREADS; this makes -cpus bind OCC's part of the run too
-	occ::parallel::set_num_threads(opt->threads > 0 ? opt->threads : omp_get_max_threads());
 	//the molecule, the orbital basis and the SCF solver
-	occ::qm::HartreeFock hf = setup_system();
+	const bite::Basis ao = setup_system();
 	//DW, phase and anomalous dispersion factors, the integration grid with its AO values and the RI partition
-	setup_structure_factors(hf);
+	setup_structure_factors(ao);
 	//NOSPHERA2_XCW_RCHECK=<fchk>: scale, extinction and R1 of that converged wavefunction against this model and
 	//data, its F_calc in rcheck_Fcalc.txt, then stop; no integrals, no SCF
 	if (const char* rc = tuning("NOSPHERA2_XCW_RCHECK")) {
-		const occ::qm::Wavefunction w = occ::qm::Wavefunction::load(rc);
-		weight_D_fit_ = spin_summed(w.mo.D);
+		weight_D_fit_ = spin_summed(dusk_guess_from_fchk(rc, ao));
 		sf.XG.refresh = true;
 		sf.calc_F_calc(weight_D_fit_);
 		sf.XG.refresh = false;
@@ -875,11 +806,10 @@ void XCW_wrapper::run() {
 		sf.write_F_calc("rcheck_Fcalc.txt");
 		return;
 	}
-	//the stored two-electron integrals and the density-fitted Hessian products of the SCF; dusk makes its own
-	if (!dusk_) setup_scf_integrals(hf);
-	occ::qm::Wavefunction last_wfn, prev_wfn;
-	bool has_guess = read_start_guess(last_wfn);
-	const occ::Mat S_ao = hf.compute_overlap_matrix();
+	dusk::Wavefunction last_wfn, prev_wfn;
+	bool has_guess = read_start_guess(last_wfn, ao);
+	Mat S_ao(ao.nbf(), ao.nbf());
+	bite::overlap(ao, S_ao.data());
 	std::cout << "More detailed output in SCF.log file..." << std::endl;
 	if (opt->xcw_settings.XWR_type == 2) {
 		std::cout << "XCW: fitting against the 1/|H|^2-weighted residual self-energy criterion "
@@ -897,18 +827,18 @@ void XCW_wrapper::run() {
 	const int max_extra_steps = opt->xcw_settings.num_xcw_steps;
 	for (int step = 0; step < planned_steps; step++) {
 		const double lambda = step * opt->xcw_settings.xcw_step_size + opt->xcw_settings.xcw_start_value;
-		occ::qm::Wavefunction wfn = last_wfn;
+		dusk::Wavefunction wfn = last_wfn;
 		if (opt->xcw_extrapolate && have_prev)
-			extrapolate_orbitals(wfn.mo, prev_wfn.mo, S_ao, (lambda - last_lambda) / (last_lambda - prev_lambda));
+			extrapolate_orbitals(wfn, prev_wfn, S_ao, (lambda - last_lambda) / (last_lambda - prev_lambda));
 		//one SCF at this lambda and, when it converged, its row and its files
-		bool converged = run_lambda(hf, lambda, wfn, has_guess, true);
+		bool converged = run_lambda(lambda, wfn, has_guess, true);
 		//after the first step, so that density-following shares are the scheme's
 		if (step == 0 && converged && tuning("NOSPHERA2_XCW_ADJOINT_CHECK"))
 			sf.check_adjoint();
-		if (step == 0 && converged && dusk_ && tuning("NOSPHERA2_DUSK_FD_CHECK"))
+		if (step == 0 && converged && tuning("NOSPHERA2_DUSK_FD_CHECK"))
 			dusk_->fd_check(wfn, std::cout);
 		if (!converged && step > 0)
-			converged = approach_lambda(hf, lambda, min_lambda_step, last_lambda, last_wfn, wfn);
+			converged = approach_lambda(lambda, min_lambda_step, last_lambda, last_wfn, wfn);
 		if (!converged) {
 			//step 0 has no converged neighbour to continue from, so it is not retried
 			std::ostringstream why;
@@ -941,7 +871,6 @@ void XCW_wrapper::run() {
 	xcw_grid_gpu_release();
 	sf.XG.on_device = false;
 #endif
-	scf_solver.release_device();
 	//the model summary of the last converged step; the (all) values only where the fit set leaves reflections out
 	{
 		const XCW_log_writer::values& v = last_row_;

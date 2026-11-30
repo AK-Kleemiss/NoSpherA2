@@ -45,7 +45,7 @@ jobs:
           cmake --build --preset release-linux -j2
       # ctest keeps no results and a run costs ~25 min here, so the last green run's inputs are stamped in build/:
       # everything in bin/ (both executables and their runtime libraries), every tracked file except docs, Markdown,
-      # .vscode and the other workflows (tests read Src/, NEW_TEST/ and occ/share too), and the ArmPL path.
+      # .vscode and the other workflows (tests read Src/ and NEW_TEST/ too), and the ArmPL path.
       - name: test
         env:
           TMPDIR: ${{ runner.temp }}

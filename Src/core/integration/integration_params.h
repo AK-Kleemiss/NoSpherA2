@@ -2,6 +2,17 @@
 #include "convenience.h"
 #include "wfn_class.h"
 
+//libcint slot layout of _atm and _bas
+#define ATM_SLOTS 6
+#define PTR_COORD 1
+#define BAS_SLOTS 8
+#define ATOM_OF 0
+#define ANG_OF 1
+#define NPRIM_OF 2
+#define NCTR_OF 3
+#define PTR_EXP 5
+#define PTR_COEFF 6
+
 //Temporary basis set format
 struct LibCintBasis {
 	vec coefficients;

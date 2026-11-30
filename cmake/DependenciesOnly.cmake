@@ -5,9 +5,9 @@ enable_googletests()
 
 add_custom_target(NoSpherA2Dependencies ALL
     DEPENDS
-        cint
-        tbb
-        occ_main
+        bite
+        dusk
+        xc
         gtest
         BasisSetConverter
         cargo-build-featomic

@@ -22,13 +22,11 @@
 #include "core/NoSpherA2.h"
 #include "core/properties/isosurface.h"
 #include "core/base/npy.h"
-#include "core/integration/libCintMain.h"
+#include "core/integration/gto_integrals.h"
 #include "core/base/throughput.h"
 #include "core/tsc/tsc_label_converter.h"
 #include "core/base/sphere_lebedev_rule.h"
-#include <occ/qm/hf.h>
-#include <occ/qm/scf.h>
-#include <spdlog/spdlog.h>
+#include "solid_harmonic_ref.h"
 #undef I
 #ifdef NOSPHERA2_USE_GPU
 #include "core/gpu/blas_gpu.h"
@@ -794,28 +792,22 @@ namespace NoSpherA2UnitTests
 		EXPECT_DOUBLE_EQ(constants::sph2cart(10)[65 * 21 + 19], 0.59362791713657326);
 	}
 
-	//Lukas Seifert's derivation: libcint's c2s with ORCA's phase for |m| = 3, 4, 7, 8 over ORCA's angular norm, which drops sqrt((2l-1)(2l-3)) from l = 5 on;
-	//the phase is orca_pure_sign_flips, which every gbw/fchk/OCC conversion uses, so this pins it against libcint
-	TEST(Sph2CartTests, MatchesLibcintWithOrcaPhase)
+	//Lukas Seifert's derivation: libcint's c2s (the real solid harmonics) with ORCA's phase for |m| = 3, 4, 7, 8 over ORCA's angular norm, which drops
+	//sqrt((2l-1)(2l-3)) from l = 5 on; the phase is orca_pure_sign_flips, which every gbw/fchk conversion uses
+	TEST(Sph2CartTests, MatchesSolidHarmonicsWithOrcaPhase)
 	{
 		for (int l = 2; l <= 10; l++)
 		{
 			const int nc = constants::n_cart(l), nsph = constants::n_spher(l);
-			vec identity(nc * nc, 0.0), sph(nsph * nc, 0.0);
-			for (int i = 0; i < nc; i++) identity[i + nc * i] = 1.0;
-			libcint::CINTc2s_bra_sph(sph.data(), nc, identity.data(), l);
 			const double norm = l == 2 ? 0.5 * std::sqrt(15.0 / constants::PI) : l == 3 ? 0.5 * std::sqrt(105.0 / constants::PI) : l == 4 ? 1.5 * std::sqrt(35.0 / constants::PI) : 0.5 * std::sqrt((2.0 * l + 1.0) / constants::PI);
 			for (int cart = 0; cart < nc; cart++)
 			{
 				int e[3];
 				constants::type2vector(constants::first_type[l] + cart, e);
-				int lc = 0;
-				for (int lx = l; lx > e[0]; lx--) lc += l - lx + 1;
-				lc += l - e[0] - e[1];
 				for (int m = -l; m <= l; m++)
 				{
 					const double phase = orca_pure_sign_flips(m) ? -1.0 : 1.0;
-					EXPECT_NEAR(constants::sph2cart(l)[cart * nsph + (m == 0 ? 0 : m > 0 ? 2 * m - 1 : -2 * m)], phase / norm * sph[(m + l) + nsph * lc], 1e-12) << "l " << l << " cart " << cart << " m " << m;
+					EXPECT_NEAR(constants::sph2cart(l)[cart * nsph + (m == 0 ? 0 : m > 0 ? 2 * m - 1 : -2 * m)], phase / norm * nos_test_solid_harmonic(l, m, e[1], e[2]), 1e-12) << "l " << l << " cart " << cart << " m " << m;
 				}
 			}
 		}
@@ -823,7 +815,7 @@ namespace NoSpherA2UnitTests
 
 	//a spherical-coefficient wavefunction built through push_back_spherical_shell against the same MOs summed
 	//directly as sum_m c_m R_lm(d) exp(-a r^2) with R_lm = phase/K_l * r^l * spherical_harmonic(d/r) (the ORCA convention
-	//of MatchesLibcintWithOrcaPhase); gradient and Laplacian against central differences of that reference
+	//of MatchesSolidHarmonicsWithOrcaPhase); gradient and Laplacian against central differences of that reference
 	TEST(Sph2CartTests, SphericalCoefficientsRoundTripThroughTheCartesianWavefunction)
 	{
 		const std::array<std::array<double, 3>, 2> centres{ { { 0.1, -0.2, 0.3 }, { 1.7, 0.4, -0.9 } } };

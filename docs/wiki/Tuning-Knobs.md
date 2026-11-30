@@ -36,20 +36,15 @@ first two columns are also the table `-tune list` prints (`documented_knobs` in
 | Knob | Default | Effect | Source |
 | --- | --- | --- | --- |
 | `NOSPHERA2_XCW_RCHECK=<fchk>` | unset | Scale, extinction and R1 of that converged wavefunction against this model and data, its F_calc in `rcheck_Fcalc.txt`, then stop: no integrals, no SCF. | `XCW_wrapper.cpp` |
-| `NOSPHERA2_XCW_ERI_NO_BUDGET` | off | Store the two-electron integrals whatever `-mem` leaves. | `XCW_wrapper.cpp` |
-| `NOSPHERA2_ERI_DYNAMIC` | off | The stored-integral Fock build hands rows out dynamically, longest first. J and K then vary at round-off (1e-15 relative) between runs; the default fixed cyclic order is bit for bit reproducible at a given thread count. No gain measured. | `stored_eri.cpp` |
 | `NOSPHERA2_XCW_ADJOINT_CHECK` | off | Check the grid transform against its adjoint at a random symmetric D, after the first converged step. | `XCW_wrapper.cpp` |
-| `NOSPHERA2_DUSK_FD_CHECK` | off | With `scf_backend dusk`: dE_p/dD and the response of the XCW perturbation against central differences along four random symmetric directions, after the first converged step. | `XCW_wrapper.cpp` |
-| `NOSPHERA2_DUSK_WARM_TRAH` | on (dusk default) | With `scf_backend dusk`: a lambda step started from the previous orbitals goes straight to the second-order solver (occ's behaviour); `=0` starts it under DIIS. | `XCW_wrapper.cpp` |
-| `NOSPHERA2_DUSK_VERBOSE` | 0 (silent) | With `scf_backend dusk`: dusk's verbosity, 1 its iteration lines and solver messages (hand-overs, damping, confirmation, stability) on the console, 2 also its timers. | `XCW_wrapper.cpp` |
+| `NOSPHERA2_DUSK_FD_CHECK` | off | dE_p/dD and the response of the XCW perturbation against central differences along four random symmetric directions, after the first converged step. | `XCW_wrapper.cpp` |
+| `NOSPHERA2_DUSK_WARM_TRAH` | on (dusk default) | A lambda step started from the previous orbitals goes straight to the second-order solver; `=0` starts it under DIIS. | `XCW_wrapper.cpp` |
+| `NOSPHERA2_DUSK_VERBOSE` | 0 (silent) | dusk's verbosity, 1 its iteration lines and solver messages (hand-overs, damping, confirmation, stability) on the console, 2 also its timers. | `XCW_wrapper.cpp` |
 | `NOSPHERA2_XCW_TSHB_FIT` | off | With `-xcw_partition ri -tshb`: fit the density anew for the `.tshb` instead of reusing the partition's own fit. | `XCW_wrapper.cpp` |
 | `NOSPHERA2_XCW_TSHB_TABLE` | off | Write the `.tscb` table beside the `.tshb`, to compare the two. | `XCW_wrapper.cpp` |
 | `NOSPHERA2_XCW_TSCB_BY_F` | off | Match the grid route's table columns to the scatterers by the closest f instead of by atom id or label. | `structure_factors.cpp` |
 | `NOSPHERA2_DEBUG_ASYMFACT` | off | Print the deleted symmetry operations, the surviving ones and every atom's symmetry factor. | `structure_factors.cpp` |
 | `NOSPHERA2_NO_INVERSION_SCREENING` | off | Integrate both h and -h instead of taking -h as the conjugate. | `structure_factors.cpp` |
-| `NOSPHERA2_SOSCF_START` | `3.3e-3` | DIIS error below which a cold start hands its orbitals to SOSCF (or TRAH under `nososcf`). | `SCF_solver.cpp` |
-| `NOSPHERA2_TRAH_FIRST_TRUST` | unset | Trust radius of the first TRAH step of a run, instead of the one the last run reached. | `SCF_solver.cpp` |
-| `NOSPHERA2_TRAH_FIRST_TOL` | `1` | Factor on the micro-iteration tolerance of the first TRAH step of a run. | `SCF_solver.cpp` |
 
 ### XCW grid partition
 
@@ -92,8 +87,8 @@ first two columns are also the table `-tune list` prints (`documented_knobs` in
 
 | Knob | Default | Effect | Source |
 | --- | --- | --- | --- |
-| `NOS_RI_SCREEN` | `3e-7` | Screening threshold of the three-centre integrals; `0` evaluates every shell triple. | `libCintMain.cpp` |
-| `NOS_RI_FAR` | `1e-14` | erfc overlap below which an auxiliary shell is treated as a point multipole (far field); `0` turns the far field off. | `libCintMain.cpp` |
+| `NOS_RI_SCREEN` | `3e-7` | Screening threshold of the three-centre integrals; `0` evaluates every shell triple. | `gto_integrals.cpp` |
+| `NOS_RI_FAR` | `1e-14` | erfc overlap below which an auxiliary shell is treated as a point multipole (far field); `0` turns the far field off. | `gto_integrals.cpp` |
 | `NOSPHERA2_RI_ROWS_NOCUT` | off | Evaluate every shell for the RI rows (the reference the equivalence test compares against). | `integrator.cpp` |
 | `NOSPHERA2_RI_PENALTY_LOOP` | off | Add the penalty rows one by one (`add_penalty_row`) instead of collected; both give the same H to the last bit. | `integrator.cpp` |
 
@@ -156,11 +151,11 @@ first two columns are also the table `-tune list` prints (`documented_knobs` in
 | `NOS_RGBI_GROUP_LP` | `0.99` | RGBI groups drop ionic pairs as lone pairs above this, in (0, 2). | `rgbi.cpp` |
 | `NOS_RGBI_PAIR_LP` | `0.999` | RGBI atom pairs drop ionic pairs as lone pairs above this, in (0, 2). | `rgbi.cpp` |
 | `NOS_RGBI_NONREL_FREEATOM` | off | Non-relativistic free atoms instead of sf-X2C-1e for all-electron atoms (comparison only). | `rgbi.cpp` |
-| `NOS_RGBI_FREE_ATOM_MAXITER=<n>` | occ's default | Cap the free-atom SCF iterations, so the unconverged warning is testable. | `rgbi.cpp` |
+| `NOS_RGBI_FREE_ATOM_MAXITER=<n>` | DUSK's default | Cap the free-atom SCF iterations, so the unconverged warning is testable. | `rgbi.cpp` |
 | `NOS_RGBI_NO_FREEATOM_CACHE` | off | Recompute every free atom, neither reading nor writing either cache. | `rgbi.cpp` |
 | `NOS_FREEATOM_CACHE_DIR=<dir>` | `~/.cache/NoSpherA2/free_atom_cache` | Directory of the free-atom disk cache; empty or `off` disables the disk cache alone. | `rgbi.cpp` |
-| `NOS_RGBI_PARALLEL_FREEATOM` | off | Compute the free-atom SCFs concurrently up front; the serial loop then finds them cached. Opt-in because occ's SCF is not shown re-entrant. | `rgbi.cpp` |
-| `NOS_RGBI_NO_PIN` | off | Do not pin occ to one thread for the free atoms (measures the pin's cost; open shells may then vary). | `rgbi.cpp` |
+| `NOS_RGBI_PARALLEL_FREEATOM` | off | Compute the free-atom SCFs concurrently up front; the serial loop then finds them cached. Opt-in because DUSK's SCF is not shown re-entrant. | `rgbi.cpp` |
+| `NOS_RGBI_NO_PIN` | off | Let DUSK take the OpenMP default instead of one thread per free-atom SCF (measures the pin's cost; open shells may then vary). | `rgbi.cpp` |
 | `NOS_RGBI_DEBUG` | off | One line per free atom: cache hits, SCF energies, timings. | `rgbi.cpp` |
 | `NBO_BOND_FLOOR` | `0.15` | Minority-centre share below which a two-centre NBO candidate is no bond. | `nbo.cpp` |
 | `NBO_JSON_DIGITS` | `10` | Significant digits in the NBO JSON, 1 to 20. | `nbo_run.cpp` |

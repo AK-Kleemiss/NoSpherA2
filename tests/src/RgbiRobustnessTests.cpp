@@ -3,8 +3,6 @@
 #include "core/wfn/wfn_class.h"
 #include "core/analysis/bondwise_analysis.h"
 
-#include <occ/core/parallel.h>
-
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -172,8 +170,7 @@ TEST(RgbiRobustnessTests, CeriumFreeAtomRunsAndIsNotFallenBackOn)
 	//AFreeAtomThatRunsOutOfIterationsSaysSo checks on water.
 }
 
-//occ does not throw when an SCF runs out of iterations (scf_impl.h logs at error level and returns the last
-//energy), so RGBI warns itself. NOS_RGBI_FREE_ATOM_MAXITER caps the iterations so the warning is checked on
+//DUSK does not throw when an SCF runs out of iterations (it returns the last energy), so RGBI warns itself. NOS_RGBI_FREE_ATOM_MAXITER caps the iterations so the warning is checked on
 //water, in both directions: a warning that is always printed is not a warning.
 TEST(RgbiRobustnessTests, AFreeAtomThatRunsOutOfIterationsSaysSo)
 {
@@ -256,31 +253,6 @@ TEST(RgbiRobustnessTests, TontoWaterRobyGouldNumbersAreReproduced)
 	EXPECT_EQ(rows, 2); //O-H1 and O-H2
 }
 
-//The free-atom SCFs are pinned to one TBB thread, and the guard must restore the process as it found it or
-//every later occ user in the binary stays serial. Before any tbb::global_control exists get_num_threads()
-//already answers 1, so restoring "what get_num_threads() said" would install a control at 1 for good.
-TEST(RgbiRobustnessTests, TheAnalysisLeavesOccsThreadCountAsItFoundIt)
-{
-	const auto p = water_he_fixture();
-	if (p.empty())
-		GTEST_SKIP() << "tests/TFVC/water.gbw not found";
-
-	//case 1: a caller who had asked for a thread count gets that count back
-	occ::parallel::set_num_threads(3);
-	(void)rgbi_ano_output(false);
-	EXPECT_EQ(occ::parallel::get_num_threads(), 3);
-
-	//case 2: a caller who never set one is left without a control at all, not pinned to 1
-	occ::parallel::shutdown_tbb();
-	occ::parallel::nthreads = 4; //bookkeeping says 4, no control installed - occ's own starting state
-	(void)rgbi_ano_output(false);
-	EXPECT_EQ(occ::parallel::get_tbb_control(), nullptr);
-	EXPECT_EQ(occ::parallel::get_num_threads(), 4);
-
-	occ::parallel::shutdown_tbb();
-	occ::parallel::nthreads = 1;
-}
-
 //Inversion-related Au, Br and P centres must retain matching RGBI populations and bond indices.
 TEST(RgbiRobustnessTests, SymmetryEquivalentGoldCentresAgreeWithinPrintedPrecision)
 {
@@ -294,7 +266,7 @@ TEST(RgbiRobustnessTests, SymmetryEquivalentGoldCentresAgreeWithinPrintedPrecisi
 		Roby_information roby(wavy, {}, true, true, false, false);
 		out = cap.str();
 	}
-	//occ has no ECP potential, so the ECP golds take the molecular local orbitals instead of a free atom
+	//DUSK gets no ECP potential for a free atom, so the ECP golds take the molecular local orbitals instead of a free atom
 	EXPECT_NE(out.find("used molecular local-orbital fallback for 2/53 atoms (0, 1)."), std::string::npos);
 
 	//the three orbits of the inversion centre: 0<->1 (Au), 2<->3 (Br), 4<->5 (P)
@@ -394,7 +366,7 @@ TEST(RgbiRobustnessTests, IdenticalCentresShareOneFreeAtomScf)
 }
 
 //The distinct free-atom SCFs are independent, so NOS_RGBI_PARALLEL_FREEATOM runs them up front and
-//concurrently. occ's SCF is not documented re-entrant, so the assertion is that the answer did not move, not
+//concurrently. DUSK's SCF is not documented re-entrant, so the assertion is that the answer did not move, not
 //that it is faster. The serial arm runs with the cache off: with it on, the serial arm fills the cache, the
 //warm pass runs no SCF, and the parallel arm is compared with itself. The comparison is over the 14-digit
 //NOS_RGBI_DEBUG lines (sumD, normD, SCF energy), as a three-decimal bond table hides a 1e-7 change in an
@@ -463,12 +435,10 @@ TEST(RgbiRobustnessTests, WarmingTheFreeAtomCacheInParallelDoesNotChangeTheAnswe
 		<< table(serial) << "\nparallel:\n" << table(parallel);
 }
 
-//The determinism guard's effect, asserted directly. occ declares `inline int nthreads = 1` and installs no
-//tbb::global_control until set_num_threads is called, so a guard that skips the call when get_num_threads()
-//already reads 1 installs nothing and the reductions run across every core. That moves norm(D) only at
-//roundoff and only in some runs, below every printed digit, so the observable is the pin itself;
-//NOS_RGBI_NO_PIN turns it off and makes this red.
-TEST(RgbiRobustnessTests, EveryFreeAtomScfRunsWithOccPinnedForReal)
+//The determinism guard's effect, asserted directly: an unpinned free-atom SCF moves norm(D) only at roundoff and
+//only in some runs, below every printed digit, so the observable is the pin itself; NOS_RGBI_NO_PIN turns it off
+//and makes this red.
+TEST(RgbiRobustnessTests, EveryFreeAtomScfRunsPinnedToOneThread)
 {
 	const auto p = water_he_fixture();
 	if (p.empty())
@@ -503,14 +473,8 @@ TEST(RgbiRobustnessTests, EveryFreeAtomScfRunsWithOccPinnedForReal)
 		<< "4 centres with the cache disabled must run 4 free-atom SCFs, so this test is looking at "
 		"nothing if it does not see 4 of them:\n" << out;
 	EXPECT_EQ(pinned, starts)
-		<< pinned << " of " << starts << " free-atom SCFs began with a tbb::global_control admitting "
-		"one thread. The rest ran their reductions concurrently, and the free-atom density they return "
+		<< pinned << " of " << starts << " free-atom SCFs began with more than one DUSK thread. The rest ran their reductions concurrently, and the free-atom density they return "
 		"is then reproducible only to the digits a bond table prints:\n" << out;
-
-	//And the guard still has to put occ back: an assertion that it engaged is worth nothing if the
-	//way it engaged leaves the rest of the binary pinned to one thread.
-	EXPECT_EQ(occ::parallel::get_tbb_control(), nullptr)
-		<< "the analysis left a TBB control behind, so every later occ user in this process is serial";
 }
 
 //RGBI refuses shells beyond h, as its O_h symmetrization has no transform for them. The decision needs only

@@ -42,7 +42,7 @@ Each run writes `<stem>.eqc_log` (and the same sections into
 
 **Terms per wavefunction**, in eV, one row each for the parent and every
 fragment: n, E, n·X̄, Vnn and Eee, the SCF iterations, the iterations from
-occ's own guess (only with `-eqc_cold`) and where the wavefunction came from.
+DUSK's own guess (only with `-eqc_cold`) and where the wavefunction came from.
 
 **Fragments → parent**, products minus reactants, in eV:
 
@@ -65,10 +65,10 @@ The `eqc_ethane` integration test (ORCA 6.1 HF/def2-SVP gbw, Mode 1):
     NoSpherA2 -eqc ethane.gbw -eqc_frag 0,2-4 0 2 1,5-7 0 2
 
     Delta E               -3.694453
-    Delta(nX-bar)         -2.197440
-    Delta(Vnn-Eee)        -1.497013
-    Q                      0.189589
-    Covalency (%)         59.479440
+    Delta(nX-bar)         -2.197439
+    Delta(Vnn-Eee)        -1.497015
+    Q                      0.189588
+    Covalency (%)         59.479403
 
 The C–C bond is 3.69 eV (HF, no correlation, no relaxation of the methyl
 geometry); 2.20 eV of it comes from the electrons being more tightly bound
@@ -81,16 +81,16 @@ The heterolytic split of CH3F into CH3⁺ and F⁻ (`eqc_ch3f_pbe0`, PBE0/def2-S
 have opposite signs: ΔE −14.76 eV is the small difference of Δ(n·X̄)
 −79.52 eV and Δ(Vnn − Eee) +64.76 eV, so Q is 9.78 and the covalency 55 %.
 The same reaction from ORCA's own wfx files in Mode 2 (`eqc_ch3f_wfx`,
-`-eqc_wfn parent.wfx ch3p.wfx fm.wfx`) gives ΔE −14.7564 against −14.7566 eV;
-the parent energies of occ and ORCA already differ by 2e-4 hartree (their DFT grids).
+`-eqc_wfn parent.wfx ch3p.wfx fm.wfx`) gives ΔE −14.7564 against −14.7567 eV;
+the parent energies of DUSK and ORCA already differ by 2e-4 hartree (their DFT grids).
 
 ## The two modes
 
 **Mode 1** (`-eqc <gbw> -eqc_frag <atoms> <charge> <mult> ...`). Every term
-comes from one program, occ, at one level of theory:
+comes from one program, DUSK, at one level of theory:
 
-1. the ORCA gbw is read and occ re-converges the parent from its orbitals
-   (the log prints E(occ) at the gbw orbitals, the iterations needed and, if
+1. the ORCA gbw is read and DUSK re-converges the parent from its orbitals
+   (the log prints E(DUSK) at the gbw orbitals, the iterations needed and, if
    `<stem>.out` sits beside the gbw, E(ORCA) for comparison);
 2. each fragment, with the charge and multiplicity you give, is converged
    from the block of the parent's density on its atoms.
@@ -98,10 +98,12 @@ comes from one program, occ, at one level of theory:
 The fragments keep the parent's geometry: ΔE is a bond energy at fixed
 nuclei, not a reaction energy with relaxed fragments. Starting from the
 parent's density puts each fragment in the state that is adiabatically
-connected to the bond; `-eqc_cold` additionally converges from occ's own
+connected to the bond; `-eqc_cold` additionally converges from DUSK's own
 guess, and a different iteration count there is a hint to check the
 fragment state. `-eqc_method` must name the method the gbw was made with
-(`hf` or a functional), and `-eqc_basis` is needed when the gbw uses ECPs.
+(`hf` or a functional, by its libxc name or a DUSK alias such as `pbe0`), and
+`-eqc_basis` is needed when the gbw uses ECPs; it loads `<name>.gbs` and its
+ECPs from DUSK's basis directory (`DUSK_BASIS_DIR`, else `dusk/data/basis`).
 
 **Mode 2** (`-eqc_wfn <parent> <frag> <frag> ...`). Nothing is converged;
 E, the orbital energies and the geometry are read from the files, so the

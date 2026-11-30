@@ -216,12 +216,6 @@ namespace
 			s << std::setw(2) << static_cast<int>(hash[i]);
 		return s.str();
 	}
-
-	bool valid_occ_dir(const std::filesystem::path& p)
-	{
-		return std::filesystem::is_directory(p) && std::filesystem::is_directory(p / "basis") &&
-			std::filesystem::is_directory(p / "methods");
-	}
 }
 
 //---------------------------------------------------------------- CIF readers
@@ -585,31 +579,6 @@ TEST(ConvenienceCoverageProcessTests, CopyFileCopiesBytes)
 TEST(ConvenienceCoverageProcessTests, AvailableMemoryIsPositive)
 {
 	EXPECT_GT(available_memory_bytes(), 0u);
-}
-
-TEST(ConvenienceCoverageProcessTests, EnsureOccDataPathAcceptsValidEnvironmentOrSearchesTheExeDirectory)
-{
-	const char* env = std::getenv("OCC_DATA_PATH");
-	if (env != nullptr && valid_occ_dir(env))
-	{
-		//ctest sets a valid path; the early return needs no executable
-		EXPECT_TRUE(ensure_occ_data_path("no_such_program"));
-		EXPECT_TRUE(ensure_occ_data_path(nullptr));
-		return;
-	}
-	ScratchDir scratch("occ_data");
-	const std::string exe = scratch.file("NoSpherA2.exe").string();
-	//nothing valid next to the executable
-	EXPECT_FALSE(ensure_occ_data_path(exe.c_str()));
-	//exe_dir/occ/share is the second candidate
-	std::filesystem::create_directories(scratch.file("occ") / "share" / "basis");
-	std::filesystem::create_directories(scratch.file("occ") / "share" / "methods");
-	EXPECT_TRUE(ensure_occ_data_path(exe.c_str()));
-	const char* set = std::getenv("OCC_DATA_PATH");
-	ASSERT_NE(set, nullptr);
-	EXPECT_EQ(std::filesystem::path(set), scratch.file("occ") / "share");
-	//and now the environment alone satisfies it
-	EXPECT_TRUE(ensure_occ_data_path(nullptr));
 }
 
 //---------------------------------------------------------------- option digestion

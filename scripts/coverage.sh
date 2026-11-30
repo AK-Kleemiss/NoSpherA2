@@ -9,7 +9,7 @@ build=${1:-$src/build/coverage-linux}
 cmake --preset release-linux -S "$src" -B "$build" -DNOSPHERA2_COVERAGE=ON -DNOSPHERA2_BUILD_TESTS=ON -DNOSPHERA2_GPU_AUTO=OFF
 cmake --build "$build" -j "${JOBS:-12}"
 find "$build" -name '*.gcda' -delete
-(cd "$build" && OCC_DATA_PATH="$src/occ/share" ctest -j "${CTEST_PARALLEL_LEVEL:-4}" --output-on-failure) || true
+(cd "$build" && ctest -j "${CTEST_PARALLEL_LEVEL:-4}" --output-on-failure) || true
 mkdir -p "$build/coverage"
 gcovr -r "$src" --object-directory "$build" --gcov-ignore-parse-errors suspicious_hits.warn_once_per_file \
     --filter "$src/Src/" --filter "$src/app/" \

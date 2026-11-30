@@ -583,7 +583,7 @@ cube calc_cube_ML(const vec& data, WFN& dummy, const int& atom_nr)
 };
 
 #include "integrator.h"
-#include "libCintMain.h"
+#include "gto_integrals.h"
 #include "nos_math.h"
 #include "npy.h"
 void create_SALTED_training_data(const WFN& orbital, const WFN& aux, const options& opts) {
@@ -603,7 +603,7 @@ void create_SALTED_training_data(const WFN& orbital, const WFN& aux, const optio
 
 	vec overlap;
 	Int_Params aux_basis(aux);
-	compute2C<Overlap2C_SPH>(aux_basis, overlap);
+	compute2C(Int2C::Overlap_SPH, aux_basis, overlap);
 	const int nao_max = aux_basis.get_nao();
 
 	dMatrix1 coefs_vec(coefs.size());

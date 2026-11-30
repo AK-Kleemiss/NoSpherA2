@@ -20,17 +20,7 @@
 #pragma GCC diagnostic ignored "-Wignored-attributes"
 #endif
 
-#define HAVE_ECPINT 1
-#include <occ/main/occ_scf.h>
-#include <occ/gto/gto.h>
-#include <occ/core/parallel.h>
-#include <occ/qm/io/conversion.h>
-#include <occ/io/occ_input.h>
-#include <occ/qm/wavefunction.h>
-#include <occ/io/xyz.h>
-#include <occ/core/molecule.h>
-#include <occ/qm/scf.h>
-#include <occ/qm/scf_impl.h>
+#include <Eigen/Dense>
 #if defined(__GNUC__) && !defined(__clang__)
 #pragma GCC diagnostic pop
 #endif
@@ -102,6 +92,14 @@ inline int nsa2_cluster_threads(int num) {
 #include <limits>
 #include <cstdio>
 #include <ranges>
+#include <variant>
+#include <optional>
+#include <span>
+#include <mutex>
+#include <thread>
+#include <random>
+#include <unordered_map>
+#include <unordered_set>
 #ifdef __SSE2__
 #include <emmintrin.h>
 #endif

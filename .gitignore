@@ -87,6 +87,7 @@ I_tensor
 tests/P1_test/NA2_*.wfn
 tests/P1_test/p1_i.bin
 tests/P1_test/p1_eri.bin
+tests/P1_test/p1_eri.bin.dusk
 
 # fchk_conversion leftover, byte-identical to the tracked good.fchk.
 tests/NiP3_fchk/in.fchk

@@ -10,9 +10,8 @@ This Software is published with BSD-2 clause license.
 Calculating WFN from input file:                               water_mp2.toml
 MP2 density (relaxed, Z-vector), exact integrals
   correlated: 5 occupied, 19 virtual; frozen core: 0 orbitals
-  E(MP2 correlation) = -0.2040035650
-  Z-vector equations converged in 10 iterations
-  natural occupations: 1.999907 1.987052 1.974126 1.970591 1.968622 0.023097 0.020887 0.017309 ...
+  E(MP2 correlation) = -0.2040035501
+  natural occupations: 1.999907 1.987052 1.974126 1.970590 1.968622 0.023097 0.020887 0.017309 ...
   sum of occupations: 10.00000000, smallest 3.068e-05
  done!
 Number of atoms in Wavefunction file: 3 Number of MOs: 24

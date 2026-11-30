@@ -22,13 +22,13 @@
 #include "core/NoSpherA2.h"
 #include "core/properties/isosurface.h"
 #include "core/base/npy.h"
-#include "core/integration/libCintMain.h"
+#include "core/integration/gto_integrals.h"
 #include "core/base/throughput.h"
 #include "core/tsc/tsc_label_converter.h"
 #include "core/base/sphere_lebedev_rule.h"
-#include <occ/qm/hf.h>
-#include <occ/qm/scf.h>
-#include <spdlog/spdlog.h>
+#include "core/wfn/wfn_dusk.h"
+#include "core/base/eigen_types.h"
+#include <bite/drivers.hpp>
 #undef I
 #ifdef NOSPHERA2_USE_GPU
 #include "core/gpu/blas_gpu.h"
@@ -180,46 +180,42 @@ namespace NoSpherA2UnitTests
 			EXPECT_NEAR(res.overall_charges[PartitionResults::S_BECKE], wave.get_nr_electrons(), 1e-3) << angle;
 		}
 	}
-	//H2 in a made-up spherical basis with one primitive per l, converted through the OCC constructor: every MO keeps
-	//unit norm and stays orthogonal to the others under the analytic primitive overlap, which pins the sph2cart tables,
-	//the |m| phase flips and the type order for every l at once. OCC's Hartree-Fock provides the MOs up to h; beyond
-	//that libcint's Rys quadrature breaks down on MSVC (12 roots and up), so the l = 10 MOs are OCC's overlap matrix
-	//Loewdin-orthonormalised with the lowest one doubly occupied
-	static WFN occ_h2(const int lmax)
+	//H2 (positions in bohr) with the same shells per l on both atoms, one per primitive set, normalised to one
+	static dusk::Input h2_input(const int lmax, const d3& A, const d3& B, const std::function<dusk::BasisShell(int)>& shell)
 	{
-		spdlog::set_level(spdlog::level::err);
-		const std::vector<occ::core::Atom> atoms{ { 1, 0.0, 0.0, -0.7 }, { 1, 0.0, 0.0, 0.7 } };
-		std::vector<occ::gto::Shell> shells;
-		for (const auto& at : atoms)
-			for (int l = 0; l <= lmax; l++)
-			{
-				shells.emplace_back(l, vec{ l == 0 ? 1.2 : 0.8 + 0.1 * l }, vec2{ { 1.0 } }, std::array<double, 3>{ at.x, at.y, at.z });
-				shells.back().kind = occ::gto::Shell::Kind::Spherical;
-				shells.back().incorporate_shell_norm();
-			}
-		occ::gto::AOBasis basis(atoms, shells, "l" + std::to_string(lmax));
-		basis.set_pure(true);
-		occ::qm::HartreeFock hf(basis);
+		dusk::Input in;
+		in.atomic_numbers = { 1, 1 };
+		in.positions = { A, B };
+		for (int l = 0; l <= lmax; l++) in.basis.elements[1].push_back(shell(l));
+		in.options.reference = dusk::Reference::Restricted;
+		in.options.verbosity = 0;
+		return in;
+	}
+	//H2 in a made-up spherical basis with one primitive per l, converted through wfn_from_dusk: every MO keeps
+	//unit norm and stays orthogonal to the others under the analytic primitive overlap, which pins the sph2cart tables,
+	//the |m| phase flips and the type order for every l at once. DUSK's Hartree-Fock provides the MOs up to h; for
+	//l = 10 the MOs are bite's overlap matrix Loewdin-orthonormalised with the lowest one doubly occupied
+	static WFN dusk_h2(const int lmax)
+	{
+		const dusk::Input in = h2_input(lmax, { 0.0, 0.0, -0.7 }, { 0.0, 0.0, 0.7 }, [](const int l) { return dusk::BasisShell{ l, { l == 0 ? 1.2 : 0.8 + 0.1 * l }, { 1.0 }, 1 }; });
 		if (lmax <= 5)
 		{
-			occ::qm::SCF<occ::qm::HartreeFock> scf(hf, occ::qm::SpinorbitalKind::Restricted);
-			scf.set_charge_multiplicity(0, 1);
-			scf.compute_initial_guess();
-			scf.compute_scf_energy();
-			return WFN(scf.wavefunction(), false);
+			const dusk::Result r = dusk::make_scf(in).run();
+			EXPECT_TRUE(r.converged) << "lmax " << lmax;
+			return wfn_from_dusk(r, in);
 		}
-		occ::qm::Wavefunction wf;
-		wf.basis = basis;
-		wf.atoms = atoms;
-		wf.nbf = (int)basis.nbf();
-		wf.num_electrons = 2;
-		wf.mo.n_alpha = wf.mo.n_beta = 1;
-		wf.mo.n_ao = wf.nbf;
-		wf.mo.C = Eigen::SelfAdjointEigenSolver<occ::Mat>(hf.compute_overlap_matrix()).operatorInverseSqrt();
-		wf.mo.energies = occ::Vec::Zero(wf.nbf);
-		wf.mo.update_occupied_orbitals();
-		wf.mo.update_density_matrix();
-		return WFN(wf, false);
+		const vec S = bite::overlap(dusk_bite_basis(in));
+		const int n = static_cast<int>(std::lround(std::sqrt(double(S.size()))));
+		const Mat C = Eigen::SelfAdjointEigenSolver<Mat>(Eigen::Map<const Mat>(S.data(), n, n)).operatorInverseSqrt();
+		dusk::Result r;
+		dusk::Wavefunction& w = r.wfn;
+		w.nbf = w.nmo = n;
+		w.nalpha = w.nbeta = 1;
+		w.C[0] = dusk::Matrix(n, n);
+		for (int i = 0; i < n; i++)
+			for (int j = 0; j < n; j++) w.C[0](i, j) = C(i, j);
+		w.eps[0].assign(n, 0.0);
+		return wfn_from_dusk(r, in);
 	}
 
 	static void expect_orthonormal(const WFN& wave)
@@ -242,17 +238,17 @@ namespace NoSpherA2UnitTests
 		EXPECT_NEAR(electrons, 2.0, 1e-8);
 	}
 
-	TEST(OccHighAngularTests, HartreeFockMOsAreOrthonormalToH)
+	TEST(DuskHighAngularTests, HartreeFockMOsAreOrthonormalToH)
 	{
-		const WFN wave = occ_h2(5);
+		const WFN wave = dusk_h2(5);
 		EXPECT_EQ(wave.get_nex(), 2 * 56);
 		EXPECT_EQ(wave.get_nmo(), 2 * 36);
 		expect_orthonormal(wave);
 	}
 
-	TEST(OccHighAngularTests, LoewdinMOsAreOrthonormalToL10)
+	TEST(DuskHighAngularTests, LoewdinMOsAreOrthonormalToL10)
 	{
-		const WFN wave = occ_h2(10);
+		const WFN wave = dusk_h2(10);
 		EXPECT_EQ(wave.get_nex(), 2 * 286);
 		EXPECT_EQ(wave.get_nmo(), 2 * 121);
 		expect_orthonormal(wave);
@@ -353,42 +349,24 @@ namespace NoSpherA2UnitTests
 		EXPECT_EQ(b.get_nmo(), 47);
 		expect_same_density(a, b, 1e-6, "CuF2 i-function gbw vs its molden");
 	}
-	//OCC writes fchk in the Gaussian convention, so the reader's pure conventions are checked against the bridge for every l
-	//up to h, all in one basis that holds s to h on both atoms; from l = 6 libcint's Rys roots fail (nroots 12) inside occ's own HF
-	TEST(FormatConsistencyTests, OccFchkMatchesBridge)
+	//write_pure_fchk writes fchk in the Gaussian convention, so the reader's pure conventions are checked against the bridge for
+	//every l up to h, all in one basis that holds s to h on both atoms
+	TEST(FormatConsistencyTests, DuskFchkMatchesBridge)
 	{
-		spdlog::set_level(spdlog::level::err);
 		const int lmax = 5;
-		const std::vector<occ::core::Atom> atoms{ { 1, 0.0, 0.0, -0.7 }, { 1, 0.0, 0.3, 0.7 } };
-		std::vector<occ::gto::Shell> shells;
-		for (const auto& at : atoms)
-			for (int l = 0; l <= lmax; l++)
-			{
-				shells.emplace_back(l, vec{ 1.2, 0.5 + 0.1 * l }, vec2{ { 0.4, 0.7 } }, std::array<double, 3>{ at.x, at.y, at.z });
-				shells.back().kind = occ::gto::Shell::Kind::Spherical;
-				shells.back().incorporate_shell_norm();
-			}
-		occ::gto::AOBasis basis(atoms, shells, "test");
-		basis.set_pure(true);
-		occ::qm::HartreeFock hf(basis);
-		occ::qm::SCF<occ::qm::HartreeFock> scf(hf, occ::qm::SpinorbitalKind::Restricted);
-		scf.set_charge_multiplicity(0, 1);
-		scf.compute_initial_guess();
-		scf.compute_scf_energy();
-		occ::qm::Wavefunction wf = scf.wavefunction();
-		const auto tmp = std::filesystem::temp_directory_path() / ("nosphera2_occ_roundtrip_l" + std::to_string(lmax) + ".fchk");
-		{
-			occ::io::FchkWriter writer(tmp.string());
-			wf.save(writer);
-			writer.write();
-		}
-		expect_same_density(WFN(wf, false), WFN(tmp, false), 1e-6, "occ pure fchk lmax " + std::to_string(lmax));
+		const dusk::Input in = h2_input(lmax, { 0.0, 0.0, -0.7 }, { 0.0, 0.3, 0.7 }, [](const int l) { return dusk::BasisShell{ l, { 1.2, 0.5 + 0.1 * l }, { 0.4, 0.7 }, 1 }; });
+		const dusk::Result r = dusk::make_scf(in).run();
+		ASSERT_TRUE(r.converged);
+		const auto tmp = std::filesystem::temp_directory_path() / ("nosphera2_dusk_roundtrip_l" + std::to_string(lmax) + ".fchk");
+		write_pure_fchk(tmp, in, r.wfn, r.wfn.total_density(), r.energy);
+		expect_same_density(wfn_from_dusk(r, in), WFN(tmp, false), 1e-6, "dusk pure fchk lmax " + std::to_string(lmax));
+		std::filesystem::remove(tmp);
 	}
-	TEST(OccHighAngularTests, IntegratesElectronCountToL10)
+	TEST(DuskHighAngularTests, IntegratesElectronCountToL10)
 	{
 		for (const int lmax : { 5, 10 })
 		{
-			WFN wave = occ_h2(lmax);
+			WFN wave = dusk_h2(lmax);
 			wave.delete_unoccupied_MOs();
 			GridConfiguration config;
 			config.partition_type = PartitionType::Becke;

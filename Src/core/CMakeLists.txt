@@ -191,11 +191,11 @@ target_compile_definitions(
     NoSpherA2Core
     PRIVATE
         NOSPHERA2_BASIS_DATA_SEPARATE
-    # occ is built without OpenMP and parallelises with TBB; its header templates
-    # instantiated in these OpenMP-compiled units would otherwise run Eigen's
-    # OpenMP gemm inside every TBB worker. PUBLIC so the app and the tests match.
+    # NoSpherA2 parallelises outside Eigen with OpenMP; Eigen's own OpenMP gemm inside those
+    # regions would only oversubscribe the cores. PUBLIC so the app and the tests match.
     PUBLIC
         EIGEN_DONT_PARALLELIZE
+        NOSPHERA2_USE_DUSK
 )
 
 #Host code sees NOSPHERA2_USE_GPU and nothing else; which backend a kernel object is built
@@ -362,11 +362,9 @@ endif()
 target_link_libraries(
     NoSpherA2Core
     PUBLIC
-        libcint::libcint
-        occ_main
+        dusk::dusk
+        bite::bite
+        Eigen3::Eigen
+        nlohmann_json::nlohmann_json
         featomic::static
 )
-if(TARGET dusk)
-    target_link_libraries(NoSpherA2Core PUBLIC dusk::dusk)
-    target_compile_definitions(NoSpherA2Core PUBLIC NOSPHERA2_USE_DUSK)
-endif()

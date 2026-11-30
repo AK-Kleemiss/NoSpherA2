@@ -4,7 +4,7 @@ NoSpherA2-distro.py
 
 Repackages downloaded/extracted GitHub Actions artifacts into the
 hart-XX.zip distribution zips Olex2 fetches on update, merging in the
-pTB executable, the occ/share data folders and extra external directories.
+pTB executable and extra external directories.
 
 Expected layout (defaults, all overridable via CLI flags):
 
@@ -19,7 +19,6 @@ Expected layout (defaults, all overridable via CLI flags):
     etc/                <- default: the etc/ next to this script (in the
                            NoSpherA2 repo, so the model is updated with it);
                            models Olex2 reads from its own etc/
-    occ/share/          <- sibling of artifacts/ (fallback for --occ-share-dir)
     ptb-cache/<tag>/    <- created here by the pTB release download
 
 The zip root is the Olex2 base directory (index.ind extracts hart-XX.zip
@@ -34,9 +33,6 @@ Each output zip is built by flattening these into the zip root:
 and adding
     - the basis_sets directory as a "basis_sets/" folder
     - the etc directory as "etc/" (merges into the Olex2 etc/ on extraction)
-    - the occ/share directory as "occ/share/" (basis/, methods/, solvent/,
-      sgdata.json; dftd3/, dftd4/ and xtb/ are left out unless
-      --occ-share-full is given - the D4 data is compiled into NoSpherA2).
 
 Any file named NoSpherA2_Tests (with or without an extension, e.g.
 NoSpherA2_Tests.exe) found in the platform build or extras directory is
@@ -45,7 +41,6 @@ skipped by default - pass --include-tests to keep them.
 Resulting zip structure:
     basis_sets/...
     etc/geometry_aid_model.npz  etc/geometry_aid_full.npz  etc/typing_gnn.npz
-    occ/share/basis/...  occ/share/methods/...  occ/share/solvent/...  occ/share/sgdata.json
     <platform build files>   (NoSpherA2_Tests[.exe] excluded by default)
     ptb[.exe]                (mode 0755 in the unix zips)
     <hart-XX extra files>
@@ -67,7 +62,7 @@ Usage:
     python NoSpherA2-distro.py                       # ptb from the latest release
     python NoSpherA2-distro.py --ptb-tag v3.9-NoSpherA2_with_Lanthanides
     python NoSpherA2-distro.py --ptb-dir ./my-ptb    # local ptb.exe / ptb_linux_static / ptb_macos
-    python NoSpherA2-distro.py --no-ptb --occ-share-dir D:/git/NoSpherA2/occ/share
+    python NoSpherA2-distro.py --no-ptb
     python NoSpherA2-distro.py --include-tests
     python NoSpherA2-distro.py --artifacts-dir ./artifacts --extras-dir . --out-dir ./dist
 
@@ -113,12 +108,7 @@ PTB_LIBS_OPTION = {
     "hart-mac64.zip": "ptb_libs_dir_mac",
 }
 
-# occ/share folders left out unless --occ-share-full: D4 data is compiled in,
-# D3 and xtb are not used by NoSpherA2
-OCC_SHARE_SKIP = ("dftd3", "dftd4", "xtb")
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
-# this script lives in <repo>/scripts, the occ submodule and the shipped models beside it
-OCC_SHARE_DEFAULT_SOURCE = os.path.join(SCRIPT_DIR, "..", "occ", "share")
 ETC_DEFAULT_SOURCE = os.path.join(SCRIPT_DIR, "etc")
 
 TEST_FILE_STEM = "nospherA2_tests".lower()
@@ -207,8 +197,6 @@ def build_zip(
     out_path: str,
     basis_sets_dir: str,
     etc_dir: str,
-    occ_share_dir: str,
-    occ_share_full: bool,
     platform_dir: str,
     extra_dir: str,
     ptb_dir: str,
@@ -232,15 +220,6 @@ def build_zip(
             manifest.append(f"etc: {n} files")
         else:
             print(f"  Warning: etc dir not found (no geometry_aid_model.npz): {etc_dir}", file=sys.stderr)
-
-        if os.path.isdir(occ_share_dir):
-            skip = () if occ_share_full else OCC_SHARE_SKIP
-            n = add_dir_to_zip(zf, occ_share_dir, arc_prefix=os.path.join("occ", "share"), skip_top_dirs=skip)
-            print(f"  + occ/share/  ({n} files from {occ_share_dir}"
-                  f"{'' if occ_share_full else ', without ' + '/'.join(OCC_SHARE_SKIP)})")
-            manifest.append(f"occ/share: {n} files")
-        else:
-            print(f"  Warning: occ/share dir not found: {occ_share_dir}", file=sys.stderr)
 
         if os.path.isdir(platform_dir):
             n = add_dir_to_zip(zf, platform_dir, skip_tests=not include_tests, exec_no_ext=True)
@@ -300,11 +279,6 @@ def main():
     parser.add_argument("--ptb-libs-dir-mac", default=None, help="extra runtime libraries for the macOS ptb")
     parser.add_argument("--etc-dir", default=None,
                         help="files to ship as etc/ (default: the etc/ next to this script)")
-    parser.add_argument("--occ-share-dir", default=None,
-                        help=f"occ/share source (default: {OCC_SHARE_DEFAULT_SOURCE} if present, "
-                             "else <extras-dir>/occ/share)")
-    parser.add_argument("--occ-share-full", action="store_true",
-                        help=f"also ship {', '.join(OCC_SHARE_SKIP)} from occ/share")
     args = parser.parse_args()
 
     artifacts_dir = os.path.abspath(args.artifacts_dir)
@@ -314,13 +288,6 @@ def main():
 
     basis_sets_dir = os.path.join(extras_dir, "basis_sets")
     etc_dir = os.path.abspath(args.etc_dir) if args.etc_dir else ETC_DEFAULT_SOURCE
-
-    if args.occ_share_dir:
-        occ_share_dir = os.path.abspath(args.occ_share_dir)
-    elif os.path.isdir(OCC_SHARE_DEFAULT_SOURCE):
-        occ_share_dir = OCC_SHARE_DEFAULT_SOURCE
-    else:
-        occ_share_dir = os.path.join(extras_dir, "occ", "share")
 
     ptb_dir = None
     if not args.no_ptb:
@@ -337,7 +304,7 @@ def main():
         extra_dir = os.path.join(extras_dir, extra_name)
         out_path = os.path.join(out_dir, zip_name)
         ptb_libs_dir = getattr(args, PTB_LIBS_OPTION[zip_name])
-        build_zip(out_path, basis_sets_dir, etc_dir, occ_share_dir, args.occ_share_full, platform_dir, extra_dir,
+        build_zip(out_path, basis_sets_dir, etc_dir, platform_dir, extra_dir,
                   ptb_dir, os.path.abspath(ptb_libs_dir) if ptb_libs_dir else None, args.include_tests)
 
     print(f"\nAll done. Distribution zips are in: {out_dir}")

@@ -1300,8 +1300,10 @@ bool options::digest_property_options(const std::string &temp, int &i)
 		xcw_int_precision = stod(arguments[i + 1]);
 	else if (temp == "-xcw_strong_cutoff")
 		xcw_settings.xcw_strong_cutoff = stod(arguments[i + 1]);
-	else if (temp == "-scf_backend")
+	else if (temp == "-scf_backend") {
 		xcw_settings.scf_backend = arguments[i + 1];
+		err_checkf(xcw_settings.scf_backend == "dusk", "-scf_backend " + xcw_settings.scf_backend + ": only dusk; occ's SCF is removed", std::cout);
+	}
 	else if (temp == "-no_gpu_itensor")
 		gpu_itensor = false;
 	else if (temp == "-gpu_cublas")
@@ -1819,6 +1821,7 @@ bool options::digest_ri_options(const std::string &temp, int &i)
 		//<A> <A.npy> <B> <B.npy> takes coefficient files in the fitted_multipoles layout instead
 		err_checkf(i + 2 < argc, "-interaction_energy needs two structure files", std::cout);
 		const bool from_files = i + 4 < argc && std::filesystem::path(arguments[i + 2]).extension() == ".npy";
+		std::cerr << "Warning: -interaction_energy: polarization needs the CE polarizabilities and dispersion needs D4 from DUSK, not available yet; both are 0" << std::endl;
 		if (SALTED && !from_files) std::cout << "Predicting both densities with the SALTED model in " << salted_model_dir << std::endl;
 		Gaussian_Molecule A(WFN(arguments[i + 1]), *this, from_files ? arguments[i + 2] : "");
 		Gaussian_Molecule B(WFN(arguments[from_files ? i + 3 : i + 2]), *this, from_files ? arguments[i + 4] : "");
@@ -2266,7 +2269,7 @@ void options::loadXCWsettings() {
 	double quant_diff = 32768, diis_stop_damping = 32768, diis_stop_shift = 32768, max_diis_error = 32768, gradient = 32768, MaxP_diff = 32768, RMSP_diff = 32768, alpha = 32768, level_shift = 32768, start = 32768, end = 32768, step_size = 32768, xcw_strong_cutoff = xcw_settings.xcw_strong_cutoff;
 	int max_scf_iterations = 32768, charge = 32768, multiplicity = 32768, n_params = 32768, refine_against = 32768;
 	std::string basis_set_name = "Undefined";
-	std::string df_basis_name, hessian_df_basis_name, guess_basis_name;
+	std::string df_basis_name, guess_basis_name;
 	bool grown = false, read_first_guess = false, nbo_output = false, xcw_gaussian_halt = false, mask = false;
 	extinction::model extinction_model = extinction::model::none;
 	bool extinction_aniso = false, extinction_refine = true;
@@ -2274,7 +2277,7 @@ void options::loadXCWsettings() {
 	double wavelength = 0.0;
 	bool grid_double = false;
 	std::filesystem::path eri_read_path, eri_save_path, basis_overrides;
-	occ::qm::SpinorbitalKind hf_type = occ::qm::SpinorbitalKind::Restricted;
+	spin_kind hf_type = spin_kind::restricted;
 	bool rohf = false;
 	if (!std::filesystem::exists(xcw_settings_path)) {
 		throw std::runtime_error("Settings file not found! Aborting run!");
@@ -2429,8 +2432,11 @@ void options::loadXCWsettings() {
 				throw std::runtime_error("Expected a fitting basis name after 'df_basis'");
 			};
 		handlers["hessian_df_basis"] = [&](std::istream& is) {
-			if (!(is >> hessian_df_basis_name))
+			std::string name;
+			if (!(is >> name))
 				throw std::runtime_error("Expected a fitting basis name after 'hessian_df_basis'");
+			if (name != "none")
+				throw std::runtime_error("hessian_df_basis: needs density-fitted Hessian products from DUSK, not available yet");
 			};
 		handlers["guess_basis"] = [&](std::istream& is) {
 			if (!(is >> guess_basis_name))
@@ -2461,18 +2467,18 @@ void options::loadXCWsettings() {
 			};
 
 		handlers["rhf"] = [&](std::istream&) {
-			hf_type = occ::qm::SpinorbitalKind::Restricted;
+			hf_type = spin_kind::restricted;
 			rohf = false;
 			};
 
 		handlers["uhf"] = [&](std::istream&) {
-			hf_type = occ::qm::SpinorbitalKind::Unrestricted;
+			hf_type = spin_kind::unrestricted;
 			rohf = false;
 			};
 
-		//HIGHLY EXPERIMENTAL, DO NOT USE YET: see the warning above SCF_solver::rohf_fock
+		//HIGHLY EXPERIMENTAL, DO NOT USE YET: DUSK's RestrictedOpen reference
 		handlers["rohf"] = [&](std::istream&) {
-			hf_type = occ::qm::SpinorbitalKind::Unrestricted;
+			hf_type = spin_kind::unrestricted;
 			rohf = true;
 			};
 
@@ -2556,8 +2562,8 @@ void options::loadXCWsettings() {
 			};
 
 		handlers["scf_backend"] = [&](std::istream& is) {
-			if (!(is >> xcw_settings.scf_backend) || (xcw_settings.scf_backend != "occ" && xcw_settings.scf_backend != "dusk"))
-				throw std::runtime_error("Expected occ or dusk after 'scf_backend'");
+			if (!(is >> xcw_settings.scf_backend) || xcw_settings.scf_backend != "dusk")
+				throw std::runtime_error("scf_backend: only dusk; occ's SCF is removed");
 			};
 
 		handlers["i_double"] = [&](std::istream&) {
@@ -2685,7 +2691,6 @@ void options::loadXCWsettings() {
 	xcw_settings.eri_save_path = eri_save_path;
 	xcw_settings.nbo_output = nbo_output;
 	xcw_settings.df_basis_name = df_basis_name;
-	xcw_settings.hessian_df_basis_name = hessian_df_basis_name;
 	xcw_settings.guess_basis_name = guess_basis_name;
 	xcw_settings.check_hessian = check_hessian;
 	xcw_settings.diis_size = diis_size;

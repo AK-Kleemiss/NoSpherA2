@@ -1,0 +1,25 @@
+#pragma once
+#include "convenience.h"
+#include <dusk/input.hpp>
+#include <dusk/scf.hpp>
+
+class BasisSet;
+class WFN;
+
+//The shells of set for the elements Z, as dusk::Input takes them: per element in the set's order, coefficients of
+//normalised primitives; dusk scales every contracted spherical function to unit norm (Normalization::Unit)
+dusk::BasisInput dusk_basis(const BasisSet& set, const ivec& Z);
+//Atoms (Z, bohr), charge, multiplicity and the orbital basis of an SCF; options, aux basis and terms are the caller's
+dusk::Input dusk_input(const ivec& Z, const std::vector<d3>& pos, const int charge, const int mult, const BasisSet& orbital);
+//The basis dusk runs on for in: spherical, Normalization::Unit, atom by atom, m = -l..l, p as y z x
+bite::Basis dusk_bite_basis(const dusk::Input& in);
+//The orbitals of r on the atoms and basis of in as a WFN of origin XCW_fit: primitives, MOs (occupied and virtual), DM,
+//the spherical coefficients (MO_sph) and the energy without the perturbation; occupations per spin and MO replace the aufbau
+//ones (natural orbitals of a correlated density)
+WFN wfn_from_dusk(const dusk::Result& r, const dusk::Input& in, const std::array<vec, 2>* occupations = nullptr);
+//The orbitals of an fchk with pure shells (Gaussian's order, bite's phases) in basis order, for
+//SCF::set_guess; the fchk's shells must be those of basis
+dusk::Wavefunction dusk_guess_from_fchk(const std::filesystem::path& fchk, const bite::Basis& basis);
+//The orbitals of w as a formatted checkpoint with pure shells in Gaussian's order and bite's phases, what
+//dusk_guess_from_fchk reads back, D (total density, bite order) as its SCF density; needs w.nmo == w.nbf
+void write_pure_fchk(const std::filesystem::path& file, const dusk::Input& in, const dusk::Wavefunction& w, const dusk::Matrix& D, const double E);

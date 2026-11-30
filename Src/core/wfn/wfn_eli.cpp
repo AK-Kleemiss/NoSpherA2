@@ -7,7 +7,7 @@
 #include "fchk.h"
 #include "basis_set.h"
 #include "nos_math.h"
-#include "libCintMain.h"
+#include "gto_integrals.h"
 #include "eli_family.h"
 #include "integrator.h"
 #include "cell.h"

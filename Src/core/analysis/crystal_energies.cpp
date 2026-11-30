@@ -309,6 +309,7 @@ namespace crystal_energies {
 	{
 		const double kJ = constants::kcal_mol_per_hartree * 4.184;
 		out << "# NoSpherA2 interaction energies in kJ/mol; B = symop(B) + n, centroids and R_AB in Angstrom\n";
+		out << "# E_pol and E_disp are 0: polarization and D4 dispersion need DUSK, not available yet\n";
 		for (int i = 0; i < (int)structures.size(); i++) out << "# molecule " << i << " " << structures[i].string() << "\n";
 		out << "# A B symop n1 n2 n3 R_AB xA yA zA xB yB zB E_elst E_pol E_disp E_rep E_xc E_total\n";  // E_rep = kinetic (or overlap) repulsion, E_xc = its exchange part
 		for (const pair& p : pairs) {
@@ -365,6 +366,7 @@ namespace crystal_energies {
 			//a charged molecule needs an Ewald sum
 			if (qi != 0) radius = 0, std::cout << "Charged molecule, no lattice sum\n";
 		}
+		std::cerr << "Warning: -interaction_energies " << opt.interaction_energies_job.string() << ": polarization needs the CE polarizabilities and dispersion needs D4 from DUSK, not available yet; both are 0" << std::endl;
 		std::vector<pair> pairs = contacts(c, aux, J.cutoff, radius);
 		std::cout << pairs.size() << " molecule pairs within " << J.cutoff << " A";
 		if (radius > 0) std::cout << " or centroids within " << radius << " A";

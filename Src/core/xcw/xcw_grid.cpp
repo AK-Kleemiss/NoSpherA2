@@ -684,7 +684,7 @@ cvec structure_factors::grid_sf_at(const vec2& k)
 	return sf;
 }
 
-void structure_factors::grid_contract(occ::Mat& out, const cvec& pre, const double tol)
+void structure_factors::grid_contract(Mat& out, const cvec& pre, const double tol)
 {
 	const int nmo = model_data.nmo, ng = static_cast<int>(XG.blocks.size()), nc = static_cast<int>(XG.inversion_link.size());
 	const bool fp32 = XG.fp32;
@@ -810,7 +810,7 @@ void structure_factors::check_adjoint()
 	XR.response = true;
 	grid_F(D);
 	XR.response = false;
-	occ::Mat P;
+	Mat P;
 	grid_contract(P, pre);
 	double l1 = 0, l2 = 0;
 	for (int r = 0; r < model_data.nr; r++) l1 += std::real(pre[r] * (scatter_data.F_calc[r] - scatter_data.anom_correction[r]));
@@ -820,7 +820,7 @@ void structure_factors::check_adjoint()
 	std::cout << "XCW adjoint check (" << (XR.on ? "ri" : "grid") << "): " << std::scientific << std::setprecision(3) << std::abs(l1 - l2) / std::abs(l1) << std::defaultfloat << std::endl;
 }
 
-void structure_factors::grid_apply_V(const vec2& V, occ::Mat& out, const std::vector<char>* todo)
+void structure_factors::grid_apply_V(const vec2& V, Mat& out, const std::vector<char>* todo)
 {
 	const int nmo = model_data.nmo, ng = static_cast<int>(XG.blocks.size());
 	const bool fp32 = XG.fp32;
@@ -847,11 +847,11 @@ void structure_factors::grid_apply_V(const vec2& V, occ::Mat& out, const std::ve
 			if (!todo || (*todo)[nl + b]) list.emplace_back(g, b);
 		nl += static_cast<int>(XG.blocks[g].size());
 	}
-	std::vector<occ::Mat> parts(omp_get_max_threads());
+	std::vector<Mat> parts(omp_get_max_threads());
 #pragma omp parallel
 	{
 		const block_thread bt(fp32);
-		occ::Mat local = occ::Mat::Zero(nmo, nmo);
+		Mat local = Mat::Zero(nmo, nmo);
 		vec Yd, Sd;
 		std::vector<float> Yf, Sf;
 #pragma omp for schedule(static, 4)
@@ -877,7 +877,7 @@ void structure_factors::grid_apply_V(const vec2& V, occ::Mat& out, const std::ve
 		}
 		parts[omp_get_thread_num()].swap(local);
 	}
-	for (const occ::Mat& m : parts)
+	for (const Mat& m : parts)
 		if (m.size() != 0) out += m;
 	for (int mu = 0; mu < nmo; mu++)
 		for (int nu = mu + 1; nu < nmo; nu++) out(nu, mu) = out(mu, nu);

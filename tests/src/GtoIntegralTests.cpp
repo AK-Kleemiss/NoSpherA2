@@ -5,14 +5,12 @@
 #include "core/wfn/atoms.h"
 #include "core/wfn/wfn_class.h"
 #include "core/integration/integration_params.h"
-#include "core/integration/libCintKernels.h"
-#include "core/integration/libCintMain.h"
+#include "core/integration/gto_integrals.h"
 #include "core/NoSpherA2.h"
+#include <bite/drivers.hpp>
+#include <bite/grid.hpp>
 
-// free functions of libCintMain.cpp / integration_params.cpp that have no header declaration
-double NOS_CINTcommon_fac_sp(int l);
-
-namespace LibcintDispatchTestHelpers
+namespace GtoIntegralTestHelpers
 {
 	// one primitive per shell: (l, exponent), contraction coefficient 1 before normalisation
 	typedef std::vector<std::pair<int, double>> shell_list;
@@ -137,10 +135,10 @@ namespace LibcintDispatchTestHelpers
 	}
 }
 
-using namespace LibcintDispatchTestHelpers;
+using namespace GtoIntegralTestHelpers;
 
-// the default constructor is the empty state computeEri3c and computeRho start their combined object from
-TEST(LibcintDispatchTests, DefaultConstructedParamsAreEmpty)
+// the default constructor is the empty state: no atoms, shells or env
+TEST(GtoIntegralTests, DefaultConstructedParamsAreEmpty)
 {
 	Int_Params p;
 	EXPECT_EQ(p.get_natoms(), 0u);
@@ -153,7 +151,7 @@ TEST(LibcintDispatchTests, DefaultConstructedParamsAreEmpty)
 }
 
 // the libcint atm/bas/env layout for two s atoms, hand-derived from the libcint slot conventions
-TEST(LibcintDispatchTests, TwoAtomLayoutOfAtmBasEnv)
+TEST(GtoIntegralTests, TwoAtomLayoutOfAtmBasEnv)
 {
 	WFN w = make_wfn({ make_atom("H", 1, 0.0, 0.0, 0.0, { {0, 1.2} }), make_atom("He", 2, 0.0, 0.0, 1.5, { {0, 0.7} }) });
 	Int_Params p(w);
@@ -186,7 +184,7 @@ TEST(LibcintDispatchTests, TwoAtomLayoutOfAtmBasEnv)
 }
 
 // the combined object shifts the second basis' atom index and env pointers behind the first one
-TEST(LibcintDispatchTests, CombinedParamsOffsetTheSecondBasis)
+TEST(GtoIntegralTests, CombinedParamsOffsetTheSecondBasis)
 {
 	WFN a = make_wfn({ make_atom("H", 1, 0.0, 0.0, 0.0, { {0, 1.2}, {1, 0.8} }) });
 	WFN b = make_wfn({ make_atom("He", 2, 0.0, 0.0, 1.5, { {0, 0.7} }) });
@@ -215,14 +213,14 @@ TEST(LibcintDispatchTests, CombinedParamsOffsetTheSecondBasis)
 }
 
 // spherical and cartesian overlap of two normalised s primitives against the closed-form Gaussian overlap
-TEST(LibcintDispatchTests, OverlapSphAndCartMatchTheAnalyticValue)
+TEST(GtoIntegralTests, OverlapSphAndCartMatchTheAnalyticValue)
 {
 	const double a = 1.2, b = 0.7, R = 1.5;
 	WFN w = make_wfn({ make_atom("H", 1, 0.0, 0.0, 0.0, { {0, a} }), make_atom("He", 2, 0.0, 0.0, R, { {0, b} }) });
 	Int_Params p(w);
 	vec sph, crt;
-	compute2C<Overlap2C_SPH>(p, sph);
-	compute2C<Overlap2C_CRT>(p, crt);
+	compute2C(Int2C::Overlap_SPH, p, sph);
+	compute2C(Int2C::Overlap_CRT, p, crt);
 	ASSERT_EQ(sph.size(), 4u);
 	ASSERT_EQ(crt.size(), 4u);
 	const double S = s_overlap(a, b, R * R);
@@ -234,14 +232,14 @@ TEST(LibcintDispatchTests, OverlapSphAndCartMatchTheAnalyticValue)
 }
 
 // the two-centre Coulomb metric of two normalised s primitives against the Boys-function formula
-TEST(LibcintDispatchTests, Coulomb2cSphAndCartMatchTheAnalyticValue)
+TEST(GtoIntegralTests, Coulomb2cSphAndCartMatchTheAnalyticValue)
 {
 	const double a = 1.2, b = 0.7, R = 1.5;
 	WFN w = make_wfn({ make_atom("H", 1, 0.0, 0.0, 0.0, { {0, a} }), make_atom("He", 2, 0.0, 0.0, R, { {0, b} }) });
 	Int_Params p(w);
 	vec sph, crt;
-	compute2C<Coulomb2C_SPH>(p, sph);
-	compute2C<Coulomb2C_CRT>(p, crt);
+	compute2C(Int2C::Coulomb_SPH, p, sph);
+	compute2C(Int2C::Coulomb_CRT, p, crt);
 	ASSERT_EQ(sph.size(), 4u);
 	EXPECT_NEAR(sph[0], s_coulomb2c(a, a, 0.0), 1e-10);
 	EXPECT_NEAR(sph[3], s_coulomb2c(b, b, 0.0), 1e-10);
@@ -252,7 +250,7 @@ TEST(LibcintDispatchTests, Coulomb2cSphAndCartMatchTheAnalyticValue)
 
 // a two-primitive contraction is renormalised as a whole, so its self overlap is 1 and its overlap
 // with the second atom is the coefficient-weighted sum of primitive overlaps
-TEST(LibcintDispatchTests, ContractedShellIsNormalisedAsAWhole)
+TEST(GtoIntegralTests, ContractedShellIsNormalisedAsAWhole)
 {
 	atom h("H", {}, 1, 0.0, 0.0, 0.0, 1);
 	h.push_back_basis_set(2.0, 0.4, 0, 0);
@@ -261,7 +259,7 @@ TEST(LibcintDispatchTests, ContractedShellIsNormalisedAsAWhole)
 	Int_Params p(w);
 	EXPECT_EQ(p.get_nbas(), 2u);
 	vec S;
-	compute2C<Overlap2C_SPH>(p, S);
+	compute2C(Int2C::Overlap_SPH, p, S);
 	ASSERT_EQ(S.size(), 4u);
 	EXPECT_NEAR(S[0], 1.0, 1e-12);
 	EXPECT_NEAR(S[3], 1.0, 1e-12);
@@ -276,35 +274,36 @@ TEST(LibcintDispatchTests, ContractedShellIsNormalisedAsAWhole)
 	EXPECT_NEAR(S[1], d0 * s_overlap(2.0, 0.9, 1.21) + d1 * s_overlap(0.5, 0.9, 1.21), 1e-12);
 }
 
-// make_loc counts 2l+1 spherical and (l+1)(l+2)/2 cartesian functions per shell
-TEST(LibcintDispatchTests, MakeLocCountsSphericalAndCartesianFunctions)
+// shell_offsets counts 2l+1 spherical and (l+1)(l+2)/2 cartesian functions per shell, as many as the bite basis has
+TEST(GtoIntegralTests, ShellOffsetsCountSphericalAndCartesianFunctions)
 {
 	WFN w = make_wfn({ make_atom("H", 1, 0.0, 0.0, 0.0, { {0, 1.0}, {1, 0.8}, {2, 0.6}, {3, 0.5} }) });
 	Int_Params p(w);
-	ivec bas = p.get_bas();
-	const int nbas = (int)p.get_nbas();
-	ASSERT_EQ(nbas, 4);
-	EXPECT_EQ(make_loc<COORDINATE_TYPE::SPH>(bas, nbas), (ivec{ 0, 1, 4, 9, 16 }));
-	EXPECT_EQ(make_loc<COORDINATE_TYPE::CART>(bas, nbas), (ivec{ 0, 1, 4, 10, 20 }));
-	EXPECT_EQ(Overlap2C_SPH::gen_loc(bas, nbas), (ivec{ 0, 1, 4, 9, 16 }));
-	EXPECT_EQ(Overlap2C_CRT::gen_loc(bas, nbas), (ivec{ 0, 1, 4, 10, 20 }));
-	EXPECT_EQ(Coulomb3C_CRT::gen_loc(bas, nbas), (ivec{ 0, 1, 4, 10, 20 }));
-	EXPECT_EQ(Overlap3C_SPH::gen_loc(bas, nbas), (ivec{ 0, 1, 4, 9, 16 }));
+	ASSERT_EQ((int)p.get_nbas(), 4);
+	EXPECT_EQ(shell_offsets(p, true), (ivec{ 0, 1, 4, 9, 16 }));
+	EXPECT_EQ(shell_offsets(p, false), (ivec{ 0, 1, 4, 10, 20 }));
+	EXPECT_EQ(bite_basis(p, true).nbf(), 16u);
+	EXPECT_EQ(bite_basis(p, false).nbf(), 20u);
 	EXPECT_EQ(p.get_nao(), 16u);
 }
 
-// libcint's common factor for s and p is the Y00 / Y1m angular normalisation, 1 for higher l
-TEST(LibcintDispatchTests, CommonFactorMatchesAngularNormalisation)
+// the unnormalised s and p blocks carry the Y00 / Y1m angular normalisation, higher l none
+TEST(GtoIntegralTests, CommonFactorMatchesAngularNormalisation)
 {
-	EXPECT_NEAR(NOS_CINTcommon_fac_sp(0), std::sqrt(1.0 / (4.0 * constants::PI)), 1e-15);
-	EXPECT_NEAR(NOS_CINTcommon_fac_sp(1), std::sqrt(3.0 / (4.0 * constants::PI)), 1e-15);
-	EXPECT_EQ(NOS_CINTcommon_fac_sp(2), 1.0);
-	EXPECT_EQ(NOS_CINTcommon_fac_sp(7), 1.0);
+	EXPECT_NEAR(cart2sph(0, false)(0, 0), std::sqrt(1.0 / (4.0 * constants::PI)), 1e-15);
+	EXPECT_NEAR(cart2sph(1, false)(1, 0), std::sqrt(3.0 / (4.0 * constants::PI)), 1e-15);
+	for (int l = 2; l < 4; l++)
+	{
+		const dMatrix2 u = cart2sph(l, false), n = cart2sph(l, true);
+		for (int i = 0; i < (int)u.extent(0); i++)
+			for (int j = 0; j < (int)u.extent(1); j++)
+				EXPECT_EQ(u(i, j), n(i, j)) << l << ": " << i << "," << j;
+	}
 }
 
 // s is the identity; p is the PYPZPX permutation (cart x, y, z -> sph y, z, x) of the libcint build,
 // both scaled by the common factor when 'unnormalised' is requested
-TEST(LibcintDispatchTests, Cart2SphLowLIsIdentityOrPermutation)
+TEST(GtoIntegralTests, Cart2SphLowLIsIdentityOrPermutation)
 {
 	dMatrix2 s = cart2sph(0, true), p = cart2sph(1, true);
 	ASSERT_EQ(s.extent(0), 1u);
@@ -324,7 +323,7 @@ TEST(LibcintDispatchTests, Cart2SphLowLIsIdentityOrPermutation)
 }
 
 // the d block carries libcint's real solid harmonic coefficients in cart order xx,xy,xz,yy,yz,zz and m = -2..2
-TEST(LibcintDispatchTests, Cart2SphDBlockHoldsSolidHarmonicCoefficients)
+TEST(GtoIntegralTests, Cart2SphDBlockHoldsSolidHarmonicCoefficients)
 {
 	dMatrix2 d = cart2sph(2, true);
 	ASSERT_EQ(d.extent(0), 6u);
@@ -350,7 +349,7 @@ TEST(LibcintDispatchTests, Cart2SphDBlockHoldsSolidHarmonicCoefficients)
 	n0 = d(0, 2) * d(0, 2) * xx4 + d(3, 2) * d(3, 2) * xx4 + d(5, 2) * d(5, 2) * xx4
 		+ 2.0 * (d(0, 2) * d(3, 2) + d(0, 2) * d(5, 2) + d(3, 2) * d(5, 2)) * xxyy;
 	EXPECT_NEAR(n0, 1.0, 1e-13);
-	// f goes through the general libcint path; its m = 0 column is sqrt(7/16pi) (2zzz - 3xxz - 3yyz)
+	// f goes through the general path; its m = 0 column is sqrt(7/16pi) (2zzz - 3xxz - 3yyz)
 	// in cart order xxx,xxy,xxz,xyy,xyz,xzz,yyy,yyz,yzz,zzz
 	dMatrix2 f = cart2sph(3, false);
 	ASSERT_EQ(f.extent(0), 10u);
@@ -364,7 +363,7 @@ TEST(LibcintDispatchTests, Cart2SphDBlockHoldsSolidHarmonicCoefficients)
 }
 
 // the wavefunction-wide matrix is block diagonal in shell order with 1-based types on the atoms
-TEST(LibcintDispatchTests, WavefunctionCart2SphMatrixIsBlockDiagonal)
+TEST(GtoIntegralTests, WavefunctionCart2SphMatrixIsBlockDiagonal)
 {
 	// get_cart2sph_matrix reads type - 1 as l, so build the shells with 1-based types
 	WFN w1 = make_wfn({ make_atom("H", 1, 0.0, 0.0, 0.0, { {0, 1.0}, {1, 0.8} }, 1), make_atom("He", 2, 0.0, 0.0, 1.0, { {2, 0.6} }, 1) });
@@ -384,7 +383,7 @@ TEST(LibcintDispatchTests, WavefunctionCart2SphMatrixIsBlockDiagonal)
 }
 
 // a shell behind a d shell lands at the spherical column offset, not the cartesian one
-TEST(LibcintDispatchTests, WavefunctionCart2SphMatrixOffsetsSphericalColumns)
+TEST(GtoIntegralTests, WavefunctionCart2SphMatrixOffsetsSphericalColumns)
 {
 	WFN w0 = make_wfn({ make_atom("H", 1, 0.0, 0.0, 0.0, { {2, 0.9}, {0, 1.1} }) });
 	WFN w1 = make_wfn({ make_atom("H", 1, 0.0, 0.0, 0.0, { {2, 0.9}, {0, 1.1} }, 1) });
@@ -401,14 +400,14 @@ TEST(LibcintDispatchTests, WavefunctionCart2SphMatrixOffsetsSphericalColumns)
 }
 
 // the spherical overlap must be the cartesian overlap transformed with the same coefficients libcint uses
-TEST(LibcintDispatchTests, SphericalOverlapIsTransformedCartesianOverlap)
+TEST(GtoIntegralTests, SphericalOverlapIsTransformedCartesianOverlap)
 {
 	const shell_list h_shells = { {0, 1.1}, {1, 0.7}, {2, 0.9}, {3, 0.5} }, li_shells = { {0, 0.6}, {1, 0.4} };
 	WFN w0 = make_wfn({ make_atom("H", 1, 0.0, 0.0, 0.0, h_shells), make_atom("Li", 3, 0.3, -0.4, 1.2, li_shells) });
 	Int_Params p(w0);
 	vec sph, crt;
-	compute2C<Overlap2C_SPH>(p, sph);
-	compute2C<Overlap2C_CRT>(p, crt);
+	compute2C(Int2C::Overlap_SPH, p, sph);
+	compute2C(Int2C::Overlap_CRT, p, crt);
 	ASSERT_EQ(sph.size(), 20u * 20u);
 	ASSERT_EQ(crt.size(), 24u * 24u);
 	const vec transformed = transform(crt, block_cart2sph(w0));
@@ -418,14 +417,14 @@ TEST(LibcintDispatchTests, SphericalOverlapIsTransformedCartesianOverlap)
 }
 
 // the same identity for the Coulomb metric exercises the cartesian 2c2e kernel
-TEST(LibcintDispatchTests, SphericalCoulombIsTransformedCartesianCoulomb)
+TEST(GtoIntegralTests, SphericalCoulombIsTransformedCartesianCoulomb)
 {
 	const shell_list h_shells = { {0, 1.1}, {1, 0.7}, {2, 0.9} }, li_shells = { {0, 0.6}, {1, 0.4} };
 	WFN w0 = make_wfn({ make_atom("H", 1, 0.0, 0.0, 0.0, h_shells), make_atom("Li", 3, 0.3, -0.4, 1.2, li_shells) });
 	Int_Params p(w0);
 	vec sph, crt;
-	compute2C<Coulomb2C_SPH>(p, sph);
-	compute2C<Coulomb2C_CRT>(p, crt);
+	compute2C(Int2C::Coulomb_SPH, p, sph);
+	compute2C(Int2C::Coulomb_CRT, p, crt);
 	ASSERT_EQ(sph.size(), 13u * 13u);
 	ASSERT_EQ(crt.size(), 14u * 14u);
 	const vec transformed = transform(crt, block_cart2sph(w0));
@@ -434,35 +433,33 @@ TEST(LibcintDispatchTests, SphericalCoulombIsTransformedCartesianCoulomb)
 	for (int i = 0; i < 13; i++) EXPECT_GT(sph[(size_t)i * 14], 0.0);
 }
 
-// three-centre overlaps of same-centre s primitives are (pi / (a + b + c))^(3/2) times the norms; the
-// result is left in Fortran order i + j * naoi + k * naoi * naoj
-TEST(LibcintDispatchTests, Compute3cOverlapMatchesSameCentreFormula)
+// three-centre overlaps of same-centre s primitives are (pi / (a + b + c))^(3/2) times the norms; bite's
+// tensor is row-major (i * naoj + j) * naok + k
+TEST(GtoIntegralTests, Compute3cOverlapMatchesSameCentreFormula)
 {
 	const double e[2] = { 1.1, 0.4 }, f[2] = { 0.8, 2.0 };
 	WFN qm = make_wfn({ make_atom("H", 1, 0.0, 0.0, 0.0, { {0, e[0]}, {0, e[1]} }) });
 	WFN aux = make_wfn({ make_atom("He", 2, 0.0, 0.0, 0.0, { {0, f[0]}, {0, f[1]} }) });
 	Int_Params pq(qm), pa(aux);
-	vec res;
-	compute3C<Overlap3C_SPH>(pq, pa, res);
+	const vec res = bite::overlap_3c(bite_basis(pq, true), bite_basis(pa, true));
 	ASSERT_EQ(res.size(), 8u);
 	for (int i = 0; i < 2; i++)
 		for (int j = 0; j < 2; j++)
 			for (int k = 0; k < 2; k++)
 			{
 				const double expected = s_norm(e[i]) * s_norm(e[j]) * s_norm(f[k]) * std::pow(constants::PI / (e[i] + e[j] + f[k]), 1.5);
-				EXPECT_NEAR(res[i + j * 2 + k * 4], expected, 1e-12) << i << j << k;
+				EXPECT_NEAR(res[(i * 2 + j) * 2 + k], expected, 1e-12) << i << j << k;
 			}
 }
 
 // the three-centre Coulomb integral of same-centre s primitives has the closed form 2 pi^(5/2) / (p q sqrt(p + q))
-TEST(LibcintDispatchTests, Compute3cCoulombMatchesSameCentreFormula)
+TEST(GtoIntegralTests, Compute3cCoulombMatchesSameCentreFormula)
 {
 	const double e[2] = { 1.1, 0.4 }, f[2] = { 0.8, 2.0 };
 	WFN qm = make_wfn({ make_atom("H", 1, 0.0, 0.0, 0.0, { {0, e[0]}, {0, e[1]} }) });
 	WFN aux = make_wfn({ make_atom("He", 2, 0.0, 0.0, 0.0, { {0, f[0]}, {0, f[1]} }) });
 	Int_Params pq(qm), pa(aux);
-	vec res;
-	compute3C<Coulomb3C_SPH>(pq, pa, res);
+	const vec res = bite::coulomb_3c(bite_basis(pq, true), bite_basis(pa, true));
 	ASSERT_EQ(res.size(), 8u);
 	for (int i = 0; i < 2; i++)
 		for (int j = 0; j < 2; j++)
@@ -470,12 +467,12 @@ TEST(LibcintDispatchTests, Compute3cCoulombMatchesSameCentreFormula)
 			{
 				const double p = e[i] + e[j], q = f[k];
 				const double expected = s_norm(e[i]) * s_norm(e[j]) * s_norm(f[k]) * 2.0 * std::pow(constants::PI, 2.5) / (p * q * std::sqrt(p + q));
-				EXPECT_NEAR(res[i + j * 2 + k * 4], expected, 1e-10) << i << j << k;
+				EXPECT_NEAR(res[(i * 2 + j) * 2 + k], expected, 1e-10) << i << j << k;
 			}
 }
 
-// computeEri3c reorders the same libcint result into C order i * naoj * naok + j * naok + k
-TEST(LibcintDispatchTests, Eri3cIsTheCOrderedCompute3cResult)
+// (ij|k) of an s and p basis on two atoms is symmetric in i, j, with both triangles filled
+TEST(GtoIntegralTests, Eri3cIsSymmetricInTheOrbitalPair)
 {
 	WFN qm = make_wfn({ make_atom("H", 1, 0.0, 0.0, 0.0, { {0, 1.0}, {1, 0.6} }), make_atom("Li", 3, 0.0, 0.5, 1.4, { {0, 0.5} }) });
 	WFN aux = make_wfn({ make_atom("He", 2, 0.0, 0.0, 0.0, { {0, 0.9}, {1, 0.7} }), make_atom("Be", 4, 0.0, 0.5, 1.4, { {0, 1.3}, {2, 0.8} }) });
@@ -483,66 +480,58 @@ TEST(LibcintDispatchTests, Eri3cIsTheCOrderedCompute3cResult)
 	const int nao = (int)pq.get_nao(), naok = (int)pa.get_nao();
 	ASSERT_EQ(nao, 5);
 	ASSERT_EQ(naok, 10);
-	vec f_order, c_order;
-	compute3C<Coulomb3C_SPH>(pq, pa, f_order);
-	computeEri3c<Coulomb3C_SPH>(pq, pa, c_order);
-	ASSERT_EQ(f_order.size(), (size_t)nao * nao * naok);
-	ASSERT_EQ(c_order.size(), f_order.size());
-	double max_abs = 0.0;
+	const vec eri = bite::coulomb_3c(bite_basis(pq, true), bite_basis(pa, true));
+	ASSERT_EQ(eri.size(), (size_t)nao * nao * naok);
+	double max_abs = 0.0, lower = 0.0;
 	for (int i = 0; i < nao; i++)
 		for (int j = 0; j < nao; j++)
 			for (int k = 0; k < naok; k++)
 			{
-				const double v = f_order[i + j * nao + k * nao * nao];
-				EXPECT_EQ(c_order[((size_t)i * nao + j) * naok + k], v);
-				EXPECT_NEAR(f_order[j + i * nao + k * nao * nao], v, 1e-12);
+				const double v = eri[((size_t)i * nao + j) * naok + k];
+				EXPECT_NEAR(eri[((size_t)j * nao + i) * naok + k], v, 1e-12) << i << "," << j << "," << k;
 				max_abs = std::max(max_abs, std::abs(v));
+				if (i > j) lower = std::max(lower, std::abs(v));
 			}
 	EXPECT_GT(max_abs, 0.1);
+	EXPECT_GT(lower, 0.1);
 }
 
 // computeRho over atom-pair blocks with weight 2 for i != j equals the plain contraction sum_ij (ij|k) dm_ij
-TEST(LibcintDispatchTests, ComputeRhoCoulombEqualsContractedEri3c)
+TEST(GtoIntegralTests, ComputeRhoCoulombEqualsContractedEri3c)
 {
 	WFN qm = make_wfn({ make_atom("H", 1, 0.0, 0.0, 0.0, { {0, 1.0}, {1, 0.6} }), make_atom("Li", 3, 0.0, 0.5, 1.4, { {0, 0.5} }) });
 	WFN aux = make_wfn({ make_atom("He", 2, 0.0, 0.0, 0.0, { {0, 0.9}, {1, 0.7} }), make_atom("Be", 4, 0.0, 0.5, 1.4, { {0, 1.3}, {2, 0.8} }) });
 	Int_Params pq(qm), pa(aux);
 	const int nao = (int)pq.get_nao(), naok = (int)pa.get_nao();
 	dMatrix2 dm = symmetric_dm(nao);
-	vec eri, rho;
-	computeEri3c<Coulomb3C_SPH>(pq, pa, eri);
-	computeRho<Coulomb3C_SPH>(pq, pa, dm, rho);
+	vec rho;
+	const vec eri = bite::coulomb_3c(bite_basis(pq, true), bite_basis(pa, true));
+	computeRho(Int3C::Coulomb_SPH, pq, pa, dm, rho);
 	ASSERT_EQ((int)rho.size(), naok);
 	const vec expected = contract_eri(eri, dm, nao, naok);
 	for (int k = 0; k < naok; k++) EXPECT_NEAR(rho[k], expected[k], 1e-10) << "k = " << k;
 	EXPECT_GT(std::abs(rho[0]), 0.1);
 }
 
-// the same identity with the overlap metric, whose 3c result is only available in Fortran order
-TEST(LibcintDispatchTests, ComputeRhoOverlapEqualsContractedCompute3c)
+// the same identity with the overlap metric
+TEST(GtoIntegralTests, ComputeRhoOverlapEqualsContractedCompute3c)
 {
 	WFN qm = make_wfn({ make_atom("H", 1, 0.0, 0.0, 0.0, { {0, 1.0}, {1, 0.6} }), make_atom("Li", 3, 0.0, 0.5, 1.4, { {0, 0.5} }) });
 	WFN aux = make_wfn({ make_atom("He", 2, 0.0, 0.0, 0.0, { {0, 0.9}, {1, 0.7} }), make_atom("Be", 4, 0.0, 0.5, 1.4, { {0, 1.3} }) });
 	Int_Params pq(qm), pa(aux);
 	const int nao = (int)pq.get_nao(), naok = (int)pa.get_nao();
 	dMatrix2 dm = symmetric_dm(nao);
-	vec ovl, rho;
-	compute3C<Overlap3C_SPH>(pq, pa, ovl);
-	computeRho<Overlap3C_SPH>(pq, pa, dm, rho);
+	vec rho;
+	const vec ovl = bite::overlap_3c(bite_basis(pq, true), bite_basis(pa, true));
+	computeRho(Int3C::Overlap_SPH, pq, pa, dm, rho);
 	ASSERT_EQ((int)rho.size(), naok);
-	for (int k = 0; k < naok; k++)
-	{
-		double expected = 0.0;
-		for (int i = 0; i < nao; i++)
-			for (int j = 0; j < nao; j++)
-				expected += ovl[i + j * nao + k * nao * nao] * dm(i, j);
-		EXPECT_NEAR(rho[k], expected, 1e-10) << "k = " << k;
-	}
+	const vec expected = contract_eri(ovl, dm, nao, naok);
+	for (int k = 0; k < naok; k++) EXPECT_NEAR(rho[k], expected[k], 1e-10) << "k = " << k;
 	EXPECT_GT(std::abs(rho[0]), 0.1);
 }
 
 // with only s and p shells the cartesian and spherical functions coincide, so the cartesian kernel must reproduce the spherical rho
-TEST(LibcintDispatchTests, ComputeRhoCartesianMatchesSphericalForSpBasis)
+TEST(GtoIntegralTests, ComputeRhoCartesianMatchesSphericalForSpBasis)
 {
 	WFN qm = make_wfn({ make_atom("H", 1, 0.0, 0.0, 0.0, { {0, 1.0}, {1, 0.6} }), make_atom("Li", 3, 0.0, 0.5, 1.4, { {0, 0.5} }) });
 	WFN aux = make_wfn({ make_atom("He", 2, 0.0, 0.0, 0.0, { {0, 0.9}, {1, 0.7} }), make_atom("Be", 4, 0.0, 0.5, 1.4, { {0, 1.3}, {1, 0.4} }) });
@@ -558,8 +547,8 @@ TEST(LibcintDispatchTests, ComputeRhoCartesianMatchesSphericalForSpBasis)
 				for (int q = 0; q < nao; q++)
 					dm_crt(i, j) += Cq(i, p) * dm(p, q) * Cq(j, q);
 	vec sph, crt;
-	computeRho<Coulomb3C_SPH>(pq, pa, dm, sph);
-	computeRho<Coulomb3C_CRT>(pq, pa, dm_crt, crt);
+	computeRho(Int3C::Coulomb_SPH, pq, pa, dm, sph);
+	computeRho(Int3C::Coulomb_CRT, pq, pa, dm_crt, crt);
 	ASSERT_EQ(sph.size(), 8u);
 	ASSERT_EQ(crt.size(), sph.size());
 	for (size_t k = 0; k < sph.size(); k++)
@@ -572,58 +561,58 @@ TEST(LibcintDispatchTests, ComputeRhoCartesianMatchesSphericalForSpBasis)
 
 // a pair 60 bohr apart has (ab|ab) ~ exp(-1600): with unit sensitivities the Schwarz screen drops its 2 shell pairs x 3
 // aux shells (6 of 18 triplets) and the result still matches the full contraction
-TEST(LibcintDispatchTests, ComputeRhoWithScreenedPairMatchesFullContraction)
+TEST(GtoIntegralTests, ComputeRhoWithScreenedPairMatchesFullContraction)
 {
 	WFN qm = make_wfn({ make_atom("H", 1, 0.0, 0.0, 0.0, { {0, 1.0}, {1, 0.6} }), make_atom("Li", 3, 0.0, 0.0, 60.0, { {0, 0.8} }) });
 	WFN aux = make_wfn({ make_atom("He", 2, 0.0, 0.0, 0.0, { {0, 0.9} }), make_atom("Be", 4, 0.0, 0.0, 60.0, { {0, 1.3}, {1, 0.5} }) });
 	Int_Params pq(qm), pa(aux);
 	const int nao = (int)pq.get_nao(), naok = (int)pa.get_nao();
 	dMatrix2 dm = symmetric_dm(nao);
-	vec eri, rho;
+	vec rho;
 	const vec sens(naok, 1.0);
-	computeEri3c<Coulomb3C_SPH>(pq, pa, eri);
+	const vec eri = bite::coulomb_3c(bite_basis(pq, true), bite_basis(pa, true));
 	testing::internal::CaptureStdout();
-	computeRho<Coulomb3C_SPH>(pq, pa, dm, rho, std::nullopt, &sens);
+	computeRho(Int3C::Coulomb_SPH, pq, pa, dm, rho, &sens);
 	EXPECT_NE(testing::internal::GetCapturedStdout().find("kept 12 of 18 shell triplets"), std::string::npos);
 	const vec expected = contract_eri(eri, dm, nao, naok);
 	ASSERT_EQ((int)rho.size(), naok);
 	for (int k = 0; k < naok; k++) EXPECT_NEAR(rho[k], expected[k], 1e-10) << "k = " << k;
 }
 
-// AO values on three points against normalised real solid harmonics times the Gaussian radial part
-TEST(LibcintDispatchTests, EvalGtoSphMatchesSolidHarmonicsOnThreePoints)
+// bite's AO values of the integral basis on three points against normalised real solid harmonics times the Gaussian radial part
+TEST(GtoIntegralTests, AoValuesMatchSolidHarmonicsOnThreePoints)
 {
 	const double as = 0.9, ap = 0.7, ad = 0.5, af = 0.4, ag = 0.3;
 	WFN w = make_wfn({ make_atom("H", 1, 0.0, 0.0, 0.0, { {0, as}, {1, ap}, {2, ad}, {3, af}, {4, ag} }) });
 	Int_Params p(w);
 	const int nao = (int)p.get_nao();
 	ASSERT_EQ(nao, 25);
-	vec2 grid = { { 0.3, 0.0, 0.6 }, { -0.2, 0.0, 0.0 }, { 0.5, 0.8, 0.0 } };
-	ivec slice;
-	vec v = eval_GTO_sph(p, grid, slice);
-	EXPECT_EQ(slice, (ivec{ 0, 5 }));
-	ASSERT_EQ(v.size(), (size_t)nao * 3);
+	const bite::Basis b = bite_basis(p, true);
+	ASSERT_EQ((int)b.nbf(), nao);
+	const double pts[9] = { 0.3, -0.2, 0.5, 0.0, 0.0, 0.8, 0.6, 0.0, 0.0 };
+	vec v((size_t)nao * 3);
+	bite::ao_values(b, 3, pts, 0, v.data());
 	const double pi4 = 4.0 * constants::PI;
 
-	// point 0: s and the three p functions in libcint order x, y, z
+	// point 0: s and the three spherical p functions in order y, z, x
 	{
 		const double x = 0.3, y = -0.2, z = 0.5, r2 = x * x + y * y + z * z;
 		EXPECT_NEAR(v[0], s_norm(as) * std::exp(-as * r2), 1e-12);
 		const double np = radial_norm(1, ap) * std::sqrt(3.0 / pi4) * std::exp(-ap * r2);
-		EXPECT_NEAR(v[1], np * x, 1e-12);
-		EXPECT_NEAR(v[2], np * y, 1e-12);
-		EXPECT_NEAR(v[3], np * z, 1e-12);
+		EXPECT_NEAR(v[1], np * y, 1e-12);
+		EXPECT_NEAR(v[2], np * z, 1e-12);
+		EXPECT_NEAR(v[3], np * x, 1e-12);
 	}
 	// point 1 on the z axis: only m = 0 of d, f and g survive
 	{
 		const double z = 0.8, z2 = z * z;
 		const double *row = v.data() + nao;
 		EXPECT_NEAR(row[0], s_norm(as) * std::exp(-as * z2), 1e-12);
-		EXPECT_NEAR(row[3], radial_norm(1, ap) * std::sqrt(3.0 / pi4) * z * std::exp(-ap * z2), 1e-12);
+		EXPECT_NEAR(row[2], radial_norm(1, ap) * std::sqrt(3.0 / pi4) * z * std::exp(-ap * z2), 1e-12);
 		EXPECT_NEAR(row[4 + 2], radial_norm(2, ad) * std::sqrt(5.0 / pi4) * z2 * std::exp(-ad * z2), 1e-12);
 		EXPECT_NEAR(row[9 + 3], radial_norm(3, af) * std::sqrt(7.0 / pi4) * z2 * z * std::exp(-af * z2), 1e-12);
 		EXPECT_NEAR(row[16 + 4], radial_norm(4, ag) * std::sqrt(9.0 / pi4) * z2 * z2 * std::exp(-ag * z2), 1e-12);
-		for (int m : { 4, 5, 7, 8, 9, 10, 11, 13, 14, 15, 16, 17, 18, 19, 21, 22, 23, 24 })
+		for (int m : { 1, 3, 4, 5, 7, 8, 9, 10, 11, 13, 14, 15, 16, 17, 18, 19, 21, 22, 23, 24 })
 			EXPECT_NEAR(row[m], 0.0, 1e-14) << "function " << m;
 	}
 	// point 2 on the x axis: d0 = -sqrt(5/16pi) x^2, d2 = sqrt(15/16pi) x^2
@@ -636,30 +625,29 @@ TEST(LibcintDispatchTests, EvalGtoSphMatchesSolidHarmonicsOnThreePoints)
 		EXPECT_NEAR(row[4], 0.0, 1e-14);
 		EXPECT_NEAR(row[5], 0.0, 1e-14);
 		EXPECT_NEAR(row[7], 0.0, 1e-14);
+		EXPECT_NEAR(row[1], 0.0, 1e-14);
 		EXPECT_NEAR(row[2], 0.0, 1e-14);
-		EXPECT_NEAR(row[3], 0.0, 1e-14);
 	}
 }
 
-// the point count is the length of the coordinate rows, not the number of rows
-TEST(LibcintDispatchTests, EvalGtoSphHandlesTwoGridPoints)
+// the points are x y z per point, one output row each
+TEST(GtoIntegralTests, AoValuesHandleTwoGridPoints)
 {
 	const double as = 0.9;
 	WFN w = make_wfn({ make_atom("H", 1, 0.0, 0.0, 0.0, { {0, as} }) });
 	Int_Params p(w);
-	vec2 grid = { { 0.3, 1.1 }, { -0.2, 0.4 }, { 0.5, -0.7 } };
-	ivec slice;
-	vec v = eval_GTO_sph(p, grid, slice);
-	ASSERT_EQ(v.size(), 2u);
+	const double pts[6] = { 0.3, -0.2, 0.5, 1.1, 0.4, -0.7 };
+	vec v(2);
+	bite::ao_values(bite_basis(p, true), 2, pts, 0, v.data());
 	for (int j = 0; j < 2; j++)
 	{
-		const double r2 = grid[0][j] * grid[0][j] + grid[1][j] * grid[1][j] + grid[2][j] * grid[2][j];
+		const double r2 = pts[3 * j] * pts[3 * j] + pts[3 * j + 1] * pts[3 * j + 1] + pts[3 * j + 2] * pts[3 * j + 2];
 		EXPECT_NEAR(v[j], s_norm(as) * std::exp(-as * r2), 1e-12);
 	}
 }
 
 // a tonto wavefunction (1-based types) gets sqrt(4 pi / (2l+1)!!) per shell plus sqrt(10 / 4 pi) on d
-TEST(LibcintDispatchTests, TontoOriginRescalesCoefficients)
+TEST(GtoIntegralTests, TontoOriginRescalesCoefficients)
 {
 	WFN w = make_wfn({ make_atom("H", 1, 0.0, 0.0, 0.0, { {0, 1.3}, {2, 0.6} }, 1) }, e_origin::tonto);
 	ASSERT_EQ(w.get_origin(), e_origin::tonto);
@@ -675,14 +663,14 @@ TEST(LibcintDispatchTests, TontoOriginRescalesCoefficients)
 	EXPECT_EQ(p.get_nao(), 6u);
 	// the s coefficient cancels libcint's 1 / (4 pi) common factor, so its self overlap is the raw Gaussian one
 	vec S;
-	compute2C<Overlap2C_SPH>(p, S);
+	compute2C(Int2C::Overlap_SPH, p, S);
 	ASSERT_EQ(S.size(), 36u);
 	EXPECT_NEAR(S[0], std::pow(constants::PI / 2.6, 1.5), 1e-12);
 }
 
 // a molden wavefunction stores l + 1 as the shell type: its shells are sorted by l without touching the
 // primitives, so the F2 fixture (s, p on each F) comes back as shelltypes 0, 1 with the file's exponents
-TEST(LibcintDispatchTests, MoldenOriginSortsShellsByAngularMomentum)
+TEST(GtoIntegralTests, MoldenOriginSortsShellsByAngularMomentum)
 {
 	const std::filesystem::path path = nos_test_repo_root() / "tests" / "molden_file" / "F2.molden";
 	if (!std::filesystem::exists(path)) GTEST_SKIP() << "fixture missing: " << path;
@@ -715,7 +703,7 @@ TEST(LibcintDispatchTests, MoldenOriginSortsShellsByAngularMomentum)
 
 // an origin without a normalisation rule (xtb) leaves the coefficients untouched; the self overlap is
 // then the raw Gaussian one times libcint's s common factor squared
-TEST(LibcintDispatchTests, UnknownOriginLeavesCoefficientsUntouched)
+TEST(GtoIntegralTests, UnknownOriginLeavesCoefficientsUntouched)
 {
 	WFN w = make_wfn({ make_atom("H", 1, 0.0, 0.0, 0.0, { {0, 1.3} }, 1) }, e_origin::xtb);
 	Int_Params p(w);
@@ -724,17 +712,17 @@ TEST(LibcintDispatchTests, UnknownOriginLeavesCoefficientsUntouched)
 	EXPECT_EQ(sets[1].coefficients, (vec{ 1.0 }));
 	EXPECT_EQ(sets[1].shelltypes, (ivec{ 0 }));
 	vec S;
-	compute2C<Overlap2C_SPH>(p, S);
+	compute2C(Int2C::Overlap_SPH, p, S);
 	ASSERT_EQ(S.size(), 1u);
 	EXPECT_NEAR(S[0], std::pow(constants::PI / 2.6, 1.5) / (4.0 * constants::PI), 1e-12);
 }
 
 // print_data writes the three tables to <name>.txt, one atom / shell per line
-TEST(LibcintDispatchTests, PrintDataWritesAtmBasEnvSections)
+TEST(GtoIntegralTests, PrintDataWritesAtmBasEnvSections)
 {
 	WFN w = make_wfn({ make_atom("H", 1, 0.0, 0.0, 0.0, { {0, 1.2} }), make_atom("He", 2, 0.0, 0.0, 1.5, { {0, 0.7} }) });
 	Int_Params p(w);
-	const std::filesystem::path stem = std::filesystem::temp_directory_path() / "LibcintDispatch_print_data";
+	const std::filesystem::path stem = std::filesystem::temp_directory_path() / "GtoIntegral_print_data";
 	const std::filesystem::path file = stem.string() + ".txt";
 	std::filesystem::remove(file);
 	p.print_data(stem.string());
@@ -756,9 +744,9 @@ TEST(LibcintDispatchTests, PrintDataWritesAtmBasEnvSections)
 }
 
 // run_app with no job writes the banner and the help to the log named by -out and returns 0
-TEST(LibcintDispatchIoTests, NoJobWritesHelpToTheRequestedLog)
+TEST(GtoIntegralIoTests, NoJobWritesHelpToTheRequestedLog)
 {
-	const std::filesystem::path log = std::filesystem::temp_directory_path() / "LibcintDispatch_nojob.log";
+	const std::filesystem::path log = std::filesystem::temp_directory_path() / "GtoIntegral_nojob.log";
 	std::filesystem::remove(log);
 	std::vector<std::string> args = { "NoSpherA2", "-out", log.string(), "-no_date" };
 	std::vector<char *> argv;

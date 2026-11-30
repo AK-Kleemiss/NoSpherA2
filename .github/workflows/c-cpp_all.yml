@@ -270,7 +270,7 @@ jobs:
 
           digest = hashlib.sha256()
 
-          # Captures the exact revisions of libcint, OCC, mdspan, featomic,
+          # Captures the exact revisions of bite, dusk, mdspan, featomic,
           # and any nested submodules.
           digest.update(
               subprocess.check_output(

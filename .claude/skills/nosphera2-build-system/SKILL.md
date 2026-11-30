@@ -35,7 +35,7 @@ Use `cmake --list-presets=all` for a complete view. A plain `cmake --list-preset
 
 The top-level CMake project configures dependencies and then builds project targets:
 
-- `libcint`, `occ`, `mdspan`, and `featomic/featomic` are consumed with `add_subdirectory`.
+- The submodules `bite` (BITE integrals), `dusk` (DUSK SCF, MP2, CCSD), `mdspan` and `featomic/featomic` are consumed with `add_subdirectory`; Eigen 3.4.0 (5.0.1 for MSVC ARM64), nlohmann_json 3.11.3 and libxc 6.2.2 are fetched with `FetchContent` in the top-level `CMakeLists.txt`. There is no oneTBB, spdlog or toml++ any more.
 - `BasisSetGenerator` builds `BasisSetConverter`, which generates `Src/basis_data.cpp`.
 - `Src/core` builds the static `NoSpherA2Core` target and alias `NoSpherA2::Core`. Its sources sit in subsystem folders (`base`, `wfn`, `integration`, `tsc`, `xcw`, `salted`, `nbo`, `analysis`, `properties`, `gpu`), all on the PUBLIC include path (`NOSPHERA2_CORE_INCLUDE_DIRS`, also handed to the MSVC-host HIP compile), so a new folder goes into that list; the sources are ordered by file name, as in the flat folder.
 - `Src/dll` builds the shared library (`NoSpherA2.dll`, `libNoSpherA2.so`, `libNoSpherA2.dylib`) into `bin`; it carries all the code.
@@ -67,7 +67,7 @@ Python golden-file tests remain available:
 uv run pytest
 ```
 
-Set `NOS_EXE` for Python tests when the executable is not on `PATH`. Set `OCC_DATA_PATH` when the runtime data path is not discoverable; CTest defaults this to `occ/share`.
+Set `NOS_EXE` for Python tests when the executable is not on `PATH`. DUSK looks for `<name>.gbs` basis files (`-eqc_basis`) in `DUSK_BASIS_DIR`, else in the `dusk/data/basis` of the source tree it was built from; an executable moved to a machine without that tree needs the variable.
 
 When adding or changing tests, keep `tests/tests.toml`, `tests/src`, and `UNIT_TESTS_STATUS.md` aligned for the affected coverage.
 
@@ -81,4 +81,4 @@ The Visual Studio solution was removed in October 2026; CMake/Ninja is the only 
 
 Do not edit submodules casually. Prefer parent-project CMake or generated-source workarounds when fixing integration issues from the parent repository.
 
-The parent project currently rewrites selected `libcint` source files under the build tree to make `#pragma GCC ivdep` portable to MSVC. Preserve this parent-side approach unless the user explicitly asks for a submodule fix.
+`bite` picks its BLAS and OpenMP from the parent's settings (`BITE_BLAS NONE` and `BITE_OPENMP SYSTEM` for OpenBLAS builds, `BITE_OPENMP SYSTEM` on Apple); on Windows its OpenMP runtime is the `libiomp5md` that `cmake/CopyRuntimeLibraries.cmake` already copies beside the executable.

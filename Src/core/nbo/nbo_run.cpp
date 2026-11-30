@@ -3,7 +3,11 @@
 #include "nbo_run.h"
 #include "convenience.h"
 #include "wfn_class.h"
-#include <occ/3rdparty/subprocess.hpp>
+#ifdef _WIN32
+#include <process.h>
+#else
+#include <sys/wait.h>
+#endif
 
 #include <algorithm>
 #include <chrono>
@@ -861,7 +865,7 @@ void write_nbo_json(const NboResults& r, const std::filesystem::path& json_file)
 }
 
 namespace {
-	//gennbo wants a stem in its own working directory: argv for a process started in dir, no shell, so
+	//gennbo wants a stem in its own working directory: argv for a process started in dir, each argument quoted, so
 	//neither the -nbo_exe path nor the file name can inject a command. On Windows the licensed binary
 	//lives in WSL (default, or -nbo_exe wsl:<path>); bash gets dir, stem and binary as $1..$3 and never
 	//splices them into its script. wsl -e skips the default shell, which would re-split the arguments.
@@ -880,6 +884,46 @@ namespace {
 		}
 #endif
 		return { exe.empty() ? "gennbo" : exe, stem };
+	}
+	//one argument of a command line: the CRT's argv rules on Windows (no shell involved), sh single quotes elsewhere
+	std::string quote_arg(const std::string& a) {
+#ifdef _WIN32
+		std::string q = "\"";
+		int bs = 0;
+		for (int i = 0; i < (int)a.size(); i++) {
+			if (a[i] != '\\') {
+				if (a[i] == '"') q.append(bs + 1, '\\');
+				bs = 0;
+			}
+			else bs++;
+			q += a[i];
+		}
+		return q.append(bs, '\\') + "\"";
+#else
+		std::string q = "'";
+		for (int i = 0; i < (int)a.size(); i++) q += a[i] == '\'' ? std::string("'\\''") : std::string(1, a[i]);
+		return q + "'";
+#endif
+	}
+	//runs argv in dir and waits for it: its exit code, or -1 if it could not be started
+	int run_in(const std::filesystem::path& dir, std::vector<std::string> argv) {
+		const std::filesystem::path here = std::filesystem::current_path();
+		//a relative -nbo_exe path means the caller's directory, not dir
+		if (argv[0].find_first_of("/\\") != std::string::npos) argv[0] = std::filesystem::absolute(argv[0]).string();
+		std::filesystem::current_path(dir);
+#ifdef _WIN32
+		std::vector<std::string> q(argv.size());
+		std::vector<const char*> args(argv.size() + 1, nullptr);
+		for (int i = 0; i < (int)argv.size(); i++) q[i] = quote_arg(argv[i]), args[i] = q[i].c_str();
+		const int rc = (int)_spawnvp(_P_WAIT, argv[0].c_str(), args.data());
+#else
+		std::string cmd = "exec";
+		for (int i = 0; i < (int)argv.size(); i++) cmd += " " + quote_arg(argv[i]);
+		const int status = std::system(cmd.c_str());
+		const int rc = status != -1 && WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+#endif
+		std::filesystem::current_path(here);
+		return rc;
 	}
 }
 
@@ -908,9 +952,8 @@ int run_nbo(const NboRunOptions& o, std::ostream& log) {
 	t0 = std::chrono::steady_clock::now();
 	int rc = -1;
 	try {
-		subprocess::RunOptions run;
-		run.cwd = std::filesystem::absolute(dir).string();
-		rc = subprocess::run(argv, run).returncode;
+		rc = run_in(std::filesystem::absolute(dir), argv);
+		if (rc == -1) log << "Could not start " << argv[0] << std::endl;
 	}
 	catch (const std::exception& e) {
 		log << "Could not start " << argv[0] << ": " << e.what() << std::endl;

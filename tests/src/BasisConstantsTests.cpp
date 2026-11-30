@@ -6,9 +6,7 @@
 #include "core/wfn/wfn_class.h"
 #include "core/wfn/basis_set.h"
 #include "core/integration/integration_params.h"
-#include <occ/gto/io/json_basis.h>
-#include <occ/gto/shell.h>
-#include <occ/core/atom.h>
+#include "core/wfn/wfn_dusk.h"
 #undef I
 
 #include <algorithm>
@@ -499,36 +497,26 @@ TEST(BasisConstantsLibraryTests, OwnedBasisSetsMergeWithPlusEquals)
 	EXPECT_FALSE(a.has_element(3));
 }
 
-//write_occ_json is read back by OCC's own JSON basis reader with the same shells, exponents and
-//coefficients per element
-TEST(BasisConstantsLibraryTests, WriteOccJsonRoundTripsThroughOccReader)
+//write_occ_json is read back by the JSON override reader of the XCW settings' basis_overrides over
+//a different base set with the same shells, exponents and coefficients per element
+TEST(BasisConstantsLibraryTests, WriteOccJsonRoundTripsThroughTheOverrideReader)
 {
 	std::shared_ptr<BasisSet> b = BasisSetLibrary::get_basis_set("sto-3g");
 	const std::filesystem::path path = std::filesystem::temp_directory_path() / "BasisConstants_sto3g.json";
 	b->write_occ_json(path, { 1, 6 });
-	occ::gto::io::JsonBasisReader reader(path.string());
+	const auto r = BasisSetLibrary::get_basis_set_with_overrides("def2-svp", path);
 	std::filesystem::remove(path);
-	EXPECT_EQ(reader.element_map().size(), 2u);
 	for (const int z : { 1, 6 })
 	{
-		const occ::gto::io::ElementBasis& eb = reader.element_basis(z);
-		const std::span<const SimplePrimitive> prims = (*b)[z - 1];
-		ASSERT_EQ(static_cast<int>(eb.electron_shells.size()), prims.back().shell + 1) << z;
-		int p = 0;
-		for (const occ::gto::io::ElectronShell& sh : eb.electron_shells)
+		const std::span<const SimplePrimitive> prims = (*b)[z - 1], back = (*r)[z - 1];
+		ASSERT_EQ(back.size(), prims.size()) << z;
+		for (int p = 0; p < static_cast<int>(prims.size()); p++)
 		{
-			ASSERT_EQ(sh.angular_momentum.size(), 1u);
-			EXPECT_EQ(sh.angular_momentum[0], prims[p].type);
-			EXPECT_EQ(sh.function_type, "gto");
-			ASSERT_EQ(sh.coefficients.size(), 1u);
-			ASSERT_EQ(sh.exponents.size(), sh.coefficients[0].size());
-			for (size_t i = 0; i < sh.exponents.size(); i++, p++)
-			{
-				EXPECT_NEAR(sh.exponents[i], prims[p].exp, 1e-14 * prims[p].exp);
-				EXPECT_NEAR(sh.coefficients[0][i], prims[p].coefficient, 1e-14);
-			}
+			EXPECT_EQ(back[p].type, prims[p].type) << z << " " << p;
+			EXPECT_EQ(back[p].shell, prims[p].shell) << z << " " << p;
+			EXPECT_NEAR(back[p].exp, prims[p].exp, 1e-14 * prims[p].exp);
+			EXPECT_NEAR(back[p].coefficient, prims[p].coefficient, 1e-14);
 		}
-		EXPECT_EQ(p, static_cast<int>(prims.size())) << z;
 	}
 }
 
@@ -548,8 +536,7 @@ TEST(BasisConstantsLibraryTests, JsonOverridesReplaceOneElementAndKeepTheFallbac
 	ASSERT_EQ((*b)[0].size(), (*base)[0].size());
 	for (int p = 0; p < static_cast<int>((*base)[0].size()); p++)
 		EXPECT_DOUBLE_EQ((*b)[0][p].coefficient, (*base)[0][p].coefficient);
-	const std::vector<occ::core::Atom> atoms{ { 78, 0.0, 0.0, 0.0 }, { 1, 0.0, 0.0, 2.0 } };
-	const auto ao = b->to_AOBasis(atoms);
+	const bite::Basis ao = dusk_bite_basis(dusk_input({ 78, 1 }, { { 0.0, 0.0, 0.0 }, { 0.0, 0.0, 2.0 } }, 0, 2, *b));
 	EXPECT_EQ(ao.nbf(), 11u);
 	WFN w;
 	w.push_back_atom("Pt", 0.0, 0.0, 0.0, 78);
@@ -584,25 +571,23 @@ TEST(BasisConstantsLibraryTests, JsonOverridesRejectEcpAndMalformedContractions)
 	std::filesystem::remove(path);
 }
 
-//to_AOBasis builds one spherical shell per library shell: H2 is two s functions, C adds 2s and 2p
-TEST(BasisConstantsLibraryTests, ToAOBasisCountsShellsAndFunctions)
+//the DUSK basis has one spherical shell per library shell: H2 is two s functions, C adds 2s and 2p
+TEST(BasisConstantsLibraryTests, DuskBasisCountsShellsAndFunctions)
 {
 	std::shared_ptr<BasisSet> b = BasisSetLibrary::get_basis_set("sto-3g");
-	const std::vector<occ::core::Atom> h2{ { 1, 0.0, 0.0, 0.0 }, { 1, 0.0, 0.0, 1.4 } };
-	const occ::qm::AOBasis ao_h2 = b->to_AOBasis(h2);
+	const bite::Basis ao_h2 = dusk_bite_basis(dusk_input({ 1, 1 }, { { 0.0, 0.0, 0.0 }, { 0.0, 0.0, 1.4 } }, 0, 1, *b));
 	EXPECT_EQ(ao_h2.nbf(), 2u);
-	EXPECT_EQ(ao_h2.size(), 2u);
-	const std::vector<occ::core::Atom> ch{ { 6, 0.0, 0.0, 0.0 }, { 1, 0.0, 0.0, 2.0 } };
-	const occ::qm::AOBasis ao_ch = b->to_AOBasis(ch);
+	EXPECT_EQ(ao_h2.nshell(), 2u);
+	const bite::Basis ao_ch = dusk_bite_basis(dusk_input({ 6, 1 }, { { 0.0, 0.0, 0.0 }, { 0.0, 0.0, 2.0 } }, 0, 2, *b));
 	EXPECT_EQ(ao_ch.nbf(), 6u);
-	EXPECT_EQ(ao_ch.size(), 4u);
-	EXPECT_EQ(static_cast<int>(ao_ch.l_max()), 1);
-	EXPECT_EQ(ao_ch.shells()[2].l, 1);
-	EXPECT_EQ(ao_ch.shells()[2].num_primitives(), 3u);
-	EXPECT_NEAR(ao_ch.shells()[2].exponents(0), (*b)[5][6].exp, 1e-15);
-	EXPECT_EQ(ao_ch.shells()[3].l, 0);
-	EXPECT_NEAR(ao_ch.shells()[3].exponents(2), sto3g_h_exp[2], 1e-12);
-	EXPECT_NEAR(ao_ch.shells()[3].origin[2], 2.0, 1e-15);
+	EXPECT_EQ(ao_ch.nshell(), 4u);
+	EXPECT_EQ(ao_ch.max_l(), 1);
+	EXPECT_EQ(ao_ch.shell(2).l, 1);
+	EXPECT_EQ(ao_ch.shell(2).nprim, 3);
+	EXPECT_NEAR(ao_ch.shell(2).exps[0], (*b)[5][6].exp, 1e-15);
+	EXPECT_EQ(ao_ch.shell(3).l, 0);
+	EXPECT_NEAR(ao_ch.shell(3).exps[2], sto3g_h_exp[2], 1e-12);
+	EXPECT_NEAR(ao_ch.shell(3).center[2], 2.0, 1e-15);
 }
 
 //load_basis_into_WFN: decontracted every primitive is its own shell with coefficient 1, contracted

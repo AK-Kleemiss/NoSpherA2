@@ -7,7 +7,7 @@
 #include "fchk.h"
 #include "basis_set.h"
 #include "nos_math.h"
-#include "libCintMain.h"
+#include "gto_integrals.h"
 #include "integrator.h"
 #include "cell.h"
 
@@ -436,7 +436,7 @@ bool WFN::write_nbo(const std::filesystem::path &fileName, const bool &debug, st
 	//says which convention it has, so it is handed over as it is.
 	Int_Params int_params(*this);
 	progress("Computing spherical AO overlap integrals");
-	compute2C<Overlap2C_SPH>(int_params, OVLP_matrix);
+	compute2C(Int2C::Overlap_SPH, int_params, OVLP_matrix);
 	err_checkf(static_cast<int>(OVLP_matrix.size()) == nbo_nao * nbo_nao, "Spherical overlap has the wrong size in the .47 writer", std::cout);
 	dMatrixRef2 OVLP_sph(OVLP_matrix.data(), nbo_nao, nbo_nao);
 	//libcint and OCC use the standard phases; ORCA's f(+-3), g(+-3), g(+-4) have the opposite

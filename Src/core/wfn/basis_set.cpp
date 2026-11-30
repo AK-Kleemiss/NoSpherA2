@@ -1,8 +1,8 @@
 #include "pch.h"
 #include "basis_set.h"
 #include "convenience.h"
-#include "libCintMain.h"
-#include <occ/gto/io/json_basis.h>
+#include "gto_integrals.h"
+#include <nlohmann/json.hpp>
 
 std::shared_ptr<std::array<std::vector<primitive>, 118>> BasisSet::get_data() {
 	if (_convertedData[0].size() == 0) {
@@ -79,65 +79,6 @@ void BasisSet::write_occ_json(const std::filesystem::path& path, const ivec& ato
 		f << "]}";
 	}
 	f << "}}" << std::endl;
-}
-
-occ::qm::AOBasis BasisSet::to_AOBasis(const std::vector<occ::core::Atom>& atoms) const {
-	err_checkf(_primitiveCount != 0, "No basis data available in BasisSet Object, please load something first!", std::cout);
-	std::vector<occ::gto::Shell> shells;
-	std::vector<occ::gto::Shell> ecp_shells;
-
-	ivec ecp_electrons(atoms.size(), 0);
-	//int nsh_ecp = 0;
-	for (size_t a = 0; a < atoms.size(); ++a) {
-		std::array<double, 3> origin = { atoms[a].x, atoms[a].y, atoms[a].z };
-		const std::size_t Z = atoms[a].atomic_number - 1;
-		const std::span<const SimplePrimitive> primitives = this->operator[](Z);
-		int primitive_idx = 0;
-		for (int shell_nr = 0; shell_nr <= primitives.back().shell; shell_nr++) {
-			int l = primitives[primitive_idx].type;
-			vec exponents;
-			vec coefficients;
-			while (primitive_idx < primitives.size() && shell_nr == primitives[primitive_idx].shell) {
-				exponents.push_back(primitives[primitive_idx].exp);
-				coefficients.push_back(primitives[primitive_idx].coefficient);
-				primitive_idx++;
-			}
-
-			occ::gto::Shell shell(l, exponents, { coefficients }, origin);
-			shell.kind = occ::gto::Shell::Kind::Spherical;
-			shell.incorporate_shell_norm();
-			shells.push_back(shell);
-			//shells.emplace_back(l, exponents, vec2(1,coefficients), origin);
-			//shells.back().kind = occ::gto::Shell::Kind::Spherical;
-			//shells.back().incorporate_shell_norm();
-		}
-		// TODO: Handle ECPs if needed, currently not supported
-		//if (element_basis.ecp_electrons > 0) {
-		//    occ::log::debug("Setting ECPs on atom {}", a);
-		//    if (element_basis.ecp_shells.size() < 1) {
-		//        std::string errmsg =
-		//            fmt::format("Element (z={}) in basis '{}' has ECP electrons but "
-		//                "no defined ECP shells",
-		//                Z, json_filepath);
-		//        throw std::runtime_error(errmsg);
-		//    }
-		//    for (const auto& s : element_basis.ecp_shells) {
-		//        // handle general contractions by splitting
-		//        for (int i = 0; i < s.angular_momentum.size(); i++) {
-		//            ecp_shells.push_back(Shell(s.angular_momentum[i], s.exponents,
-		//                { s.coefficients[i] }, origin));
-		//            const auto& n = s.r_exponents;
-		//            auto& shell = ecp_shells[nsh_ecp];
-		//            shell.ecp_r_exponents = Eigen::Map<const IVec>(n.data(), n.size());
-		//            nsh_ecp++;
-		//        }
-		//    }
-		//    ecp_electrons[a] = element_basis.ecp_electrons;
-		//}
-	}
-	occ::qm::AOBasis result(atoms, shells, _name, ecp_shells);
-	//result.set_ecp_electrons(ecp_electrons);
-	return result;
 }
 
 //https://pyscf.org/_modules/pyscf/df/autoaux.html
@@ -272,7 +213,7 @@ vec prune_element_candidates_for_L(
 
 	Int_Params tmp_params(tmp_wfn);
 	vec res;
-	compute2C<Coulomb2C_SPH>(tmp_params, res);
+	compute2C(Int2C::Coulomb_SPH, tmp_params, res);
 	dMatrixRef2 V(res.data(), tmp_params.get_nao(), tmp_params.get_nao());
 
 	const int funcs_per_shell = 2 * L + 1;
@@ -548,11 +489,19 @@ bool BasisSetLibrary::check_basis_set_exists(std::string basis_name) {
 std::shared_ptr<BasisSet> BasisSetLibrary::get_basis_set_with_overrides(const std::string& basis_name, const std::filesystem::path& path) {
 	const auto base = get_basis_set(basis_name);
 	if (!std::filesystem::is_regular_file(path)) throw std::runtime_error("XCW basis overrides file not found: " + path.string());
-	occ::gto::io::JsonBasisReader reader(path.string());
-	const auto& elements = reader.element_map();
-	if (elements.empty()) throw std::runtime_error("XCW basis overrides contain no elements");
-	for (const auto& [z, data] : elements)
+	std::ifstream file(path);
+	const nlohmann::json root = nlohmann::json::parse(file, nullptr, false);
+	if (root.is_discarded() || !root.contains("elements") || !root["elements"].is_object())
+		throw std::runtime_error("XCW basis overrides are no Basis Set Exchange JSON: " + path.string());
+	//the Basis Set Exchange writes the numbers as strings
+	auto number = [](const nlohmann::json& v) { return v.is_string() ? std::stod(v.get<std::string>()) : v.get<double>(); };
+	std::map<int, const nlohmann::json*> elements;
+	for (const auto& [key, data] : root["elements"].items()) {
+		const int z = std::atoi(key.c_str());
 		if (z < 1 || z > 118) throw std::runtime_error("Invalid atomic number in XCW basis overrides");
+		elements[z] = &data;
+	}
+	if (elements.empty()) throw std::runtime_error("XCW basis overrides contain no elements");
 	auto result = std::make_shared<BasisSet>();
 	result->set_name(base->get_name() + "_overrides_" + path.filename().string());
 	for (int z = 1; z <= 118; z++) {
@@ -564,31 +513,37 @@ std::shared_ptr<BasisSet> BasisSetLibrary::get_basis_set_with_overrides(const st
 			for (int p = 0; p < static_cast<int>(prims.size()); p++) result->add_owned_primitive(prims[p]);
 			continue;
 		}
-		const auto& data = found->second;
-		if (data.ecp_electrons != 0 || !data.ecp_shells.empty())
+		const nlohmann::json& data = *found->second;
+		if (data.value("ecp_electrons", 0) != 0 || data.contains("ecp_potentials"))
 			throw std::runtime_error("XCW basis overrides must be all-electron, Z = " + std::to_string(z));
-		if (data.electron_shells.empty()) throw std::runtime_error("XCW basis override has no shells, Z = " + std::to_string(z));
+		const nlohmann::json shells = data.value("electron_shells", nlohmann::json::array());
+		if (!shells.is_array() || shells.empty()) throw std::runtime_error("XCW basis override has no shells, Z = " + std::to_string(z));
 		int count = 0, shell = 0;
 		const int start = result->get_primitive_count();
-		for (int s = 0; s < static_cast<int>(data.electron_shells.size()); s++) {
-			const auto& sh = data.electron_shells[s];
-			if ((sh.function_type != "gto" && sh.function_type != "gto_spherical") || sh.angular_momentum.empty() ||
-				sh.exponents.empty() || sh.coefficients.empty() ||
-				(sh.angular_momentum.size() > 1 && sh.angular_momentum.size() != sh.coefficients.size()))
+		for (int s = 0; s < static_cast<int>(shells.size()); s++) {
+			const nlohmann::json& sh = shells[s];
+			const std::string type = sh.value("function_type", "");
+			const nlohmann::json am = sh.value("angular_momentum", nlohmann::json::array()), ex = sh.value("exponents", nlohmann::json::array()),
+				co = sh.value("coefficients", nlohmann::json::array());
+			if ((type != "gto" && type != "gto_spherical") || am.empty() || ex.empty() || co.empty() || (am.size() > 1 && am.size() != co.size()))
 				throw std::runtime_error("Invalid Gaussian shell in XCW basis override, Z = " + std::to_string(z));
-			for (int c = 0; c < static_cast<int>(sh.coefficients.size()); c++, shell++) {
-				const int l = sh.angular_momentum[sh.angular_momentum.size() == 1 ? 0 : c];
-				if (l < 0 || l > 10 || sh.coefficients[c].size() != sh.exponents.size())
+			vec e(ex.size());
+			for (int p = 0; p < static_cast<int>(ex.size()); p++) e[p] = number(ex[p]);
+			for (int c = 0; c < static_cast<int>(co.size()); c++, shell++) {
+				const int l = am[am.size() == 1 ? 0 : c].get<int>();
+				if (l < 0 || l > 10 || co[c].size() != e.size())
 					throw std::runtime_error("Invalid contraction in XCW basis override, Z = " + std::to_string(z));
-				if (std::none_of(sh.coefficients[c].begin(), sh.coefficients[c].end(), [](double v) { return v != 0; }))
+				vec d(e.size());
+				for (int p = 0; p < static_cast<int>(e.size()); p++) d[p] = number(co[c][p]);
+				if (std::none_of(d.begin(), d.end(), [](double v) { return v != 0; }))
 					throw std::runtime_error("Zero contraction in XCW basis override, Z = " + std::to_string(z));
-				for (int p = 0; p < static_cast<int>(sh.exponents.size()); p++) {
-					if (!std::isfinite(sh.exponents[p]) || sh.exponents[p] <= 0 || !std::isfinite(sh.coefficients[c][p]))
+				for (int p = 0; p < static_cast<int>(e.size()); p++) {
+					if (!std::isfinite(e[p]) || e[p] <= 0 || !std::isfinite(d[p]))
 						throw std::runtime_error("Invalid primitive in XCW basis override, Z = " + std::to_string(z));
 					// A general contraction lists every exponent for every contraction; the zeros would each cost a
 					// full primitive in every integral (an all-electron U set: ~10^5 x the ERI work)
-					if (sh.coefficients[c][p] == 0) continue;
-					result->add_owned_primitive({ 0, l, sh.exponents[p], sh.coefficients[c][p], shell });
+					if (d[p] == 0) continue;
+					result->add_owned_primitive({ 0, l, e[p], d[p], shell });
 					count++;
 				}
 			}

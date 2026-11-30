@@ -199,7 +199,7 @@ TEST(CliUsability, NoJobTellsTheConsole)
 TEST(CliUsability, UnknownTuningKnobIsReportedAndStillSet)
 {
 	EXPECT_TRUE(tuning_known("NOSPHERA2_XCW_RCHECK"));
-	EXPECT_TRUE(tuning_known("NOSPHERA2_ERI_DYNAMIC"));
+	EXPECT_TRUE(tuning_known("NOSPHERA2_XCW_GRID_FCHECK"));
 	EXPECT_FALSE(tuning_known("NOSPHERA2_NO_SUCH_KNOB"));
 	Parsed p = digest({"-tune", "NOSPHERA2_NO_SUCH_KNOB=2"});
 	ASSERT_NE(tuning("NOSPHERA2_NO_SUCH_KNOB"), nullptr);
@@ -207,7 +207,7 @@ TEST(CliUsability, UnknownTuningKnobIsReportedAndStillSet)
 	tuning_end_run();
 	EXPECT_NE(p.err.find("WARNING: -tune NOSPHERA2_NO_SUCH_KNOB"), std::string::npos) << p.err;
 	EXPECT_EQ(p.log.find("NOSPHERA2_NO_SUCH_KNOB"), std::string::npos) << p.log;
-	p = digest({"-tune", "NOSPHERA2_ERI_DYNAMIC"});
+	p = digest({"-tune", "NOSPHERA2_XCW_GRID_FCHECK"});
 	tuning_end_run();
 	EXPECT_TRUE(p.err.empty()) << p.err;
 }
@@ -217,7 +217,7 @@ TEST(CliUsability, TuneListPrintsTheKnobsAndStops)
 {
 	std::ostringstream out;
 	tuning_list(out);
-	EXPECT_NE(out.str().find("NOSPHERA2_ERI_DYNAMIC"), std::string::npos) << out.str();
+	EXPECT_NE(out.str().find("NOSPHERA2_XCW_GRID_FCHECK"), std::string::npos) << out.str();
 	EXPECT_NE(out.str().find("NOSPHERA2_GPU_BACKEND=cuda|hip"), std::string::npos) << out.str();
 	EXPECT_EXIT(digest({"-tune", "list", "-cif", "no_such_file.cif"}), ::testing::ExitedWithCode(0), "");
 }
@@ -282,7 +282,7 @@ TEST(CliUsability, WfnReadByAOneShotAnalysisIsNotReportedAsIgnored)
 //a one-shot option ends the command line: what follows is named, except what is read wherever it stands
 TEST(CliUsability, FlagsAfterAOneShotOptionAreReported)
 {
-	const Parsed p = digest({"-acc", "1", "-lahvatest", "-cif", "x.cif", "-tune", "NOSPHERA2_ERI_DYNAMIC", "-no_date", "-cpus", "2"});
+	const Parsed p = digest({"-acc", "1", "-lahvatest", "-cif", "x.cif", "-tune", "NOSPHERA2_XCW_GRID_FCHECK", "-no_date", "-cpus", "2"});
 	tuning_end_run();
 	const size_t at = p.err.find("WARNING: ignored after -lahvatest");
 	ASSERT_NE(at, std::string::npos) << p.err;

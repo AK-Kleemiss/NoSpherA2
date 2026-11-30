@@ -28,7 +28,7 @@ public:
 };
 
 // The XCW log: the crystallographic indicators (criterion, GooF, R1) next to the energy of every SCF
-// iteration in SCF.log, and the row of every converged lambda on the console. XCW_solver and
+// iteration in SCF.log, and the row of every converged lambda on the console. dusk_solver and
 // XCW_wrapper each fill in what they know in `v` and then ask for the line, so neither needs to see
 // the other's data.
 class XCW_log_writer : public SCF_log_writer {

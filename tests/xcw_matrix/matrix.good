@@ -1,28 +1,28 @@
 # XcwMatrixTests reference, written by run_cases.py --cases matrix --golden (no timings, by design)
 # id	cif	grown	lambda	R1	wR2	GooF	scale	extinction	settings
-D	nh3.cif	0	0.02	0.04931	0.09514	2.1512	9.970333831	-	normal normal_conv params 22 basis_set sto-3g F charge 0 mult 1 rhf start 0 step_size 0.01 end 0.02
-1	nh3.cif	0	0.02	0.04448	0.08774	1.9872	9.903663957	0.25154	normal normal_conv params 22 basis_set sto-3g F charge 0 mult 1 rhf start 0 step_size 0.01 end 0.02 weighted extinction shelx
-2	nh3_C.cif	1	0.02	0.04678	0.09184	2.0766	9.974586318	0.2	normal normal_conv params 22 basis_set sto-3g F2 charge 0 mult 1 rhf start 0 step_size 0.01 end 0.02 grown extinction shelx fixed 0.2
-3	nh3_CD.cif	1	0.02	0.04947	0.09583	2.1667	9.728124999	-	normal normal_conv params 22 basis_set sto-3g F2 charge 0 mult 1 rhf start 0 step_size 0.01 end 0.02 grown weighted
-4	nh3.cif	1	0.02	0.05306	0.08214	0.9003	9.839460906	-	normal normal_conv params 22 basis_set sto-3g F charge 0 mult 1 rhf start 0 step_size 0.01 end 0.02 grown weight unit
-5	nh3_C.cif	0	0.02	0.04864	0.0206	0.698	9.900894295	0.20497	normal normal_conv params 22 basis_set sto-3g F2 charge 0 mult 1 rhf start 0 step_size 0.01 end 0.02 weight unit extinction shelx
-6	nh3_CD.cif	0	0.02	0.04863	0.07494	0.5667	9.869858161	0.2	normal normal_conv params 22 basis_set sto-3g F charge 0 mult 1 rhf start 0 step_size 0.01 end 0.02 weighted weight unit extinction shelx fixed 0.2
-7	nh3.cif	0	0.02	0.04842	0.02579	0.784	9.898680648	0.2	normal normal_conv params 22 basis_set sto-3g F2 charge 0 mult 1 rhf start 0 step_size 0.01 end 0.02 weight stl 1 extinction shelx fixed 0.2
-8	nh3_C.cif	1	0.02	0.0545	0.10491	0.7487	9.753664454	-	normal normal_conv params 22 basis_set sto-3g F charge 0 mult 1 rhf start 0 step_size 0.01 end 0.02 grown weighted weight stl 1
-9	nh3_CD.cif	1	0.02	0.04643	0.09294	0.9145	10.09363388	0.38469	normal normal_conv params 22 basis_set sto-3g F charge 0 mult 1 rhf start 0 step_size 0.01 end 0.02 grown weight stl 1 extinction shelx
-10	nh3.cif	0	0.02	0.05151	0.14816	1.1496	9.908482071	-	normal normal_conv params 22 basis_set sto-3g F2 charge 0 mult 1 rhf start 0 step_size 0.01 end 0.02 weighted weight shelx 0.1 0
-11	nh3_C.cif	1	0.02	0.05133	0.14075	1.0576	10.2716075	0.2	normal normal_conv params 22 basis_set sto-3g F charge 0 mult 1 rhf start 0 step_size 0.01 end 0.02 grown weight shelx 0.1 0 extinction shelx fixed 0.2
-12	nh3_CD.cif	1	0.02	0.0483	0.13819	1.0417	10.26680342	0.82999	normal normal_conv params 22 basis_set sto-3g F charge 0 mult 1 rhf start 0 step_size 0.01 end 0.02 grown weight shelx 0.1 0 extinction shelx
-13	nh3.cif	1	0.02	0.05161	0.14694	1.0129	9.958690313	-	normal normal_conv params 22 basis_set sto-3g F charge 0 mult 1 rhf start 0 step_size 0.01 end 0.02 grown weighted weight shelx_opt 0.1 0
-14	nh3_C.cif	0	0.02	0.04998	0.14218	0.9947	10.20301823	0.2	normal normal_conv params 22 basis_set sto-3g F2 charge 0 mult 1 rhf start 0 step_size 0.01 end 0.02 weight shelx_opt 0.1 0 extinction shelx fixed 0.2
-15	nh3_CD.cif	1	0.02	0.04767	0.14206	1.0108	10.01470134	0.39504	normal normal_conv params 22 basis_set sto-3g F charge 0 mult 1 rhf start 0 step_size 0.01 end 0.02 grown weighted weight shelx_opt 0.1 0 extinction shelx
-16	nh3.cif	1	0.02	0.04761	0.08817	0.8853	10.00880805	0.31431	normal normal_conv params 22 basis_set sto-3g F charge 0 mult 1 rhf start 0 step_size 0.01 end 0.02 grown weight chebyshev 1 0.5 0.2 extinction shelx
-17	nh3_C.cif	0	0.02	0.05726	0.03441	0.4746	9.629899402	-	normal normal_conv params 22 basis_set sto-3g F2 charge 0 mult 1 rhf start 0 step_size 0.01 end 0.02 weighted weight chebyshev 1 0.5 0.2
-18	nh3_CD.cif	1	0.02	0.05013	0.08839	0.5985	9.846341636	0.2	normal normal_conv params 22 basis_set sto-3g F charge 0 mult 1 rhf start 0 step_size 0.01 end 0.02 grown weighted weight chebyshev 1 0.5 0.2 extinction shelx fixed 0.2
-19	nh3.cif	1	0.02	0.04919	0.09081	0.981	9.891775073	0.18576	normal normal_conv params 22 basis_set sto-3g F charge 0 mult 1 rhf start 0 step_size 0.01 end 0.02 grown weighted weight chebyshev_opt 3 extinction shelx
-20	nh3_C.cif	0	0.02	0.04995	0.10834	1.7579	10.03880193	-	normal normal_conv params 22 basis_set sto-3g F2 charge 0 mult 1 rhf start 0 step_size 0.01 end 0.02 weight chebyshev_opt 3
-21	nh3_CD.cif	1	0.02	0.04821	0.07839	0.9596	9.90299157	0.2	normal normal_conv params 22 basis_set sto-3g F2 charge 0 mult 1 rhf start 0 step_size 0.01 end 0.02 grown weighted weight chebyshev_opt 3 extinction shelx fixed 0.2
-22	nh3.cif	0	0.02	0.04856	0.12988	0.9585	10.23532646	0.77355	normal normal_conv params 22 basis_set sto-3g F2 charge 0 mult 1 rhf start 0 step_size 0.01 end 0.02 weight robust shelx 0.1 0 6 extinction shelx
-23	nh3_C.cif	1	0.02	0.04868	0.13813	1.0381	9.980844938	0.2	normal normal_conv params 22 basis_set sto-3g F charge 0 mult 1 rhf start 0 step_size 0.01 end 0.02 grown weighted weight robust shelx 0.1 0 6 extinction shelx fixed 0.2
-24	nh3_CD.cif	1	0.02	0.05365	0.13214	0.9667	10.24284758	-	normal normal_conv params 22 basis_set sto-3g F charge 0 mult 1 rhf start 0 step_size 0.01 end 0.02 grown weight robust shelx 0.1 0 6
-ON	nh3_CD.cif	1	0.02	0.04865	0.07919	0.9705	9.882629994	0.17941	normal normal_conv params 22 basis_set sto-3g F2 charge 0 mult 1 rhf start 0 step_size 0.01 end 0.02 grown weighted weight chebyshev_opt 3 extinction shelx
+D	nh3.cif	0	0.02	0.04931	0.09514	2.151	9.970350921	-	normal normal_conv params 22 basis_set sto-3g F charge 0 mult 1 rhf start 0 step_size 0.01 end 0.02
+1	nh3.cif	0	0.02	0.04447	0.08774	1.9871	9.903706526	0.25158	normal normal_conv params 22 basis_set sto-3g F charge 0 mult 1 rhf start 0 step_size 0.01 end 0.02 weighted extinction shelx
+2	nh3_C.cif	1	0.02	0.04678	0.09183	2.0763	9.974611389	0.2	normal normal_conv params 22 basis_set sto-3g F2 charge 0 mult 1 rhf start 0 step_size 0.01 end 0.02 grown extinction shelx fixed 0.2
+3	nh3_CD.cif	1	0.02	0.04947	0.09582	2.1665	9.728143506	-	normal normal_conv params 22 basis_set sto-3g F2 charge 0 mult 1 rhf start 0 step_size 0.01 end 0.02 grown weighted
+4	nh3.cif	1	0.02	0.05307	0.08215	0.8899	9.839488292	-	normal normal_conv params 22 basis_set sto-3g F charge 0 mult 1 rhf start 0 step_size 0.01 end 0.02 grown weight unit
+5	nh3_C.cif	0	0.02	0.04867	0.02068	0.6893	9.901490064	0.20496	normal normal_conv params 22 basis_set sto-3g F2 charge 0 mult 1 rhf start 0 step_size 0.01 end 0.02 weight unit extinction shelx
+6	nh3_CD.cif	0	0.02	0.04864	0.07499	0.5615	9.869994006	0.2	normal normal_conv params 22 basis_set sto-3g F charge 0 mult 1 rhf start 0 step_size 0.01 end 0.02 weighted weight unit extinction shelx fixed 0.2
+7	nh3.cif	0	0.02	0.04841	0.02577	0.7856	9.898541825	0.2	normal normal_conv params 22 basis_set sto-3g F2 charge 0 mult 1 rhf start 0 step_size 0.01 end 0.02 weight stl 1 extinction shelx fixed 0.2
+8	nh3_C.cif	1	0.02	0.0545	0.10492	0.7439	9.753724635	-	normal normal_conv params 22 basis_set sto-3g F charge 0 mult 1 rhf start 0 step_size 0.01 end 0.02 grown weighted weight stl 1
+9	nh3_CD.cif	1	0.02	0.04644	0.09296	0.9019	10.09362138	0.38459	normal normal_conv params 22 basis_set sto-3g F charge 0 mult 1 rhf start 0 step_size 0.01 end 0.02 grown weight stl 1 extinction shelx
+10	nh3.cif	0	0.02	0.05151	0.14814	1.1494	9.908527004	-	normal normal_conv params 22 basis_set sto-3g F2 charge 0 mult 1 rhf start 0 step_size 0.01 end 0.02 weighted weight shelx 0.1 0
+11	nh3_C.cif	1	0.02	0.05132	0.14073	1.0575	10.27159471	0.2	normal normal_conv params 22 basis_set sto-3g F charge 0 mult 1 rhf start 0 step_size 0.01 end 0.02 grown weight shelx 0.1 0 extinction shelx fixed 0.2
+12	nh3_CD.cif	1	0.02	0.04829	0.13817	1.0416	10.26678828	0.82994	normal normal_conv params 22 basis_set sto-3g F charge 0 mult 1 rhf start 0 step_size 0.01 end 0.02 grown weight shelx 0.1 0 extinction shelx
+13	nh3.cif	1	0.02	0.0516	0.14691	1.0129	9.958699309	-	normal normal_conv params 22 basis_set sto-3g F charge 0 mult 1 rhf start 0 step_size 0.01 end 0.02 grown weighted weight shelx_opt 0.1 0
+14	nh3_C.cif	0	0.02	0.04997	0.14212	0.996	10.20278928	0.2	normal normal_conv params 22 basis_set sto-3g F2 charge 0 mult 1 rhf start 0 step_size 0.01 end 0.02 weight shelx_opt 0.1 0 extinction shelx fixed 0.2
+15	nh3_CD.cif	1	0.02	0.04767	0.14204	1.0108	10.01471772	0.39506	normal normal_conv params 22 basis_set sto-3g F charge 0 mult 1 rhf start 0 step_size 0.01 end 0.02 grown weighted weight shelx_opt 0.1 0 extinction shelx
+16	nh3.cif	1	0.02	0.04762	0.08821	0.8735	10.00874352	0.31415	normal normal_conv params 22 basis_set sto-3g F charge 0 mult 1 rhf start 0 step_size 0.01 end 0.02 grown weight chebyshev 1 0.5 0.2 extinction shelx
+17	nh3_C.cif	0	0.02	0.0573	0.03417	0.4892	9.626213346	-	normal normal_conv params 22 basis_set sto-3g F2 charge 0 mult 1 rhf start 0 step_size 0.01 end 0.02 weighted weight chebyshev 1 0.5 0.2
+18	nh3_CD.cif	1	0.02	0.05015	0.08842	0.5935	9.846339438	0.2	normal normal_conv params 22 basis_set sto-3g F charge 0 mult 1 rhf start 0 step_size 0.01 end 0.02 grown weighted weight chebyshev 1 0.5 0.2 extinction shelx fixed 0.2
+19	nh3.cif	1	0.02	0.04919	0.09078	0.9808	9.891804639	0.18582	normal normal_conv params 22 basis_set sto-3g F charge 0 mult 1 rhf start 0 step_size 0.01 end 0.02 grown weighted weight chebyshev_opt 3 extinction shelx
+20	nh3_C.cif	0	0.02	0.04995	0.10833	1.7576	10.03889638	-	normal normal_conv params 22 basis_set sto-3g F2 charge 0 mult 1 rhf start 0 step_size 0.01 end 0.02 weight chebyshev_opt 3
+21	nh3_CD.cif	1	0.02	0.04821	0.07839	0.9591	9.903103185	0.2	normal normal_conv params 22 basis_set sto-3g F2 charge 0 mult 1 rhf start 0 step_size 0.01 end 0.02 grown weighted weight chebyshev_opt 3 extinction shelx fixed 0.2
+22	nh3.cif	0	0.02	0.04856	0.12987	0.9585	10.23528318	0.77348	normal normal_conv params 22 basis_set sto-3g F2 charge 0 mult 1 rhf start 0 step_size 0.01 end 0.02 weight robust shelx 0.1 0 6 extinction shelx
+23	nh3_C.cif	1	0.02	0.04868	0.13811	1.0379	9.980874114	0.2	normal normal_conv params 22 basis_set sto-3g F charge 0 mult 1 rhf start 0 step_size 0.01 end 0.02 grown weighted weight robust shelx 0.1 0 6 extinction shelx fixed 0.2
+24	nh3_CD.cif	1	0.02	0.05364	0.13212	0.9666	10.24282852	-	normal normal_conv params 22 basis_set sto-3g F charge 0 mult 1 rhf start 0 step_size 0.01 end 0.02 grown weight robust shelx 0.1 0 6
+ON	nh3_CD.cif	1	0.02	0.04864	0.07918	0.9704	9.882658782	0.17948	normal normal_conv params 22 basis_set sto-3g F2 charge 0 mult 1 rhf start 0 step_size 0.01 end 0.02 grown weighted weight chebyshev_opt 3 extinction shelx

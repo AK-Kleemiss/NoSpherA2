@@ -13,11 +13,6 @@
 
 class Gaussian_Molecule;
 
-namespace occ::qm
-{
-	struct Wavefunction;
-}
-
 class MO;
 enum e_origin {
 	NOT_YET_DEFINED = 0,
@@ -34,8 +29,8 @@ enum e_origin {
 	xtb = 11,
 	ptb = 12,
 	OCC = 13,
-	// An XCW refinement's result: OCC converged it over a basis this program loaded from
-	// BasisSetLibrary (l + 1 in get_type(), coefficients carrying OCC's normalisation), so
+	// An XCW refinement's or -occ result: DUSK converged it over a basis this program loaded from
+	// BasisSetLibrary (l + 1 in get_type(), coefficients carrying the radial normalisation), so
 	// Int_Params reads its shells like a gbw's and normalises the contraction only.
 	XCW_fit = 14
 };
@@ -149,9 +144,9 @@ private:
 	// Beta-spin part of DM, same order and size. Only filled by readers that separate the spins
 	// (gbw, molden); empty for a restricted case and for readers that only sum the two.
 	dMatrix2 DM_beta;
-	// Spherical MO coefficients as OCC converged them, rows = AO in OCC's m = -l..l order
-	// (beta block below alpha when unrestricted), columns = MO. Filled by the OCC constructor, and
-	// by read_gbw in file shell order with ORCA's phases (-eqc seeds OCC with those), and by
+	// Spherical MO coefficients as DUSK converged them, rows = AO in bite's m = -l..l order
+	// (beta block below alpha when unrestricted), columns = MO. Filled by wfn_from_dusk, and
+	// by read_gbw in file shell order with ORCA's phases, and by
 	// read_molden (spherical) in the same layout, one column per MO, for -ibo.
 	dMatrix2 MO_sph;
 	// basis set definition (118 elements for each element in the periodic table)
@@ -256,8 +251,6 @@ public:
 	/** Construct with forced charge / multiplicity while reading a file. */
 	WFN(const std::filesystem::path& filename, const int g_charge, const int g_mult, const bool& debug = false);
 	///@}
-	/** Construct from an OCC Wavefunction Struct. If from_file=true, it will use OCC to read any wfn format supported by it*/
-	WFN(const occ::qm::Wavefunction& occ_WF, bool from_file=false);
 	WFN(const WFN& right);
 	// virtual ~WFN() {};
 	//-------------------- OCC additional things--------------------------------------------
@@ -676,6 +669,9 @@ public:
 	dMatrix2 get_dm() const { return DM; };
 	/** Set density matrix*/
 	void set_dm(const dMatrix2& in) { DM = in; };
+	void set_total_energy(const double in) { total_energy = in; };
+	void set_is_unrestricted(const bool in) { is_unrestricted = in; };
+	void set_MO_sph(const dMatrix2& in) { MO_sph = in; };
 	/** Beta-spin density matrix if the reader kept one, empty otherwise. */
 	dMatrix2 get_dm_beta() const { return DM_beta; };
 	//----------S_DM Handling--------------------------------
@@ -747,6 +743,4 @@ public:
 	void set_types(const ivec& in) { types = in; };
 	const vec& get_exponents() { return exponents; };
 	const ivec& get_centers() { return centers; };
-	// Converting to other formats
-	void wfn_to_occ_wavefunction(occ::qm::Wavefunction& occ_wf);
 };

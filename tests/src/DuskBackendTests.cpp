@@ -1,68 +1,38 @@
-//scf_backend dusk at the boundary to occ: the basis and its function order (the overlap of each library in the other's
-//order), and dusk's plain Hartree-Fock against occ's, as ScfSolverTests does for SCF_solver
+//The SCF of NoSpherA2 on dusk: the basis NoSpherA2 hands it (its overlap against bite's), dusk's plain Hartree-Fock against
+//the stored occ energies of dusk/tests/ref/occ_hf.json, a restart through the fchk NoSpherA2 writes, the second-order solver
+//against DIIS, the settings file as dusk's options and a lambda scan through dusk_solver
 #include "pch.h"
 #include <gtest/gtest.h>
 
 #include "core/xcw/dusk_scf.h"
-#include "core/xcw/SCF_solver.h"
+#include "core/wfn/wfn_dusk.h"
 #include "core/wfn/basis_set.h"
-#include <occ/io/xyz.h>
-#include <occ/qm/scf.h>
-#include <spdlog/spdlog.h>
+#include <bite/drivers.hpp>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
 
-#ifdef NOSPHERA2_USE_DUSK
 namespace
 {
-	const char* water = "3\n\nO 0.000 0.000 0.117\nH 0.000 0.757 -0.469\nH 0.000 -0.757 -0.469\n";
-	const char* methyl = "4\n\nC 0.000 0.000 0.000\nH 1.079 0.000 0.000\nH -0.540 0.935 0.000\nH -0.540 -0.935 0.000\n";
-
-	struct pair_run {
-		double occ_energy = 0, energy = 0, warm_energy = 0;
-		bool converged = false, warm_converged = false;
-		int warm_iterations = 0;
-		double max_dD = 0;
+	struct molecule {
+		ivec Z;
+		std::vector<d3> pos; //angstrom
+		int mult;
 	};
+	//the geometries of dusk/tests/ref/geom, which occ_hf.json's energies are of
+	const molecule water = { { 8, 1, 1 }, { d3{ 0, 0, 0.11779 }, d3{ 0, 0.755453, -0.471161 }, d3{ 0, -0.755453, -0.471161 } }, 1 };
+	const molecule methyl = { { 6, 1, 1, 1 }, { d3{ 0, 0, 0 }, d3{ 1.079, 0, 0 }, d3{ -0.5395, 0.934441, 0 }, d3{ -0.5395, -0.934441, 0 } }, 2 };
 
-	//occ's SCF at an energy threshold of 1e-10 and dusk's at its tight preset, then dusk again from its own orbitals
-	pair_run solve(const char* xyz, const std::string& basis_name, const occ::qm::SpinorbitalKind kind, const int multiplicity) {
-		spdlog::set_level(spdlog::level::err);
-		occ::core::Molecule mol = occ::io::molecule_from_xyz_string(xyz);
-		mol.set_multiplicity(multiplicity);
-		const occ::qm::AOBasis basis = SCF_solver::setup_basis(mol, basis_name);
-		occ::qm::HartreeFock hf(basis);
-		occ::qm::SCF<occ::qm::HartreeFock> reference(hf, kind);
-		reference.set_charge_multiplicity(0, multiplicity);
-		reference.convergence_settings.energy_threshold = 1e-10;
-		pair_run r;
-		r.occ_energy = reference.compute_scf_energy();
-		dusk::Input in = dusk_occ::input(mol, *BasisSetLibrary::get_basis_set(basis_name));
-		dusk::Options& o = in.options;
-		o.reference = kind == occ::qm::SpinorbitalKind::Unrestricted ? dusk::Reference::Unrestricted : dusk::Reference::Restricted;
-		o.convergence = dusk::Convergence::tight();
-		o.integral_threshold = 1e-14;
-		o.verbosity = 0;
-		dusk::SCF scf = dusk::make_scf(in);
-		const dusk::Result first = scf.run();
-		r.converged = first.converged;
-		r.energy = first.energy;
-		occ::qm::Wavefunction wfn;
-		wfn.basis = basis;
-		wfn.atoms = mol.atoms();
-		dusk_occ::to_occ(first, wfn);
-		occ::qm::MolecularOrbitals ref = reference.ctx.mo;
-		ref.update_occupied_orbitals();
-		ref.update_density_matrix();
-		//the total density: occ puts a doublet's unpaired electron in beta (n_alpha 4, n_beta 5 for CH3), dusk in alpha
-		r.max_dD = (wfn.mo.total_density_matrix() - ref.total_density_matrix()).cwiseAbs().maxCoeff();
-		scf.set_guess(dusk_occ::to_dusk(wfn));
-		const dusk::Result warm = scf.run();
-		r.warm_converged = warm.converged;
-		r.warm_energy = warm.energy;
-		r.warm_iterations = warm.iterations;
-		return r;
+	dusk::Input input(const molecule& m, const std::string& basis_name) {
+		std::vector<d3> pos = m.pos;
+		for (int a = 0; a < (int)pos.size(); a++)
+			for (int x = 0; x < 3; x++) pos[a][x] = constants::ang2bohr(pos[a][x]);
+		dusk::Input in = dusk_input(m.Z, pos, 0, m.mult, *BasisSetLibrary::get_basis_set(basis_name));
+		in.options.reference = m.mult == 1 ? dusk::Reference::Restricted : dusk::Reference::Unrestricted;
+		in.options.convergence = dusk::Convergence::tight();
+		in.options.integral_threshold = 1e-14;
+		in.options.verbosity = 0;
+		return in;
 	}
 
 	//dusk's options for a settings file read by loadXCWsettings, and what scf_options logged
@@ -78,7 +48,7 @@ namespace
 		std::cout.rdbuf(old);
 		std::filesystem::remove(p);
 		std::ostringstream l;
-		const dusk::Options o = dusk_occ::scf_options(opt.xcw_settings, l);
+		const dusk::Options o = scf_options(opt.xcw_settings, l);
 		log = l.str();
 		return o;
 	}
@@ -86,10 +56,10 @@ namespace
 	//The coupling of an XCW-like criterion c = (Tr(dm M) - t)^2 for a fixed symmetric M, dm = D / 2 as XCW_wrapper gets it,
 	//counting the evaluations dusk let be incremental
 	struct mock_coupling : SCF_coupling {
-		occ::Mat M;
+		Mat M;
 		double t = 0, x = 0;
 		int full = 0, incremental = 0, saves = 0, restores = 0;
-		static double trace(const dMatrix2& A, const occ::Mat& B) {
+		static double trace(const dMatrix2& A, const Mat& B) {
 			double s = 0;
 			for (int i = 0; i < B.rows(); i++)
 				for (int j = 0; j < B.cols(); j++) s += A(i, j) * B(i, j);
@@ -100,54 +70,83 @@ namespace
 			x = trace(dm, M) - t;
 		}
 		fit_quality cryst_crit() const override { return { x * x, x * x, 0, x * x, 0, 0, 0 }; }
-		void perturbation_matrix(occ::Mat& P, const bool, const double, const bool) override { P = x * M; }
-		occ::Mat perturbation_matrix_response(const dMatrix2& dD, const double lambda) override { return lambda * trace(dD, M) * M; }
+		void perturbation_matrix(Mat& P, const bool, const double, const bool) override { P = x * M; }
+		Mat perturbation_matrix_response(const dMatrix2& dD, const double lambda) override { return lambda * trace(dD, M) * M; }
 		void save_F_calc() override { saves++; }
 		void restore_F_calc() override { restores++; }
-		bool grid_on_device() const override { return false; }
 	};
 }
 
-//The overlap dusk computes over the converted basis equals occ's, element by element: same functions, same order and phases
-TEST(DuskBackendTests, OverlapMatchesOccThroughF)
+//The overlap dusk computes over the basis NoSpherA2 converted equals bite's over dusk_bite_basis, element by element, and
+//every function up to f has unit norm
+TEST(DuskBackendTests, OverlapMatchesBiteWithUnitNorm)
 {
-	spdlog::set_level(spdlog::level::err);
-	const occ::core::Molecule mol = occ::io::molecule_from_xyz_string(water);
-	const occ::qm::AOBasis basis = SCF_solver::setup_basis(mol, "def2-tzvp");
-	ASSERT_EQ(basis.l_max(), 3);
-	occ::qm::HartreeFock hf(basis);
-	const occ::Mat S_occ = hf.compute_overlap_matrix();
-	const dusk::SCF scf = dusk::make_scf(dusk_occ::input(mol, *BasisSetLibrary::get_basis_set("def2-tzvp")));
+	const dusk::Input in = input(water, "def2-tzvp");
+	const bite::Basis basis = dusk_bite_basis(in);
+	ASSERT_EQ(basis.max_l(), 3);
+	Mat S_bite(basis.nbf(), basis.nbf());
+	bite::overlap(basis, S_bite.data());
+	const dusk::SCF scf = dusk::make_scf(in);
 	ASSERT_EQ(scf.basis().nbf(), basis.nbf());
-	const occ::Mat S = dusk_occ::to_occ(scf.overlap());
-	EXPECT_LT((S - S_occ).cwiseAbs().maxCoeff(), 1e-12);
+	const Mat S = eigen_view(scf.overlap());
+	EXPECT_LT((S - S_bite).cwiseAbs().maxCoeff(), 1e-12);
+	EXPECT_LT((S.diagonal().array() - 1.0).abs().maxCoeff(), 1e-12);
 	//and back: the storage change is its own inverse
-	EXPECT_EQ(dusk_occ::to_occ(dusk_occ::to_dusk(S_occ)), S_occ);
+	EXPECT_EQ(Mat(eigen_view(to_dusk(S))), S);
 }
 
-TEST(DuskBackendTests, RestrictedHartreeFockMatchesOcc)
+//occ_hf.json, water def2-TZVP RHF
+TEST(DuskBackendTests, RestrictedHartreeFockMatchesTheStoredEnergy)
 {
-	const pair_run r = solve(water, "def2-tzvp", occ::qm::SpinorbitalKind::Restricted, 1);
+	const dusk::Result r = dusk::make_scf(input(water, "def2-tzvp")).run();
 	ASSERT_TRUE(r.converged);
-	EXPECT_NEAR(r.energy, r.occ_energy, 1e-7);
-	EXPECT_LT(r.max_dD, 1e-5);
+	EXPECT_NEAR(r.energy, -76.058966185624, 1e-7);
 }
 
-TEST(DuskBackendTests, UnrestrictedHartreeFockMatchesOcc)
+//occ_hf.json, methyl def2-SVP UHF
+TEST(DuskBackendTests, UnrestrictedHartreeFockMatchesTheStoredEnergy)
 {
-	const pair_run r = solve(methyl, "def2-svp", occ::qm::SpinorbitalKind::Unrestricted, 2);
+	const dusk::Result r = dusk::make_scf(input(methyl, "def2-svp")).run();
 	ASSERT_TRUE(r.converged);
-	EXPECT_NEAR(r.energy, r.occ_energy, 1e-7);
-	EXPECT_LT(r.max_dD, 1e-5);
+	EXPECT_NEAR(r.energy, -39.532955446596, 1e-7);
 }
 
-//From converged orbitals, handed through occ's wavefunction and back, there is nothing left to do
-TEST(DuskBackendTests, WarmRestartStaysAtTheSolution)
+//From converged orbitals, handed through the fchk write_pure_fchk writes and dusk_guess_from_fchk reads (XCW's load_wfn),
+//there is nothing left to do
+TEST(DuskBackendTests, WarmRestartThroughTheFchkStaysAtTheSolution)
 {
-	const pair_run r = solve(water, "def2-svp", occ::qm::SpinorbitalKind::Restricted, 1);
-	ASSERT_TRUE(r.warm_converged);
-	EXPECT_NEAR(r.warm_energy, r.energy, 1e-8);
-	EXPECT_LE(r.warm_iterations, 3);
+	const dusk::Input in = input(water, "def2-svp");
+	dusk::SCF scf = dusk::make_scf(in);
+	const dusk::Result first = scf.run();
+	ASSERT_TRUE(first.converged);
+	ASSERT_EQ(first.wfn.nmo, first.wfn.nbf);
+	const auto p = std::filesystem::temp_directory_path() / "nosphera2_dusk_warm_restart.fchk";
+	write_pure_fchk(p, in, first.wfn, first.wfn.total_density(), first.energy);
+	scf.set_guess(dusk_guess_from_fchk(p, scf.basis()));
+	std::filesystem::remove(p);
+	const dusk::Result warm = scf.run();
+	ASSERT_TRUE(warm.converged);
+	EXPECT_NEAR(warm.energy, first.energy, 1e-8);
+	EXPECT_LE(warm.iterations, 3);
+}
+
+//The trust-region second-order solver from the first iteration ends where DIIS does: HF (exact Fock build of the density
+//change), unrestricted (block-wise rotation), GGA (no exact exchange, the whole Hessian product through the XC response).
+//A converged run that used it reports the lowest Hessian eigenvalue, so a run that quietly stayed with DIIS cannot pass
+TEST(DuskBackendTests, SecondOrderSolverMatchesDiis)
+{
+	struct test_case { molecule m; std::string basis, method; double tol; };
+	for (const test_case& c : { test_case{ water, "def2-svp", "hf", 1e-8 }, test_case{ methyl, "sto-3g", "hf", 1e-8 }, test_case{ water, "def2-svp", "pbe", 1e-7 } }) {
+		dusk::Input in = input(c.m, c.basis);
+		in.options.method = c.method;
+		in.options.second_order = dusk::SecondOrder::Off;
+		const dusk::Result diis = dusk::make_scf(in).run();
+		in.options.second_order = dusk::SecondOrder::On;
+		const dusk::Result trah = dusk::make_scf(in).run();
+		ASSERT_TRUE(diis.converged && trah.converged) << c.basis << " " << c.method;
+		EXPECT_FALSE(std::isnan(trah.lowest_hessian_eigenvalue)) << c.basis << " " << c.method;
+		EXPECT_NEAR(trah.energy, diis.energy, c.tol) << c.basis << " " << c.method;
+	}
 }
 
 //A settings file as NoSpherA2 reads it arrives in dusk's options: presets, the ladder switches and the stabilisers
@@ -185,25 +184,25 @@ TEST(DuskBackendTests, SettingsFileReachesDusk)
 }
 
 //A lambda scan through dusk_solver: the criterion evaluated incrementally in DIIS iterations and in full in second-order
-//steps and the confirmation, as XCW_solver does; the criterion falls as lambda grows
+//steps and the confirmation; the criterion falls as lambda grows
 TEST(DuskBackendTests, LambdaScanThroughTheXcwTerm)
 {
-	spdlog::set_level(spdlog::level::err);
-	const occ::core::Molecule mol = occ::io::molecule_from_xyz_string(water);
-	const occ::qm::AOBasis basis = SCF_solver::setup_basis(mol, "def2-svp");
-	occ::qm::HartreeFock hf(basis);
 	mock_coupling c;
-	c.M = hf.compute_kinetic_matrix();
+	dusk::Input in = input(water, "def2-svp");
+	{
+		const bite::Basis basis = dusk_bite_basis(in);
+		c.M.resize(basis.nbf(), basis.nbf());
+		bite::kinetic(basis, c.M.data());
+	}
 	options::SCF_settings s;
 	std::ostringstream log;
-	dusk::Input in = dusk_occ::input(mol, *BasisSetLibrary::get_basis_set("def2-svp"));
-	in.options = dusk_occ::scf_options(s, log);
+	in.options = scf_options(s, log);
 	const auto path = std::filesystem::temp_directory_path() / "nosphera2_dusk_scan_SCF.log";
 	double last = 0;
 	{
 		XCW_log_writer writer(path.string());
-		dusk_solver solver(std::move(in), mol, basis, writer, c);
-		occ::qm::Wavefunction wfn;
+		dusk_solver solver(std::move(in), writer, c);
+		dusk::Wavefunction wfn;
 		ASSERT_TRUE(solver.run(0.0, wfn, false));
 		EXPECT_GT(c.incremental, 0);
 		c.t = c.x + c.t - 0.05;
@@ -219,4 +218,3 @@ TEST(DuskBackendTests, LambdaScanThroughTheXcwTerm)
 	EXPECT_LT(last, 0.05 * 0.05);
 	std::filesystem::remove(path);
 }
-#endif

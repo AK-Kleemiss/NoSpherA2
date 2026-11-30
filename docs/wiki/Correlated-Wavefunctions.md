@@ -13,7 +13,7 @@ from the 1-RDM or refused. The tables below say which.
 
 1. [Which files carry a correlated density](#1-which-files-carry-a-correlated-density)
 2. [ORCA](#2-orca)
-3. [occ inside NoSpherA2 (`-occ`)](#3-occ-inside-nosphera2--occ)
+3. [DUSK inside NoSpherA2 (`-occ`)](#3-dusk-inside-nosphera2--occ)
 4. [PySCF, Molpro and other molden writers](#4-pyscf-molpro-and-other-molden-writers)
 5. [Gaussian](#5-gaussian)
 6. [What is exact, what is approximate, what is refused](#6-what-is-exact-what-is-approximate-what-is-refused)
@@ -35,7 +35,7 @@ October 2026 scattering-factor comparison against ORCA 6.1. Everything else is s
 | ORCA CASSCF | the CASSCF `.gbw` (with `ActOrbs NatOrbs`) | verified (`-fba`) |
 | ORCA full CI (CASSCF over every orbital) | the `.gbw`, with `job.densities` / `job.densitiesinfo` beside it | verified (`-fba`, LiH) |
 | ORCA AutoCI CCSD(T), MP2-MP4 | `job.json` from `orca_2json` | verified for scattering factors; `-fba` not run on it |
-| occ (`-occ input.toml`) | none: the density stays in memory | verified for scattering factors; not reachable by `-fba`/`-nbo` |
+| DUSK (`-occ input.toml`, MP2 and CCSD) | `<stem>.owf.fchk` with `output = "fchk"`, else none | verified for scattering factors; `-fba`/`-nbo` on the fchk not verified |
 | PySCF natural orbitals | `.molden` from `pyscf.tools.molden.from_mo(..., occ=n)` | verified (`-fba`, FCI references) |
 | Molpro, Psi4, other molden writers | `.molden` with `Occup=` per orbital | not verified |
 | any program writing `.wfx`/`.wfn` natural orbitals | `.wfx`, `.wfn` | not verified; primitive files, so no NBO/NPA/RGBI/E2(D) |
@@ -116,16 +116,16 @@ the largest off-diagonal element of γ and uses the natural orbitals of the CI d
 diagonal; a densities file that does not match the `.gbw` is refused. Keep `job.densities*` next to the `.gbw` for
 this case.
 
-## 3. occ inside NoSpherA2 (`-occ`)
+## 3. DUSK inside NoSpherA2 (`-occ`)
 
-`-occ input.toml` with `method = "mp2"` (relaxed), `"mp3"`, `"mp4(sdq)"`, `"mp4"`, `"ccsd"` or `"ccsd(t)"`
-(unrelaxed) runs RHF and the correlated density inside NoSpherA2, and the natural orbitals go straight on to the
-scattering factors. Methods, backends and `[scf]` keys: [Command reference](Command-Reference.md#correlated-densities-mp2-ccsd-ccsdt).
+`-occ input.toml` with `method = "mp2"` (relaxed) or `"ccsd"` (unrelaxed) runs HF and the correlated density in
+DUSK inside NoSpherA2, and the natural orbitals go straight on to the scattering factors; `"ccsd(t)"`, MP3, MP4 and
+local CCSD are refused until DUSK has them. Methods and `[scf]` keys: [Command reference](Command-Reference.md#correlated-densities-mp2-ccsd-ccsdt).
 
-These natural orbitals are not written to a file, so the analysis tools (`-fba`, `-nbo`, `-eli_analysis`,
-`-topology`) cannot read them. `-fchk` does write the wavefunction, but an fchk has no occupation field and the
-occupations come back as integers on reading, so it is not a route to the correlated density. For bonding analysis
-of a correlated density use an ORCA or molden file.
+With `output = "fchk"` the natural orbitals are written to `<stem>.owf.fchk`, the correlated density as
+`Total SCF Density` and the occupations in place of the orbital energies. Whether the analysis tools (`-fba`, `-nbo`,
+`-eli_analysis`, `-topology`) take the occupations from that file is not verified; for bonding analysis of a
+correlated density use an ORCA or molden file.
 
 ## 4. PySCF, Molpro and other molden writers
 

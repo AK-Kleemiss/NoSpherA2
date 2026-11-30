@@ -93,7 +93,7 @@ you are memory-constrained.
 | `-old_tsc` | 0 | off | Write text `.tsc` instead of binary `.tscb`. |
 | `-tshb` | 0 | off | With `-ri_fit` or `-SALTED`, write the fitted densities as `experimental.tshb` (Gaussians times real spherical harmonics, keyed like the table's scatterers, version 4) instead of the table; olex2.refine evaluates them analytically. One file per run: every `-mtc`/`-cmtc` part goes into it (an atom from the first part that has it, as in the table) Thakkar-filled atoms and the atoms of a part without orbitals (an `.xyz`) as Slater records in their fill charge, with the relativistic (heavier than Kr) or beyond-+1 ion differences as fitted Gaussians. With `-do_XCW` each lambda step writes `NA2_<lambda>.tshb` instead of its table: an RI fit of the converged density in the `-ri_fit` basis (AutoAux without it), restrained by `-multipole_moments` if given; it is another partition than the XCW table, R1 1.6e-3 to 3.4e-3 between the two on the P1 test. The table is written instead, with a `-tshb:` line giving the reason, for `-IAM`, a grid partition and `-cif`. |
 | `-tsc_block <n>` | 1 | derived from `-mem` | Reflections per streamed block. `0` means hold the whole table in memory. |
-| `-mem <MB>` | 1 | `1000.0` | Memory budget the block size is derived from. When given, half of it also bounds occ's stored density-fitting integrals for `-occ` (see below). |
+| `-mem <MB>` | 1 | `1000.0` | Memory budget the block size is derived from. Half of it (else half of the memory the job can have) is DUSK's budget for `-occ`. |
 | `-tsc_labels` | 0 | off | Key the table rows by atom label instead of atom ID. |
 | `-tsc_labels <table> <cif> [out]` | 2-3 | `<table>.labels.tsc` | Rewrite an existing table's IDs into labels using the CIF. One-shot. |
 | `-merge <a.tsc> <b.tsc> ...` | 2+ | | Merge tables, checking that the reflection sets agree. Given `.tshb` files instead, merges them into `combined.tshb`, the first file winning for an atom in several, as the table merge does; `-merge a.tshb b.tshb -cif x.cif [y.cif ...]` checks the result against every atom of the CIFs, and the header says `COVERAGE: complete` only when every input does and no CIF atom is missing, `partial` otherwise (always without `-cif`). One-shot. |
@@ -110,56 +110,40 @@ you are memory-constrained.
 | `-ECP [0..3]` | 0-1 | `0` | ECP treatment. `1` = ORCA-style def2-ECP, `2` = xTB, `3` = pTB; `0` (also a bare `-ECP`) adds a Gaussian core shape. Also spelled `-ecp`, `-Ecp`. A pTB file (`.xtb`, `.stda`) declares its mode-3 cores without it; `-ECP 0` there would replace them with the Gaussian shape. |
 | `-method <name>` | 1 | | Record the QM method used (goes into the table header). |
 | `-refine [acc]` | 0-1 | `0.1` | Numerical integral accuracy for the refinement path. |
-| `-occ <file>` | 1 | | An occ input (`.toml`) that occ runs, or an occ wavefunction file. With `method = "mp2"`, `"mp3"`, `"mp4(sdq)"`, `"mp4"`, `"ccsd"` or `"ccsd(t)"` the density is the correlated one (relaxed MP2, unrelaxed MP3 / MP4 / CCSD / CCSD(T)), not the SCF one; see [Correlated densities](#correlated-densities-mp2-ccsd-ccsdt) for methods, backends and keys. |
+| `-occ <file>` | 1 | | An occ-style input (`.toml`) that DUSK runs, or a wavefunction file. With `method = "mp2"` or `"ccsd"` the density is the correlated one (relaxed MP2, unrelaxed CCSD), not the SCF one; see [Correlated densities](#correlated-densities-mp2-ccsd-ccsdt) for methods and keys. |
 
-With density fitting (`df-basis` in `[scf]`), occ stores the three-centre integrals over the screened shell pairs,
-one triangle, packed, so the SCF does not recompute them every Fock build. They get half of `-mem` when it is given, else
-half of the memory the job can have; `df_store_memory_mb` in `[scf]` sets the budget explicitly. Pairs that do not fit
-are recomputed every build for J, and exchange stays integral-direct unless every pair fits. `use_direct_df_kernels = true`
-recomputes everything. Sucrose r2SCAN/def2-SVP: SCF 54.8 s direct, 15.8 s stored (1.16 GB), 28.3 s at
-`df_store_memory_mb = 500`, the same energy to 1e-12 Eh.
+The `[scf]` keys the DUSK driver reads: `input` (the `.xyz`, beside the `.toml` when not found from the working
+directory), `method` (`hf`/`rhf`, `uhf`, a functional by its libxc name or one of DUSK's aliases such as `pbe`, `b3lyp`,
+`pbe0`, `r2scan`, `wb97x`, or `mp2`/`ccsd` below), `basis` and `df-basis` (from the built-in library; `df-basis` builds J
+and K with RI), `charge`, `multiplicity` (above 1 runs unrestricted), `threads`, `output` (`fchk`, `molden` or `json`,
+written as `<stem>.owf.<ext>`), `dft_grid_max_angular` (`302`, picks DUSK's grid level) and `spherical` (`true` only).
+`dft_grid_min_angular` and `dft_grid_radial_precision` are read and ignored; any other key stops the run, and so do ECP
+atoms and `rohf`/`roks`. The iterations go to `NoSpherA2_OCC.log` (`<stem>.log` for a `-mtc` part).
 
 ### Correlated densities: MP2, CCSD, CCSD(T)
 
-`-occ` with a correlated `method` runs occ's RHF and then the density of that method; the natural orbitals go on to the
-scattering factors like any other wavefunction. Closed shell (RHF) only. The densities are occ's
-(`occ/qm/cc/density.h`: `ccsd_density`, `local_ccsd_density`, `mp2_relaxed_density`, `mpn_density`); NoSpherA2 builds that code
-against MKL (`OCC_DENSITY_CBLAS`), and reads the `ccsd_*` keys and writes the log summary.
+`-occ` with a correlated `method` runs DUSK's HF (RHF, or UHF for a multiplicity above 1) with exact integrals and then
+the density of that method (`dusk/mp2.hpp`, `dusk/cc.hpp`); its natural orbitals go on to the scattering factors like any
+other wavefunction, and `output = "fchk"` writes them with the correlated density as `Total SCF Density` and the
+natural occupations in place of the orbital energies.
 
 | `method` | density |
 | --- | --- |
-| `"mp2"` | relaxed MP2: MP2 Lagrangian with the Z-vector orbital response (PySCF `grad/mp2.py`), the frozen core relaxed too. SCS/SOS-MP2 (`mp2_spin_scaling`) is refused. |
-| `"mp3"`, `"mp4(sdq)"`, `"mp4"` | unrelaxed MP3 / MP4(SDQ) / MP4(SDTQ), ORCA AutoCI's density: oo and vv blocks from the MPn Lagrangian, and for MP4 the ov block of the second-order wavefunction's singles-doubles and doubles-triples couplings (MP3 has none). No orbital response; see the note on unrelaxed MP-n densities below. |
-| `"ccsd"` | unrelaxed CCSD from the Lambda equations (PySCF `ccsd_lambda` / `ccsd_rdm`). |
-| `"ccsd(t)"` | unrelaxed CCSD(T): the (T) terms in Lambda and in the density, the response form (PySCF `ccsd_t_lambda_slow` / `ccsd_t_rdm_slow`, `for_grad=True`). |
+| `"mp2"` | relaxed MP2: MP2 Lagrangian with the Z-vector orbital response. |
+| `"ccsd"` | unrelaxed CCSD from the Lambda equations. |
+| `"ccsd(t)"` | refused: needs the (T) density from DUSK, not available yet. |
 
-**Integral backends.** `exact` (default) builds the MO integrals from exact four-index integrals and runs the SCF with
-exact J/K, as ORCA's `NoRI`. Density fitting is `ccsd_backend = "df"`, a `df-` or `ri-` method prefix (`"df-ccsd(t)"`,
-`"ri-mp2"`) or, for MP2, occ's `mp2_backend = "df"`; the fitting basis is `ri-basis` in `[scf]`, else occ's correlation
-fitting basis for the orbital basis. THC is not available for densities.
+MP3, MP4, SCS/SOS-MP2, local CCSD (`ccsd_local = true`) and density-fitted correlation (`df-`/`ri-` prefixes,
+`ccsd_backend = "df"`) are refused; a `df-basis` is ignored for correlated methods.
 
-- DF never stores the O(v⁴) integrals (benzene cc-pVDZ 0.6 GB, naphthalene 3.6 GB in the exact backend), but the Lambda
-  and (T) steps still hold dense o·v³ blocks, and the SCF becomes DF-JK too. At small sizes it is not faster.
-- Benzene cc-pVDZ CCSD(T), DF against exact: 69 s vs 54 s (8 cores), E_corr 4.3e-4 Eh, E(T) 5.6e-5 Eh, scattering
-  factors 7e-5 e (C) — about 25× below the (T) effect, about 40× above the occ/ORCA agreement.
-- occ's `cc-pvdz-rifit` has no oxygen: with cc-pVDZ and O in the molecule set `ri-basis = "def2-svp-rifit"` (or
-  `"cc-pvtz-rifit"`).
-
-**`[scf]` keys** (all `method`s unless noted):
+**`[scf]` keys**:
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `ccsd_frozen_core` | `-1` | `-1` chemical core (ORCA's default), `0` all electrons, `n` the n lowest occupied. |
-| `ccsd_backend` | `exact` | `exact` or `df` (see above). |
-| `ccsd_max_memory_gb` | `1.0` | Integral and (T) buffer budget. The (T) step needs about 8·(4·o·v³ + 8·v³·threads) bytes (naphthalene cc-pVDZ ~4 GB). |
-| `ccsd_tol` | `1e-5` | CCSD and Lambda convergence: max \|D·Δt\| of the amplitudes, ORCA's MDCI `STol` with TightSCF. The MP2 Z-vector is solved to 1e-10. |
-| `ccsd_local` | `false` | CCSD / CCSD(T) only: cluster-in-molecule densities (one cluster per Pipek-Mezey LMO) for larger systems, with `ccsd_cluster_radius` (8 Å), `ccsd_domain_threshold` (0.01), `ccsd_pair_threshold` (1e-5 Eh) and `ccsd_lno_threshold` (1e-6). Clusters that span the molecule give the canonical density back. |
-
-**Accuracy and cost.** Against ORCA 6.1 (water and benzene cc-pVDZ, ORCA's tolerances): scattering factors within
-~3e-6 e for MP2 (relaxed), CCSD (MDCI) and CCSD(T) (AutoCI); energies within ORCA's convergence (~1e-6 Eh). MP3 and
-MP4 against AutoCI (water): natural occupations within 7e-8, energies within 1e-7 Eh, the same charge table. Canonical
-CCSD(T) scales as o³v⁴: on 8 cores, water seconds, benzene ~1 min, naphthalene ~12 min (ORCA MDCI 14 min for its
-CCSD(T) energy and CCSD density, AutoCI 13 min for benzene's CCSD(T) density).
+| `ccsd_frozen_core` | `-1` | `-1` chemical core (1s for Li-Ne, [Ne] for Na-Ar, [Ar]3d beyond), `0` all electrons, `n` the n lowest occupied per spin. At least one occupied orbital stays correlated. |
+| `ccsd_backend` | `exact` | only `exact`. |
+| `ccsd_max_memory_gb` | | read and ignored. |
+| `ccsd_tol` | DUSK's `1e-10` | CCSD and Lambda convergence: largest element of the amplitude residual. |
 
 **Densities from ORCA** (all read with `-wfn`; CASSCF, full CI, PySCF molden files, Gaussian and what each analysis means on them: [Correlated wavefunctions](Correlated-Wavefunctions.md)):
 
@@ -169,7 +153,7 @@ CCSD(T) energy and CCSD density, AutoCI 13 min for benzene's CCSD(T) density).
 - CCSD(T) (and MP2, MP3, MP4, unrelaxed): AutoCI, `! AUTOCI-CCSD(T) NoRI KeepDens` with `%autoci density unrelaxed end`
   (on Windows AutoCI is a separate download, `Orca6.1.0.Win64_autoci*.zip`, unpacked into the ORCA folder), then
   `orca_2json base.gbw` with `base.json.conf` = `{"MOCoefficients": true, "Densities": ["autocipur"]}` and `-wfn base.json`.
-- Unrelaxed MP-n densities (ORCA's or occ's, which are the same) are poor for scattering factors: on water they close only a third to a half of the HF to
+- Unrelaxed MP-n densities (ORCA's) are poor for scattering factors: on water they close only a third to a half of the HF to
   CCSD(T) difference (max |Δf| on O against CCSD(T): HF 2.2e-2, MP2 1.5e-2, MP4 1.2e-2, CCSD 1.4e-3 e). Use the
   relaxed MP2 density, CCSD or CCSD(T).
 
@@ -374,7 +358,7 @@ Rahm and Hoffmann's E = nX̄ + (Vnn − Eee) split of a bond-forming reaction,
 fragments → parent, printed as X-analysis `-m 2` prints it (Q, covalency and
 ionicity). Two modes:
 
-* **Mode 1** (`-eqc <gbw> -eqc_frag ...`): the ORCA `.gbw` seeds occ, which
+* **Mode 1** (`-eqc <gbw> -eqc_frag ...`): the ORCA `.gbw` seeds DUSK, which
   re-converges the parent and then each fragment from the parent's density
   block, so every term comes from one program. `E(ORCA)` is read from the `.out`
   next to the gbw.
@@ -386,9 +370,9 @@ ionicity). Two modes:
 | --- | --- | --- | --- |
 | `-eqc [gbw]` | 0-1 | | Mode 1 on this ORCA gbw (or `-wfn`). |
 | `-eqc_frag <atoms> <charge> <mult>` | 3+ | | One fragment per triple, atoms 0-based as `0,2-4`; every atom in exactly one fragment. |
-| `-eqc_method hf\|<functional>` | 1 | `hf` | occ method for Mode 1; must be the gbw's. |
-| `-eqc_basis <name>` | 1 | from the gbw | Load the basis by name (needed with ECPs); checked against the gbw. |
-| `-eqc_cold` | 0 | off | Also converge every SCF from occ's own guess and report its iteration count. |
+| `-eqc_method hf\|<functional>` | 1 | `hf` | DUSK method for Mode 1, a functional by its libxc name or a DUSK alias (`pbe`, `b3lyp`, `pbe0`, `tpss`, `r2scan`, ...); must be the gbw's. |
+| `-eqc_basis <name>` | 1 | from the gbw | Load the basis, and its ECPs, as `<name>.gbs` from DUSK's basis directory (`DUSK_BASIS_DIR`, else `dusk/data/basis` of the build tree; needed with ECPs); checked against the gbw. |
+| `-eqc_cold` | 0 | off | Also converge every SCF from DUSK's own guess and report its iteration count. |
 | `-eqc_wfn <files>` | 3+ | | Mode 2: parent first, then the fragments. |
 
 Example, ethane into two methyl radicals:
@@ -419,9 +403,9 @@ available from it.
 | `-SALTED_COEFS` | 0 | | Predict and write the coefficients only. Needs `-wfn` (or `-xyz`) first. One-shot. Also `-salted_coefs`. |
 | `-SALTED_distance <model> <xyz> [eigcut]` | 2-3 | | How far each atom of `<xyz>` lies outside the training span of `<model>` (a `.salted` file or a folder, models chosen per atom as `-SALTED` does): the lambda = 0 kernel novelty `nov0` = 1 - \|k0^zeta V\|^2 / (p0.p0)^zeta, 0 inside the span of the model's reference environments and towards 1 outside it, with V V^T the pseudo-inverse of (F0 F0^T)^zeta over eigenvalues above `eigcut` (default `1e-10`, SALTED's; not stored in the file). Also the largest kernel `kmax0` and the cosine to the closest reference environment. One row per atom (1-based) and model: `assigned` is the model `-SALTED` predicts the atom with; for an atom predicted as a first-shell mean of several models it is the first of them and the others are listed as `shared`; a subgroup's model for the same element is an `alternative`. An atom of an element no model has is `filled`, an atom of a model's element with nothing within the cutoff `empty environment` (both go to the spherical fill, `nov0` is printed as `-`). Prints the table and the per-element median and maximum, and writes `<xyz stem>_salted_distance.csv` in the working directory (the model path quoted, with forward slashes; adding the reference row of `kmax0` and p0.p0). For an integer zeta nov0 is also split exactly over the neighbour-pair channels of the lambda = 0 features (the unordered pair of neighbour elements a feature multiplies; the atom's own element is one of its neighbours, since the centre counts in its own density): channel c gets h_c(r, r) / (p0.p0)^zeta of the atom's residual r outside the span of the references, with h_c(x, y) = (x_c.y_c)(x.y)^(zeta-1). The shares are never negative and sum to nov0; at zeta = 1 they are the channel blocks of the linear residual. Under each `ok` row two lines say where the novelty lies, every number a percentage of nov0 unless marked otherwise. `from:` names the (at most two) channels the atom has whose fraction of nov0 most exceeds their share of the atom's own descriptor, its `environment` \|p0_c\|^2 / p0.p0: the excess, fraction - environment, sums to 0 over the channels, and a positive one marks a channel that carries more of the novelty than of the descriptor. Each comes with its fraction, its environment and the ratio of the two, and with `absent` when the references are zero on it (below). The channels are not ranked by their raw fraction because the atom itself counts in its own element's neighbour density: the self channel (C-C for a C) holds most of the descriptor (64-99 % on the phosphazene demo) and so a large fraction of nov0 even where the references cover it (P-P is 48 % of P1's nov0 there, against 88 % of its descriptor; the self channel has the largest fraction in 28 of the 45 atoms and a negative excess in all of them). Nor by the ratio, which a channel with almost no weight in the descriptor would top. The atom's remaining channels follow as `its other channels`. `missing neighbours` are channels on which the atom's features are exactly zero while their share is positive: the combination of reference environments closest to the atom has those neighbours and the atom does not. The two largest are named, the rest given as `others`; all percentages on the line add up to 100 up to rounding. `elements:` does the same for elements (channel (e, e) counts fully to e, (e, f) half to each, for the fraction and the environment alike), with the elements the atom has nothing of as `missing`. Numbers below 10 are printed with two significant digits, values under 0.01 as `<0.01`. On the phosphazene demo with comboV9_4, N8 reads `from: N-P 26 % of nov0 (5.5 % of the descriptor, 4.8x), Cl-Cl 5.7 % (0.77 %, 7.4x, absent), its other channels 56 %; missing neighbours: N-C 4 %, C-C 3.1 %, others 4.9 %`. A closing line names the channels an atom has on which every reference environment of its element is zero among the features the model kept (`Channels absent from the kept features of the model's references: Cl: H-N (atoms 4, 6), N-N (atoms 4, 5, 6, 7), ...` on the same demo); a reference with that element barely inside its cutoff counts as having the channel. A channel the model's FPS kept no feature of cannot be absent this way and is reported apart, from the geometry: an atom has channel (a, b) when a and b both lie within rcut of it (the atom itself counts for its own element; with both neighbour lists where they differ), and a further line, printed only when there are any, names those channels per element (`Channels the model keeps no features for: Cl: N-Cl (atoms 4, 5, 6, 7); H: N-Cl (atom 33); N: N-Cl (atoms 8, 9, 10); P: N-Cl (atoms 1, 2)`). They add nothing to the shares and do not change nov0. For a non-integer zeta there is no split (its shares are no sums of squares). Also writes `<xyz stem>_salted_distance.json`: every row of the CSV, the channel shares per pair (`share` of nov0, `fraction` of nov0, `environment` = \|p0_c\|^2 / p0.p0, `excess` = fraction - environment, `enrichment` = fraction / environment or null where the environment is 0, `absent`) and per element (`share`, `fraction`, `environment`, `excess`, `enrichment`), the absent channels, the atom's channels the model keeps no features for (`unrepresented`), and per model its zeta, every channel it keeps no features for (`unrepresented`) and per species whether K_MM took the Cholesky or the eigendecomposition path. An `eigcut` that is not a number stops. Needs the model's features: a model folded at zeta = 1 (`ENVW`) stops. `-no_gpu_salted` must come before it. One-shot. |
 | `-SALTED_Training` | 0 | | Generate SALTED training data. Needs `-wfn` and `-ri_fit` first. One-shot. |
-| `-interaction_energy <A> <B>` | 2 | | Electrostatic interaction between two fitted densities. With `-SALTED` both are predicted, otherwise both are RI-fitted. One-shot. |
+| `-interaction_energy <A> <B>` | 2 | | Electrostatic interaction between two fitted densities. With `-SALTED` both are predicted, otherwise both are RI-fitted. Polarization and dispersion are 0 until DUSK has the CE polarizabilities and D4 (a console warning says so). One-shot. |
 | `-interaction_energy <A> <A.npy> <B> <B.npy>` | 4 | | The same from pre-computed coefficient files. One-shot. |
-| `-interaction_energies <job>` | 1 | | Every contacting molecule pair in the crystal, from a job file. |
+| `-interaction_energies <job>` | 1 | | Every contacting molecule pair in the crystal, from a job file. `E_pol` and `E_disp` are 0, as for `-interaction_energy`. |
 | `-repulsion_overlap <f>` | 1 | `0.0` | Overlap-repulsion weight in the interaction energy. Must be >= 0. |
 | `-repulsion_exchange dirac\|pbe\|b88\|r2scan` | 1 | `dirac` | Exchange functional for the repulsion term. |
 | `-classify_atoms <...>` | | | Geometry-based atom-type classification. |
@@ -437,7 +421,7 @@ available from it.
 Fit the wavefunction against the measured structure factors: a lambda scan in
 which the X-ray agreement statistic is traded against the energy. Every SCF
 iteration integrates the density on the atom grids and transforms it into
-F_calc; the SCF's two-electron integrals are stored when they fit in memory.
+F_calc. The SCF is DUSK's; it stores the two-electron integrals when they fit its memory budget.
 
 Everything about the crystal comes from `-cif`: cell, symmetry, positions,
 U_iso, U_ij, the Gram-Charlier C and D, the wavelength and the anomalous
@@ -452,12 +436,13 @@ The SCF details go to `SCF.log`.
 | --- | --- | --- | --- |
 | `-do_XCW` | 0 | off | Run the XCW lambda scan. Needs `-cif`, `-hkl` and `-XCW_settings`. |
 | `-XCW_settings <file>` | 1 | | Settings file; see [settings-file keywords](#settings-file-keywords). |
-| `-xcw_partition grid\|ri` | 1 | `grid` | How XCW shares the density among the atoms for F_calc. `grid`: the grid weights (`-hirsh` default). `ri`: an RI fit of the density in the `-ri_fit` basis (AutoAux without one), (mu nu\|P) from occ held in memory over mu <= nu only (half the square; `-tune NOSPHERA2_XCW_RI_FULL` keeps the square, `NOSPHERA2_XCW_RI_PACK_CHECK` compares the two); with `-tshb` each step's `.tshb` is that same fit (`NOSPHERA2_XCW_TSHB_FIT` fits the density anew, `NOSPHERA2_XCW_TSHB_TABLE` writes the `.tscb` beside it); with `-multipole_moments` its atomic moments are restrained to the grid partition of that scheme (`hirshfeld`, `tfvc`, `mbis`, `embis`, exact derivative at fixed shares), to Mulliken charges (linear in D, exact) or to fixed Nuclear / Sanderson charges. `-tfvc`, `-mbis` and `-embis` work on the `grid` route too: their shares are refit to XCW's own density (stand-alone `make_chi` / MBIS / EMBIS fits on the XCW grid, MBIS and EMBIS to 1e-6) inside an SCF solve while the density moves by more than 1e-3 (MBIS/EMBIS loose there, 1e-2 of that move), held once it moves less, and between solves of a step until the refit moves F by less than 1e-5 of max \|F\|. |
+| `-xcw_partition grid\|ri` | 1 | `grid` | How XCW shares the density among the atoms for F_calc. `grid`: the grid weights (`-hirsh` default). `ri`: an RI fit of the density in the `-ri_fit` basis (AutoAux without one), (mu nu\|P) from BITE held in memory over mu <= nu only (half the square; `-tune NOSPHERA2_XCW_RI_FULL` keeps the square, `NOSPHERA2_XCW_RI_PACK_CHECK` compares the two); with `-tshb` each step's `.tshb` is that same fit (`NOSPHERA2_XCW_TSHB_FIT` fits the density anew, `NOSPHERA2_XCW_TSHB_TABLE` writes the `.tscb` beside it); with `-multipole_moments` its atomic moments are restrained to the grid partition of that scheme (`hirshfeld`, `tfvc`, `mbis`, `embis`, exact derivative at fixed shares), to Mulliken charges (linear in D, exact) or to fixed Nuclear / Sanderson charges. `-tfvc`, `-mbis` and `-embis` work on the `grid` route too: their shares are refit to XCW's own density (stand-alone `make_chi` / MBIS / EMBIS fits on the XCW grid, MBIS and EMBIS to 1e-6) inside an SCF solve while the density moves by more than 1e-3 (MBIS/EMBIS loose there, 1e-2 of that move), held once it moves less, and between solves of a step until the refit moves F by less than 1e-5 of max \|F\|. |
 | `-xyz <file>` | 1 | | The grown molecule, for a settings file with `grown`. |
 | `-twin <9 numbers>` | 9 | | Twin laws applied to the reflections, as in [section 2](#2-scattering-factors-and-tsctscb-tables). |
-| `-mem <MB>` | 1 | | When given, caps the density-fitting integrals and the stored two-electron integrals together; without it they are sized from the memory the job can have. |
+| `-mem <MB>` | 1 | | When given, caps the (mu nu\|P) that `-xcw_partition ri` holds; without it that is sized from the memory the job can have. DUSK's stored two-electron integrals keep DUSK's own budget. |
 | `-acc <0..4>` | 1 | `2` | XCW's integration grid and that of each `.tscb`. |
-| `-xcw_int_precision <eps>` | 1 | `1e-10` | Integral screening threshold of the Fock build. |
+| `-xcw_int_precision <eps>` | 1 | `1e-10` | Integral screening threshold of the Fock build (DUSK's own default is `1e-12`). |
+| `-scf_backend dusk` | 1 | `dusk` | The SCF of the fit; `dusk` is the only one accepted (occ's is removed), as is the settings keyword `scf_backend`. |
 | `-xcw_extrapolate` / `-no_xcw_extrapolate` | 0 | on | Seed each lambda step from the density extrapolated through the two previous steps (RHF only). |
 | `-xcw_incremental` / `-no_xcw_incremental` | 0 | off | Build the two-electron Fock part from the change of the density each iteration. |
 | `-rgbi` | 0 | off | Roby-Gould bond indices of each refined wavefunction, written to `NA2_<lambda>_RGBI.txt`. |
@@ -474,11 +459,8 @@ The grid's block products run on the GPU by default; `-gpu_itensor` and
 partitioning flags of [section 3](#3-partitioning-grids-and-basis) and
 `-all_charges` apply to each `.tscb` written. Developer knobs, through
 `-tune NAME=value` (all of them in [Tuning knobs](Tuning-Knobs.md#xcw-x-ray-constrained-wavefunctions)): `NOSPHERA2_XCW_GRID_DIRECT` (direct-sum transform instead of
-Fourier-Bessel), `NOSPHERA2_NO_INVERSION_SCREENING` (integrate both h and -h),
-`NOSPHERA2_XCW_ERI_NO_BUDGET` (store the two-electron integrals outside `-mem`),
-`NOSPHERA2_ERI_DYNAMIC` (the stored-integral Fock build hands rows out dynamically, reproducible to
-round-off, about 1e-15 relative; the default fixed cyclic order is bit for bit reproducible) and
-`NOSPHERA2_DEBUG_ASYMFACT` (print the symmetry factors). For density-following shares: `NOSPHERA2_XCW_WEIGHT_UPDATE=k` (refit at every k-th evaluation inside the SCF instead of between solves; `0` freezes them per step, the reference), `NOSPHERA2_XCW_WEIGHT_FTOL` (default `1e-5`), `NOSPHERA2_XCW_WEIGHT_TOL` (MBIS/EMBIS fit, default `1e-6`), `NOSPHERA2_XCW_WEIGHT_DTOL` (density move that refits inside a solve, default `1e-3`, `0` between solves only), `NOSPHERA2_XCW_WEIGHT_MIX` (Anderson depth of the MBIS/EMBIS fits, default `6`, `0` the plain fixed point), `NOSPHERA2_XCW_TFVC_OLD` (the stand-alone Becke+TFVC weight pass instead of the TFVC-only one), `NOSPHERA2_XCW_CHI_FALLBACK` (make_chi's chi = 1 for a bond whose line density has no minimum, instead of d_A/d_B at the line's inflection), `NOSPHERA2_XCW_WEIGHT_CHECK` (how far the shares move F and R1 over a step) and `NOSPHERA2_XCW_ADJOINT_CHECK` (now after the first step).
+Fourier-Bessel), `NOSPHERA2_NO_INVERSION_SCREENING` (integrate both h and -h)
+and `NOSPHERA2_DEBUG_ASYMFACT` (print the symmetry factors). For density-following shares: `NOSPHERA2_XCW_WEIGHT_UPDATE=k` (refit at every k-th evaluation inside the SCF instead of between solves; `0` freezes them per step, the reference), `NOSPHERA2_XCW_WEIGHT_FTOL` (default `1e-5`), `NOSPHERA2_XCW_WEIGHT_TOL` (MBIS/EMBIS fit, default `1e-6`), `NOSPHERA2_XCW_WEIGHT_DTOL` (density move that refits inside a solve, default `1e-3`, `0` between solves only), `NOSPHERA2_XCW_WEIGHT_MIX` (Anderson depth of the MBIS/EMBIS fits, default `6`, `0` the plain fixed point), `NOSPHERA2_XCW_TFVC_OLD` (the stand-alone Becke+TFVC weight pass instead of the TFVC-only one), `NOSPHERA2_XCW_CHI_FALLBACK` (make_chi's chi = 1 for a bond whose line density has no minimum, instead of d_A/d_B at the line's inflection), `NOSPHERA2_XCW_WEIGHT_CHECK` (how far the shares move F and R1 over a step) and `NOSPHERA2_XCW_ADJOINT_CHECK` (now after the first step).
 
 Example, run in `tests/P1_test`:
 `NoSpherA2 -do_XCW -no_gpu -cif P1_test.cif -hkl P1_subset.hkl -XCW_settings test_settings_save.txt -no_date`,
@@ -555,7 +537,8 @@ them override single values.
 | `soscf` | 0 | | Accepted and ignored; SOSCF is on unless `nososcf`. The ladder is Roothaan < DIIS < SOSCF < TRAH: a cold start runs DIIS until the DIIS error is below `3.3e-3`, then SOSCF (quasi-Newton steps on the orbital rotations, L-BFGS); TRAH takes over when SOSCF stalls or raises the target twice, and runs warm starts (the previous lambda step or a `.fchk` restart) from their first iteration. SOSCF and TRAH start from the natural orbitals of the best density of the step, semicanonical in the Fock matrix. |
 | `check_hessian` | 0 | off | Finite-difference check of the Hessian-vector product on the first second-order step, reported in `SCF.log`; enters TRAH once the DIIS error is below `1e-2`. |
 | `df_basis <name>` | 1 | | Density-fit the Fock build with this auxiliary basis, e.g. `def2-universal-jkfit`. |
-| `hessian_df_basis <name>` | 1 | automatic | Density-fit only the TRAH Hessian products; iterations keep exact Fock builds. Unset, `def2-universal-jkfit` is used when the ERIs do not fit in memory; `none` keeps the products exact. |
+| `hessian_df_basis none` | 1 | | Accepted for old settings files; the Hessian products use the Fock build's own J/K. Any other basis stops the run until DUSK has density-fitted Hessian products. |
+| `scf_backend dusk` | 1 | `dusk` | Accepted for old settings files; `occ` stops the run. |
 | `guess_basis <name>` | 1 | | Start the first lambda from a Hartree-Fock converged in this smaller basis, projected into the orbital basis. |
 | `load_wfn` | 0 | off | Start the first lambda from `NA2_<start>.fchk` of an earlier run. |
 
@@ -567,8 +550,8 @@ saved ones serve every later scan of the same model.
 | Keyword | Arguments | Default | Meaning |
 | --- | --- | --- | --- |
 | `i_double` | 0 | off | The grid's AO values and block products in double precision instead of single. |
-| `save_eri <path>` | 1 | | Write the stored two-electron integrals for a later run. |
-| `read_eri <path>` | 1 | | Reuse them; a file of another basis or geometry is refused and the integrals are built. |
+| `save_eri <path>` | 1 | | Write the stored two-electron integrals for a later run, as `<path>.dusk` (DUSK's format). |
+| `read_eri <path>` | 1 | | Reuse `<path>.dusk`; a file of another basis or geometry is refused and the integrals are built and written there. Unused with `df_basis`. |
 
 **Analysis and output**
 
@@ -598,7 +581,7 @@ for the sizes of the differences.
 | `-gpu_grid` / `-no_gpu_grid` | 0 | on | Grid weights on the GPU. |
 | `-gpu_density` / `-no_gpu_density` | 0 | on | Fitted-density evaluation on the GPU. |
 | `-gpu_salted` / `-no_gpu_salted` | 0 | on | SALTED equicomb on the GPU. |
-| `-gpu_itensor` / `-no_gpu_itensor` | 0 | on | XCW grid products and stored-integral Fock build on the GPU. |
+| `-gpu_itensor` / `-no_gpu_itensor` | 0 | on | XCW grid products on the GPU (the Fock build is DUSK's, on the CPU). |
 | `-gpu_cublas` / `-no_gpu_cublas` | 0 | on | Use cuBLAS when the runtime is present. |
 | `-gpu_blas` | 0 | off | Route the dense linear algebra through the GPU BLAS. |
 | `-cpu_itensor_fp32` / `-no_cpu_itensor_fp32` | 0 | on | Single precision for XCW's grid products on the CPU. |

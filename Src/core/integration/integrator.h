@@ -76,8 +76,8 @@ namespace DensityFitting
 	void analyze_density_fit_quality(const vec& coefficients, const WFN& wavy_aux, const aux_density_table& aux_density, const vec& expected_charges = vec());
 	// Interaction energy of two fitted densities and their nuclei in Hartree, from the coefficients and the aux basis
 	// alone (RI or SALTED). pair[a][b] over the atoms, rank[i][j] with 0 the nuclei and l+1 the aux functions of rank l.
-	// pol_X = -1/2 sum alpha_a F_a^2 with Thakkar polarizabilities in the partner's field, disp the D4 dimer minus
-	// monomer energy, overlap = Int rhoA rhoB; rep = K * overlap when K > 0, else Gordon-Kim rep_kin + rep_x, the
+	// pol_X (-1/2 sum alpha_a F_a^2 in the partner's field) and disp (D4 dimer minus monomers) stay 0 until DUSK
+	// provides the CE polarizabilities and D4, overlap = Int rhoA rhoB; rep = K * overlap when K > 0, else Gordon-Kim rep_kin + rep_x, the
 	// Thomas-Fermi kinetic and the exchange (x_fun: 0 Dirac, 1 PBE, 2 B88, 3 r2SCAN-L) energy of the dimer minus the
 	// monomers on a Becke grid that integrates the densities to n_A, n_B; rep_vw is the 1/9 von Weizsaecker term, reported only.
 	struct Interaction_Energy {

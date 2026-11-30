@@ -47,14 +47,6 @@ target_precompile_headers(
         "${CMAKE_CURRENT_SOURCE_DIR}/pch.h"
 )
 
-set(
-    NOSPHERA2_OCC_DATA_PATH
-    "${PROJECT_SOURCE_DIR}/occ/share"
-    CACHE PATH
-    "Directory containing OCC runtime data"
-)
-
-
 include(GoogleTest)
 
 gtest_discover_tests(
@@ -62,8 +54,6 @@ gtest_discover_tests(
     DISCOVERY_MODE PRE_TEST
     WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
     PROPERTIES
-        ENVIRONMENT
-            "OCC_DATA_PATH=${NOSPHERA2_OCC_DATA_PATH}"
         ENVIRONMENT_MODIFICATION
             "NOS_TEST_SHARED_DIR=set:${CMAKE_CURRENT_BINARY_DIR}/shared"
 )

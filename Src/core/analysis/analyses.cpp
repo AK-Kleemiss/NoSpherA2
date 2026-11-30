@@ -22,11 +22,8 @@ static int run_fukui(options& opt, const char*, std::ostream&)
 }
 
 //EQC energy decomposition; its tables go to stdout and <stem>.eqc_log
-static int run_eqc(options& opt, const char* argv0, std::ostream&)
+static int run_eqc(options& opt, const char*, std::ostream&)
 {
-	//Only a basis loaded by name needs occ's data directory; the gbw carries its own
-	const bool have_data = ensure_occ_data_path(argv0);
-	err_checkf(have_data || opt.eqc_basis.empty(), "-eqc_basis needs occ's data directory (set OCC_DATA_PATH)", std::cout);
 	return eqc::run(opt);
 }
 

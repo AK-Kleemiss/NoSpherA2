@@ -1,88 +1,34 @@
 #include "pch.h"
-#include <cstring>
 
 #include "core/base/convenience.h"
 #include "core/base/constants.h"
 #include "core/wfn/basis_set.h"
-#include "core/integration/libCintMain.h"
+#include "core/integration/gto_integrals.h"
 #include "core/salted/SALTED_utilities.h"
+#include "solid_harmonic_ref.h"
 
-double NOS_CINTcommon_fac_sp(int l);
-
-namespace
+// cart2sph: s and p are the unit or Y00/Y1m-scaled PYPZPX permutation, higher l
+// the real solid harmonics in cart order xx,xy,xz,yy,yz,zz and m = -l..l, whatever 'normalized' says
+TEST(SaltedRiCleanupTests, Cart2SphIsTheRealSolidHarmonics)
 {
-	// verbatim copies of master d624d8c4, frozen: the refactored functions must reproduce them bit for bit
-	double NOS_CINTcommon_fac_sp_master_ref(int l)
-	{
-		switch (l)
-		{
-		case 0:
-			return 0.282094791773878143;
-		case 1:
-			return 0.488602511902919921;
-		default:
-			return 1;
-		}
-	}
-
-	dMatrix2 cart2sph_master_ref(const int l, const bool normalized) {
-		int n_cart = (l + 1) * (l + 2) / 2;
-
-		dMatrix2 c_tensor(n_cart, n_cart);
-		for (int i = 0; i < n_cart; i++) {
-			c_tensor(i, i) = 1.0;
-		}
-
-		if (l == 0 || l == 1) { //For s and p functions, the transformation is trivial
-			if (l == 1) { //libcint is built with PYPZPX: spherical p comes as py, pz, px
-				std::fill(c_tensor.container().begin(), c_tensor.container().end(), 0.0);
-				c_tensor(1, 0) = c_tensor(2, 1) = c_tensor(0, 2) = 1.0;
-			}
-			if (normalized) {
-				return c_tensor;
-			}
-			else {
-				double norm_factor = (l == 0) ? 0.282094791773878143 : 0.488602511902919921;
-				for (auto &val : c_tensor.container()) {
-					val *= norm_factor;
-				}
-				return c_tensor;
-			}
-		}
-
-		err_checkf(l <= 15, "cart2sph_matrix: l must be <= 15", std::cout);
-
-		int n_sph = 2 * l + 1;
-		vec c_sph(static_cast<size_t>(n_sph) * n_cart, 0.0);
-
-		libcint::CINTc2s_ket_sph(c_sph.data(), n_cart, c_tensor.data(), l);
-		//Transform back to row-major order
-		dMatrix2 c_sph_RM(n_cart, n_sph);
-		for (int i = 0; i < n_cart; i++) {
-			for (int j = 0; j < n_sph; j++) {
-				c_sph_RM(i, j) = c_sph[j * n_cart + i];
-			}
-		}
-		return c_sph_RM;
-	}
-}
-
-TEST(SaltedRiCleanupTests, CommonFactorSpIsBitwiseMaster)
-{
-	for (int l = -5; l <= 64; l++) {
-		const double got = NOS_CINTcommon_fac_sp(l), want = NOS_CINTcommon_fac_sp_master_ref(l);
-		EXPECT_EQ(std::memcmp(&got, &want, sizeof(double)), 0) << "l " << l;
-	}
-}
-
-TEST(SaltedRiCleanupTests, Cart2SphIsBitwiseMaster)
-{
-	for (int l = 0; l <= 15; l++)
+	for (int l = 0; l <= bite::max_angular_momentum; l++)
 		for (int n = 0; n < 2; n++) {
-			const dMatrix2 got = cart2sph(l, n == 1), want = cart2sph_master_ref(l, n == 1);
-			ASSERT_EQ(got.extent(0), want.extent(0)) << "l " << l;
-			ASSERT_EQ(got.extent(1), want.extent(1)) << "l " << l;
-			EXPECT_EQ(std::memcmp(got.data(), want.data(), want.size() * sizeof(double)), 0) << "l " << l << " normalized " << n;
+			const dMatrix2 got = cart2sph(l, n == 1);
+			ASSERT_EQ(got.extent(0), (size_t)constants::n_cart(l)) << "l " << l;
+			ASSERT_EQ(got.extent(1), (size_t)(2 * l + 1)) << "l " << l;
+			const double f = n == 1 || l > 1 ? 1.0 : l == 0 ? 0.282094791773878143 : 0.488602511902919921;
+			dMatrix2 want(got.extent(0), got.extent(1));
+			double big = 0.0;
+			int c = 0;
+			for (int i = l; i >= 0; i--)
+				for (int j = l - i; j >= 0; j--, c++)
+					for (int m = -l; m <= l; m++) {
+						want(c, m + l) = l == 0 ? f : l == 1 ? ((j == 1 && m == -1) || (l - i - j == 1 && m == 0) || (i == 1 && m == 1) ? f : 0.0) : nos_test_solid_harmonic(l, m, j, l - i - j);
+						big = std::max(big, std::abs(want(c, m + l)));
+					}
+			for (int i = 0; i < (int)want.extent(0); i++)
+				for (int m = 0; m < 2 * l + 1; m++)
+					EXPECT_NEAR(got(i, m), want(i, m), 1e-13 * big) << "l " << l << " normalized " << n << " cart " << i << " m " << m - l;
 		}
 }
 

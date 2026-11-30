@@ -11,12 +11,9 @@
 #include "core/nbo/nao.h"
 #include "core/integration/integrator.h"
 #include "core/integration/integration_params.h"
-#include "core/integration/libCintKernels.h"
-#include "core/integration/libCintMain.h"
+#include "core/integration/gto_integrals.h"
 #include "core/salted/SALTED_utilities.h"
-#include <occ/qm/hf.h>
-#include <occ/qm/scf.h>
-#include <spdlog/spdlog.h>
+#include "core/wfn/wfn_dusk.h"
 #undef I
 #include <numeric>
 #include <array>
@@ -109,29 +106,20 @@ namespace
 		return { BasisSetLibrary::get_basis_set("combo_basis_fit") };
 	}
 
-	//H2+ doublet from occ, as SaltedFchkTests builds it.
-	WFN occ_h2_plus()
+	//H2+ doublet from DUSK, as SaltedFchkTests builds it.
+	WFN dusk_h2_plus()
 	{
-		spdlog::set_level(spdlog::level::err);
-		const std::vector<occ::core::Atom> atoms{ { 1, 0.0, 0.0, -0.7 }, { 1, 0.0, 0.0, 0.7 } };
-		std::vector<occ::gto::Shell> shells;
-		for (const auto& at : atoms)
-			for (int l = 0; l <= 1; l++)
-			{
-				shells.emplace_back(l, vec{ l == 0 ? 1.2 : 0.9 }, vec2{ { 1.0 } }, std::array<double, 3>{ at.x, at.y, at.z });
-				shells.back().kind = occ::gto::Shell::Kind::Spherical;
-				shells.back().incorporate_shell_norm();
-			}
-		occ::gto::AOBasis basis(atoms, shells, "sp");
-		basis.set_pure(true);
-		occ::qm::HartreeFock hf(basis);
-		occ::qm::SCF<occ::qm::HartreeFock> scf(hf, occ::qm::SpinorbitalKind::Unrestricted);
-		scf.set_charge_multiplicity(1, 2);
-		scf.compute_initial_guess();
-		scf.compute_scf_energy();
-		WFN w(scf.wavefunction(), false);
-		w.set_multi(2);
-		return w;
+		dusk::Input in;
+		in.atomic_numbers = { 1, 1 };
+		in.positions = { { 0.0, 0.0, -0.7 }, { 0.0, 0.0, 0.7 } };
+		in.charge = 1;
+		in.multiplicity = 2;
+		for (int l = 0; l <= 1; l++) in.basis.elements[1].push_back(dusk::BasisShell{ l, { l == 0 ? 1.2 : 0.9 }, { 1.0 }, 1 });
+		in.options.reference = dusk::Reference::Unrestricted;
+		in.options.verbosity = 0;
+		const dusk::Result r = dusk::make_scf(in).run();
+		EXPECT_TRUE(r.converged);
+		return wfn_from_dusk(r, in);
 	}
 
 	//One population row per atom: the integral of every s aux function of that atom, as
@@ -186,8 +174,8 @@ namespace
 	{
 		CoulombSystem s;
 		Int_Params np(wave), ap(aux);
-		compute2C<Coulomb2C_SPH>(ap, s.H);
-		computeRho<Coulomb3C_SPH>(np, ap, wave.get_dm(), s.g);
+		compute2C(Int2C::Coulomb_SPH, ap, s.H);
+		computeRho(Int3C::Coulomb_SPH, np, ap, wave.get_dm(), s.g);
 		s.n = (size_t)ap.get_nao();
 		return s;
 	}
@@ -324,8 +312,8 @@ TEST(FittingIoCoverageIntegratorTests, OverlapMetricFitMatchesDirectSolve)
 	const WFN aux = generate_aux_wfn(wave, basis);
 	Int_Params np(wave), ap(aux);
 	vec S, g;
-	compute2C<Overlap2C_SPH>(ap, S);
-	computeRho<Overlap3C_SPH>(np, ap, wave.get_dm(), g);
+	compute2C(Int2C::Overlap_SPH, ap, S);
+	computeRho(Int3C::Overlap_SPH, np, ap, wave.get_dm(), g);
 	const size_t n = (size_t)ap.get_nao();
 	vec S_copy = S, c_ref = g;
 	ASSERT_EQ(solve_linear_system(S_copy, n, c_ref), 0);
@@ -371,7 +359,7 @@ static void expect_libcint_basis_matches_orca(const WFN& wave, const int lmax_ex
 	}
 	ASSERT_EQ(lmax, lmax_expected) << "the fixture must reach this angular momentum";
 	vec S;
-	compute2C<Overlap2C_SPH>(np, S);
+	compute2C(Int2C::Overlap_SPH, np, S);
 	const size_t n = (size_t)np.get_nao();
 	ASSERT_EQ(S.size(), n * n);
 	ASSERT_EQ(l_of_ao.size(), n);
@@ -1234,7 +1222,7 @@ TEST(FittingIoCoverageFchkTests, FreeFchkDebugWritesTraceFiles)
 {
 	Scratch s("FreeFchkDebug");
 	std::filesystem::current_path(s.dir);
-	WFN w = occ_h2_plus();
+	WFN w = dusk_h2_plus();
 	w.set_origin(e_origin::wfn);
 	w.set_method("rhf");
 	ASSERT_TRUE(w.get_is_unrestricted());
@@ -1267,7 +1255,7 @@ TEST(FittingIoCoverageFchkTests, FreeFchkDebugWritesTraceFiles)
 TEST(FittingIoCoverageFchkTests, FreeFchkExitsWhenMissingBasisCannotBeRead)
 {
 	Scratch s("FreeFchkMissingBasis");
-	WFN w = occ_h2_plus();
+	WFN w = dusk_h2_plus();
 	w.set_origin(e_origin::wfn);
 	w.set_method("rhf");
 	w.clear_atom_basis_set(1);

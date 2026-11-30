@@ -8,6 +8,7 @@
 #include "constants.h"
 #include "wfn_class.h"
 #include "spherical_density.h"
+#include <Eigen/Dense>
 
 // Helper to describe extrema along a line between two atoms
 struct DensityExtremum
