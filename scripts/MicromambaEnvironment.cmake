@@ -441,6 +441,11 @@ function(setup_micromamba_environment)
            AND micromamba_executable_platform STREQUAL "win-64")
             set(_micromamba_extra_args --no-pyc)
         endif()
+        # A hardlinked exe can canonicalise to its pkgs/ name on Windows; rustc then looks for its
+        # sysroot in the rust package, which has no rust-std ("can't find crate for std")
+        if(CMAKE_HOST_WIN32)
+            list(APPEND _micromamba_extra_args --always-copy)
+        endif()
 
         execute_process(
             COMMAND
