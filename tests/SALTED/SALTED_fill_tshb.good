@@ -90,6 +90,10 @@ Number of electrons: 0.0000
 Reading:                                  "Co110.cif" done!
 Spherical fill: 7 of 7 atom(s) given a fractional charge (-0.2056 to 0.6344).
 Spherical fill: 7 atom(s) go into the .tshb as Slater records
+!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+!!! WARNING: 7 atom(s) are NOT described by the SALTED model but by spherical (Thakkar) densities
+!!! their form factors are IAM quality; use a model that covers these elements and environments
+!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
 Wrote experimental.tshb: 49 atom(s), 7 of them spherical
 Writing tsc file...  ... done!
   (no table: experimental.tshb holds the fitted densities)
