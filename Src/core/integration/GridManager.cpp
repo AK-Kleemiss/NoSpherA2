@@ -1437,28 +1437,76 @@ void GridManager::calculateEMBISWeights(const WFN &wave, const cell &unit_cell, 
 	std::ofstream trace;
 	if (!config_.debug) open_mbis_trace(trace);
 	const std::vector<std::pair<vec2, vec>> sig_pop = make_EMBIS_tensors(wave, *grid, *num_points, config_.debug, MBIS_weights, file, {}, 1e-5, nullptr, 1, &trace);
-	std::vector<EMBIS_Atom> at;
-	std::vector<d3> ax(ncen);
+	//rho_0 of the fit: a shell is zero past g^2 = 42^2, so an atom drops out of a block lying beyond 42 / sqrt(lambda_min) of all its shells
+	ivec soff(ncen + 1, 0), blk;
+	vec spf, reach2(ncen, 0.0), xyz(3 * ncen);
 	for (int a = 0; a < ncen; a++) {
-		at.emplace_back(wave.get_atom_charge(a), sig_pop[a].first, sig_pop[a].second);
-		ax[a] = wave.get_atom_pos(a);
+		const d3 pos = wave.get_atom_pos(a);
+		xyz[3 * a] = pos[0], xyz[3 * a + 1] = pos[1], xyz[3 * a + 2] = pos[2];
+		soff[a + 1] = soff[a] + constants::MBIS_function[wave.get_atom_charge(a)];
+		for (int m = 0; m < soff[a + 1] - soff[a]; m++) {
+			const double *A = sig_pop[a].first[m].data();
+			spf.push_back(sig_pop[a].second[m] * constants::INV_EIGHT_PI * sqrt(A[0] * A[3] * A[5] - A[0] * A[4] * A[4] - A[3] * A[2] * A[2] - A[5] * A[1] * A[1] + 2 * A[1] * A[2] * A[4]));
+			if (std::abs(spf.back()) < constants::cutoff)
+				continue;
+			Eigen::Matrix3d M;
+			M << A[0], A[1], A[2], A[1], A[3], A[4], A[2], A[4], A[5];
+			const double l = Eigen::SelfAdjointEigenSolver<Eigen::Matrix3d>(M, Eigen::EigenvaluesOnly).eigenvalues()(0);
+			reach2[a] = std::max(reach2[a], l > 0.0 ? 1764.0 / l : DBL_MAX);
+		}
 	}
-	//point outer, atoms inner in index order: the same sums as atom by atom, from one parallel region
+	for (int g = 0; g < s; g++)
+		for (int p0 = 0; p0 < (*num_points)[g]; p0 += 256)
+			blk.push_back(g), blk.push_back(p0);
+	//each point sums its atoms in index order inside one block, so the weights do not depend on the thread count
 #pragma omp parallel
-	for (int g = 0; g < s; g++) {
-		const int comparator = needs_helper_grids_ ? g : atom_list[g], np = (*num_points)[g];
-		vec2 &ag = (*grid)[g];
-		const double *gx = ag[GridData::GridIndex::X].data(), *gy = ag[GridData::GridIndex::Y].data(), *gz = ag[GridData::GridIndex::Z].data(), *w = ag[GridData::GridIndex::WEIGHT].data();
-		double *e = ag[GridData::GridIndex::EMBIS_WEIGHT].data();
-#pragma omp for schedule(static) nowait
-		for (int p = 0; p < np; p++) {
-			double sg = 0.0, c = 0.0;
+	{
+		vec c7(1536), g2(256), ex(256), sg(256), c(256);
+#pragma omp for schedule(dynamic)
+		for (int b = 0; b < (int)blk.size() / 2; b++) {
+			const int g = blk[2 * b], p0 = blk[2 * b + 1], np = std::min(p0 + 256, (*num_points)[g]) - p0, comparator = needs_helper_grids_ ? g : atom_list[g];
+			vec2 &ag = (*grid)[g];
+			const double *gx = ag[GridData::GridIndex::X].data() + p0, *gy = ag[GridData::GridIndex::Y].data() + p0, *gz = ag[GridData::GridIndex::Z].data() + p0, *w = ag[GridData::GridIndex::WEIGHT].data() + p0;
+			double *e = ag[GridData::GridIndex::EMBIS_WEIGHT].data() + p0;
+			std::fill(sg.begin(), sg.end(), 0.0);
+			std::fill(c.begin(), c.end(), 0.0);
 			for (int a = 0; a < ncen; a++) {
-				const double d = at[a].get_density(vec_diff(d3{ gx[p], gy[p], gz[p] }, ax[a]));
-				if (a == comparator) sg += d;
-				c += d;
+				const double ax = xyz[3 * a], ay = xyz[3 * a + 1], az = xyz[3 * a + 2];
+				double dmin = DBL_MAX;
+#pragma omp simd reduction(min : dmin)
+				for (int p = 0; p < np; p++)
+					dmin = std::min(dmin, (gx[p] - ax) * (gx[p] - ax) + (gy[p] - ay) * (gy[p] - ay) + (gz[p] - az) * (gz[p] - az));
+				if (dmin > reach2[a])
+					continue;
+#pragma omp simd
+				for (int p = 0; p < np; p++) {
+					const double x = gx[p] - ax, y = gy[p] - ay, z = gz[p] - az;
+					c7[p] = x * x, c7[256 + p] = x * y, c7[512 + p] = x * z;
+					c7[768 + p] = y * y, c7[1024 + p] = y * z, c7[1280 + p] = z * z;
+				}
+				for (int m = soff[a]; m < soff[a + 1]; m++) {
+					const double dp = spf[m], *A = sig_pop[a].first[m - soff[a]].data();
+					if (std::abs(dp) < constants::cutoff)
+						continue;
+#pragma omp simd
+					for (int p = 0; p < np; p++) {
+						g2[p] = A[0] * c7[p] + A[3] * c7[768 + p] + A[5] * c7[1280 + p] + 2 * (A[1] * c7[256 + p] + A[2] * c7[512 + p] + A[4] * c7[1024 + p]);
+						ex[p] = exp_kernel(-sqrt(std::min(g2[p], 1849.0)));
+					}
+#pragma omp simd
+					for (int p = 0; p < np; p++) {
+						ex[p] = g2[p] > 1764.0 ? 0.0 : dp * ex[p];
+						c[p] += ex[p];
+					}
+					if (a == comparator) {
+#pragma omp simd
+						for (int p = 0; p < np; p++)
+							sg[p] += ex[p];
+					}
+				}
 			}
-			e[p] = c != 0.0 ? w[p] * (sg / c) : 0.0;
+			for (int p = 0; p < np; p++)
+				e[p] = c[p] != 0.0 ? w[p] * (sg[p] / c[p]) : 0.0;
 		}
 	}
 }
