@@ -1034,8 +1034,21 @@ std::pair<vec, vec> get_shsig_shpop(const int &atom_type) {
 		shsig[5] = 0.5;
 		shpop[5] = atom_type - 54;
 		break;
+	case 7:
+		shsig[0] = 1.0 / (2 * atom_type);
+		shpop[0] = 2;
+		for (int s = 1; s < 6; s++)
+			shsig[s] = 1.0 / (2 * pow(atom_type, s / 6.0));
+		shpop[1] = 8;
+		shpop[2] = 8;
+		shpop[3] = 18;
+		shpop[4] = 18;
+		shpop[5] = 32;
+		shsig[6] = 0.5;
+		shpop[6] = atom_type - 86;
+		break;
 	default:
-		err_not_impl_f("MBIS does not work with more than 6 shells. Please dont do that to me!", std::cout);
+		err_not_impl_f("MBIS does not work with more than 7 shells. Please dont do that to me!", std::cout);
 		break;
 	}
 	//shells in ascending sigma hold the electrons of n = 1, 2, ... in Madelung order, (n-1)d and (n-2)f inside; NOS_MBIS_NOAUFBAU keeps the table above
@@ -1300,6 +1313,8 @@ std::vector<std::pair<vec, vec>> make_MBIS_vectors(
 	ivec soff(ncen + 1, 0);
 	for (int j = 0; j < ncen; j++)
 		soff[j + 1] = soff[j] + nshell_cache[j];
+	//per-atom stride of the lanes and of own: the most shells any atom here has, 7 from Fr on
+	const int ms = *std::max_element(nshell_cache.begin(), nshell_cache.end());
 	//Atom A's moments integrate w_A rho over A's own grid with the plain atom weights (HORTON's local WPart),
 	//so no Becke cells are needed. NOS_MBIS_BECKE sums every grid with the Becke weights instead.
 	const bool becke = tuning("NOS_MBIS_BECKE") != nullptr;
@@ -1330,7 +1345,7 @@ std::vector<std::pair<vec, vec>> make_MBIS_vectors(
 	for (int i = 0; i < ncen; i++)
 		for (int p = 0; p < num_grid_points[i]; p += 256)
 			ck.push_back(i), ck.push_back(p);
-	const int nck = static_cast<int>(ck.size()) / 2, nl = std::max(1, std::min(128, nck)), lw = ncen * 12 + 1;
+	const int nck = static_cast<int>(ck.size()) / 2, nl = std::max(1, std::min(128, nck)), lw = ncen * 2 * ms + 1;
 	vec lanes(static_cast<size_t>(nl) * lw);
 	//NOS_MBIS_SCREEN: the share a shell must reach in a chunk to be evaluated there, see screen_chunks; 0 evaluates them all
 	const double screen = tuning_or(tuning("NOS_MBIS_SCREEN"), 1E-6);
@@ -1543,7 +1558,7 @@ std::vector<std::pair<vec, vec>> make_MBIS_vectors(
 #pragma omp parallel
 		{
 			const int no = becke ? ncen : 1;
-			vec rho(256), d(256), ex(256), scr(256), own(no * 1536), od(no * 256);
+			vec rho(256), d(256), ex(256), scr(256), own(no * ms * 256), od(no * 256);
 			double density, rho0, r0s, temp_res, *pop, *si;
 #pragma omp for schedule(dynamic, 1)
 			for (int l = 0; l < nl; l++) for (int c = l; c < nck; c += nl) {
@@ -1570,7 +1585,7 @@ std::vector<std::pair<vec, vec>> make_MBIS_vectors(
 						dc = dj;
 					}
 					const double ps = pf[s], is = isg[s], r = rc[s];
-					double *o = mine ? own.data() + ((j - j0) * 6 + s - soff[j]) * 256 : scr.data();
+					double *o = mine ? own.data() + ((j - j0) * ms + s - soff[j]) * 256 : scr.data();
 					//points beyond rc drop out below, the clamp only keeps their exponential out of the subnormals
 #pragma omp simd
 					for (int p = 0; p < np; p++)
@@ -1595,14 +1610,14 @@ std::vector<std::pair<vec, vec>> make_MBIS_vectors(
 						continue; // Avoid division by zero, if rho0 is zero, the point does not contribute to the integral
 					density = b_weight[p] * dens[p];
 					r0s = 0.0;
-					for (int q = 0; q < (j1 - j0) * 6; q++)
+					for (int q = 0; q < (j1 - j0) * ms; q++)
 						r0s += own[q * 256 + p];
 					acc[lw - 1] += density * r0s / rho0 * log(rho0);
 					for (int j = j0; j < j1; j++) {
-						si = acc + j * 12;
-						pop = si + 6;
+						si = acc + j * 2 * ms;
+						pop = si + ms;
 						for (int shell = 0; shell < nshell_cache[j]; shell++) {
-							r0s = own[((j - j0) * 6 + shell) * 256 + p];
+							r0s = own[((j - j0) * ms + shell) * 256 + p];
 							if (r0s == 0)
 								continue;
 							temp_res = density * r0s / rho0;
@@ -1621,15 +1636,15 @@ std::vector<std::pair<vec, vec>> make_MBIS_vectors(
 			Lq += acc[lw - 1];
 			for (int j = 0; j < ncen; j++)
 				for (int shell = 0; shell < nshell_cache[j]; shell++) {
-					sig_pop_vector[j].first[shell] += acc[j * 12 + shell];
-					sig_pop_vector[j].second[shell] += acc[j * 12 + 6 + shell];
+					sig_pop_vector[j].first[shell] += acc[j * 2 * ms + shell];
+					sig_pop_vector[j].second[shell] += acc[j * 2 * ms + ms + shell];
 				}
 		}
 		//the 1D core splits over the atom's own shells only: the other atoms' promolecular density is negligible inside the core
 		for (int j = 0; core1d && j < ncen; j++)
 			for (int k = 0; k < static_cast<int>(core_r[j].size()); k++) {
 				const double r = core_r[j][k], *si = copy_of_input[j].first.data(), *pop = copy_of_input[j].second.data();
-				double r0[6], rho0 = 0.0;
+				double r0[7], rho0 = 0.0;
 				for (int shell = 0; shell < nshell_cache[j]; shell++) {
 					r0[shell] = pop[shell] * constants::INV_EIGHT_PI / (si[shell] * si[shell] * si[shell]) * exp(-r / si[shell]);
 					rho0 += r0[shell];
@@ -1923,6 +1938,8 @@ std::vector<std::pair<vec2, vec>> make_EMBIS_tensors(
 		ECP_els[j] = atoms[j].get_ECP_electrons();
 		has_ECP[j] = (atoms[j].get_ECP_electrons() > 0);
 	}
+	//per-atom stride of the lanes, own and og, as in make_MBIS_vectors
+	const int ms = *std::max_element(nshell_cache.begin(), nshell_cache.end());
 	vec2 core_r, core_w;
 	const bool core1d = ECP_core_grid(wavy, core_r, core_w, debug, file);
 	vec lx(110), ly(110), lz(110), lw(110);
@@ -1983,7 +2000,7 @@ std::vector<std::pair<vec2, vec>> make_EMBIS_tensors(
 	for (int i = 0; i < ncen; i++)
 		for (int p = 0; p < num_grid_points[i]; p += 256)
 			ck.push_back(i), ck.push_back(p);
-	const int nck = static_cast<int>(ck.size()) / 2, nl = std::max(1, std::min(128, nck)), nw = ncen * 42 + 1;
+	const int nck = static_cast<int>(ck.size()) / 2, nl = std::max(1, std::min(128, nck)), nw = ncen * 7 * ms + 1;
 	vec lanes(static_cast<size_t>(nl) * nw);
 	//trust-region Newton on the six alpha components and N of the shells holding electrons, as in make_MBIS_vectors. With u = d d^T and m_c = 2 off the diagonal,
 	//v_c = dln rho0_s/dalpha_c = m_c/2 ((alpha^-1)_c - u_c/g): dL/dalpha_c = m_c/2 P (alpha^-1 - alpha_EM^-1)_c, dL/dN = P/N - 1
@@ -2003,7 +2020,7 @@ std::vector<std::pair<vec2, vec>> make_EMBIS_tensors(
 	const vec cb = chunk_bounds(grid, num_grid_points, ck, atom_coords);
 	ivec sat(soff[ncen]);
 	ivec2 lst;
-	vec det_pop_cache(ncen * 6, 0.0), spf(soff[ncen]), kmin(soff[ncen]), kmax(soff[ncen]);
+	vec spf(soff[ncen]), kmin(soff[ncen]), kmax(soff[ncen]);
 	for (int j = 0; j < ncen; j++)
 		for (int s = soff[j]; s < soff[j + 1]; s++) sat[s] = j;
 	Eigen::VectorXd g_k, lam, cc, dsc, s_nw;
@@ -2286,7 +2303,7 @@ std::vector<std::pair<vec2, vec>> make_EMBIS_tensors(
 				const double *a = copy_of_input[k].first[shell].data();
 				const double det = sqrt(a[0] * a[3] * a[5] - a[0] * a[4] * a[4] - a[3] * a[2] * a[2] - a[5] * a[1] * a[1] + 2 * a[1] * a[2] * a[4]);
 				const int s = soff[k] + shell;
-				spf[s] = det_pop_cache[k * 6 + shell] = copy_of_input[k].second[shell] * constants::INV_EIGHT_PI * det;
+				spf[s] = copy_of_input[k].second[shell] * constants::INV_EIGHT_PI * det;
 				Eigen::Matrix3d m;
 				m << a[0], a[1], a[2], a[1], a[3], a[4], a[2], a[4], a[5];
 				const Eigen::Vector3d l = Eigen::SelfAdjointEigenSolver<Eigen::Matrix3d>(m, Eigen::EigenvaluesOnly).eigenvalues();
@@ -2296,7 +2313,7 @@ std::vector<std::pair<vec2, vec>> make_EMBIS_tensors(
 #pragma omp parallel
 		{
 			const int no = becke ? ncen : 1;
-			vec rho(256), ex(256), gs(256), scr(256), c7(1792), own(no * 1536), og(no * 1536), od(no * 768);
+			vec rho(256), ex(256), gs(256), scr(256), c7(1792), own(no * ms * 256), og(no * ms * 256), od(no * 768);
 			double density, rho0, r0s, temp_res, dens_rho0_inv, *alpha, *pop_p;
 #pragma omp for schedule(dynamic, 1)
 			for (int l = 0; l < nl; l++) for (int c = l; c < nck; c += nl) {
@@ -2332,10 +2349,10 @@ std::vector<std::pair<vec2, vec>> make_EMBIS_tensors(
 								od[(j - j0) * 768 + 512 + p] = gz[p] - az;
 							}
 					}
-					const double dp = det_pop_cache[j * 6 + shell], *a = copy_of_input[j].first[shell].data();
+					const double dp = spf[s], *a = copy_of_input[j].first[shell].data();
 					if (abs(dp) < constants::cutoff)
 						continue;
-					double *o = mine ? own.data() + ((j - j0) * 6 + shell) * 256 : scr.data(), *g2 = mine ? og.data() + ((j - j0) * 6 + shell) * 256 : gs.data();
+					double *o = mine ? own.data() + ((j - j0) * ms + shell) * 256 : scr.data(), *g2 = mine ? og.data() + ((j - j0) * ms + shell) * 256 : gs.data();
 					//order here is 11, 12, 13, 21, 22, 23, 31, 32, 33; g^2 beyond 42^2 drops out below, the clamp only keeps exp(-g) out of the subnormals
 #pragma omp simd
 					for (int p = 0; p < np; p++) {
@@ -2361,22 +2378,22 @@ std::vector<std::pair<vec2, vec>> make_EMBIS_tensors(
 						continue; // Avoid division by zero, if rho0 is zero, the point does not contribute to the integral
 					density = b_weight[p] * dens[p];
 					r0s = 0.0;
-					for (int q = 0; q < (j1 - j0) * 6; q++)
+					for (int q = 0; q < (j1 - j0) * ms; q++)
 						r0s += own[q * 256 + p];
 					acc[nw - 1] += density * r0s / rho0 * log(rho0);
 					dens_rho0_inv = density / rho0;
 					for (int j = j0; j < j1; j++) {
 						const double *dl = od.data() + (j - j0) * 768 + p;
 						const double dd[6] = { dl[0] * dl[0], dl[0] * dl[256], dl[0] * dl[512], dl[256] * dl[256], dl[256] * dl[512], dl[512] * dl[512] };
-						pop_p = acc + j * 42 + 36;
+						pop_p = acc + j * 7 * ms + 6 * ms;
 						for (int shell = 0; shell < nshell_cache[j]; shell++) {
-							const int q = ((j - j0) * 6 + shell) * 256 + p;
+							const int q = ((j - j0) * ms + shell) * 256 + p;
 							r0s = own[q];
 							if (r0s <= constants::cutoff)
 								continue;
 							temp_res = dens_rho0_inv * r0s;
 							const double temp_res_g = temp_res * (1.0 / sqrt(og[q]));
-							alpha = acc + j * 42 + shell * 6;
+							alpha = acc + j * 7 * ms + shell * 6;
 							for (int k = 0; k < 6; k++)
 								alpha[k] += temp_res_g * dd[k];
 							pop_p[shell] += temp_res;
@@ -2392,7 +2409,7 @@ std::vector<std::pair<vec2, vec>> make_EMBIS_tensors(
 			for (int j = 0; j < ncen; j++) {
 				const int nshell = nshell_cache[j];
 				for (int shell = 0; shell < nshell; shell++) {
-					const int alpha_offset = j * 42 + shell * 6;
+					const int alpha_offset = j * 7 * ms + shell * 6;
 					double *sig_alpha = sig_pop_vector[j].first[shell].data();
 					sig_alpha[0] += acc[alpha_offset + 0];
 					sig_alpha[1] += acc[alpha_offset + 1];
@@ -2400,7 +2417,7 @@ std::vector<std::pair<vec2, vec>> make_EMBIS_tensors(
 					sig_alpha[3] += acc[alpha_offset + 3];
 					sig_alpha[4] += acc[alpha_offset + 4];
 					sig_alpha[5] += acc[alpha_offset + 5];
-					sig_pop_vector[j].second[shell] += acc[j * 42 + 36 + shell];
+					sig_pop_vector[j].second[shell] += acc[j * 7 * ms + 6 * ms + shell];
 				}
 			}
 		}
@@ -2409,7 +2426,7 @@ std::vector<std::pair<vec2, vec>> make_EMBIS_tensors(
 			if (core_r[j].empty())
 				continue;
 			const int nshell = nshell_cache[j];
-			double dp[6], q[6], r0[6];
+			double dp[7], q[7], r0[7];
 			for (int shell = 0; shell < nshell; shell++) {
 				const double *a = copy_of_input[j].first[shell].data();
 				dp[shell] = copy_of_input[j].second[shell] * constants::INV_EIGHT_PI * sqrt(a[0] * a[3] * a[5] - a[0] * a[4] * a[4] - a[3] * a[2] * a[2] - a[5] * a[1] * a[1] + 2 * a[1] * a[2] * a[4]);
@@ -2480,7 +2497,7 @@ std::vector<std::pair<vec2, vec>> make_EMBIS_tensors(
 #pragma omp parallel for schedule(dynamic,1)
 		for (int i = 0; i < ncen; i++) {
 			const int nshell = nshell_cache[i];
-			double dp[12], q[12];
+			double dp[14], q[14];
 			for (int s = 0; s < 2 * nshell; s++) {
 				const double *a = (s < nshell ? sig_pop_vector[i].first[s] : copy_of_input[i].first[s - nshell]).data();
 				dp[s] = (s < nshell ? sig_pop_vector[i].second[s] : -copy_of_input[i].second[s - nshell]) * sqrt(a[0] * a[3] * a[5] - a[0] * a[4] * a[4] - a[3] * a[2] * a[2] - a[5] * a[1] * a[1] + 2 * a[1] * a[2] * a[4]);

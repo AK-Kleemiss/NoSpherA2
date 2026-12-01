@@ -1167,3 +1167,37 @@ TEST(XcwPartitionTests, TfvcShareKernelIsTheStandAloneOne)
 }
 TEST(XcwPartitionTests, MbisSharesFollowTheDensity) { density_following_shares("mbis"); }
 TEST(XcwPartitionTests, EmbisSharesFollowTheDensity) { density_following_shares("embis"); }
+
+//the acc 2 and 3 tables of a partition against its acc 5 table on alanine (def2-TZVP, -dmin 0.67): max |df| under a
+//bound of about 2.5 times the measured one, and acc 3 closer than acc 2
+static void tsc_grid_accuracy(const std::string& part, const double tol2, const double tol3)
+{
+	std::vector<std::string> args{ "-wfn", fixture("alanine_occ/alanine.owf.fchk"), "-cif", fixture("alanine_occ/alanine.cif"), "-dmin", "0.67", "-acc", "5", "-no_date", "-no_gpu" };
+	if (!part.empty()) args.push_back(part);
+	app_dir run("acc_" + (part.empty() ? std::string("hirsh") : part.substr(1)));
+	ASSERT_EQ(run.run(args), 0) << run.log();
+	const itsc_block ref(run.dir / "experimental.tscb");
+	ASSERT_TRUE(fs::remove(run.dir / "experimental.tscb"));
+	ASSERT_GT(ref.reflection_size(), 1000u);
+	double worst[2] = { 0, 0 };
+	for (int i = 0; i < 2; i++) {
+		args[7] = std::to_string(2 + i);
+		ASSERT_EQ(run.run(args), 0) << part << " acc " << args[7];
+		const itsc_block t(run.dir / "experimental.tscb");
+		ASSERT_TRUE(fs::remove(run.dir / "experimental.tscb"));
+		ASSERT_EQ(t.get_scatterers_string(), ref.get_scatterers_string());
+		ASSERT_EQ(t.reflection_size(), ref.reflection_size());
+		for (int a = 0; a < (int)ref.scatterer_size(); a++)
+			for (int r = 0; r < (int)ref.reflection_size(); r++)
+				worst[i] = std::max(worst[i], std::abs(t.get_sf_for_scatterer(a)[r] - ref.get_sf_for_scatterer(a)[r]));
+	}
+	std::cout << (part.empty() ? "hirsh" : part) << ": " << ref.reflection_size() << " reflections, max |df| acc 2 " << worst[0] << ", acc 3 " << worst[1] << std::endl;
+	EXPECT_LT(worst[0], tol2) << part;
+	EXPECT_LT(worst[1], tol3) << part;
+	EXPECT_LT(worst[1], worst[0]) << part;
+}
+TEST(TscGridAccuracyTests, HirshfeldAcc2And3) { tsc_grid_accuracy("", 1.5e-3, 1.5e-4); }
+TEST(TscGridAccuracyTests, BeckeAcc2And3) { tsc_grid_accuracy("-Becke", 6.5e-3, 2.5e-4); }
+TEST(TscGridAccuracyTests, TfvcAcc2And3) { tsc_grid_accuracy("-TFVC", 6.5e-3, 7e-4); }
+TEST(TscGridAccuracyTests, MbisAcc2And3) { tsc_grid_accuracy("-mbis", 5e-3, 8e-4); }
+TEST(TscGridAccuracyTests, EmbisAcc2And3) { tsc_grid_accuracy("-embis", 4e-3, 1e-3); }
