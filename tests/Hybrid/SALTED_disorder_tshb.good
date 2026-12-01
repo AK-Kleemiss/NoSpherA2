@@ -11,8 +11,7 @@ Reading:                              "ZP2_part1.gbw" done!
 Number of atoms in Wavefunction file: 25 Number of MOs: 251
 Reading:                              "ZP2_part2.gbw" done!
 Number of atoms in Wavefunction file: 25 Number of MOs: 251
-WARNING: Not all species in the structure are known to the model. The following species are not known: F F 
-I will fill out these atoms using spherical Thakkar densities!
+WARNING: Not all species in the structure are known to the model. The following species are not known: F
 Using "model.salted" for the prediction
 Reading:                                    "ZP2.cif" done!
 Generating hkl indices up to d=:              0.90... done!
@@ -71,10 +70,12 @@ Performing the remaining calculation of spherical atoms...
 Number of protons: 106
 Number of electrons: 106.0000
 Reading:                                    "ZP2.cif" done!
-Spherical fill: 2 of 2 atom(s) given a fractional charge (-0.2152 to -0.2097).
-Spherical fill: 2 atom(s) go into the .tshb as Slater records
-WARNING: Not all species in the structure are known to the model. The following species are not known: F F 
-I will fill out these atoms using spherical Thakkar densities!
+!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+!!! WARNING: 2 atom(s) are NOT described by the SALTED model but by spherical (Thakkar) densities
+!!! their form factors are IAM quality; use a model that covers these elements and environments
+!!! atoms (charge): F11(-0.210) F12(-0.215)
+!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+WARNING: Not all species in the structure are known to the model. The following species are not known: F
 Using "model.salted" for the prediction
 Reading:                                    "ZP2.cif" done!
 
@@ -129,8 +130,11 @@ Performing the remaining calculation of spherical atoms...
 Number of protons: 106
 Number of electrons: 106.0000
 Reading:                                    "ZP2.cif" done!
-Spherical fill: 2 of 2 atom(s) given a fractional charge (-0.2240 to -0.2112).
-Spherical fill: 2 atom(s) go into the .tshb as Slater records
+!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+!!! WARNING: 2 atom(s) are NOT described by the SALTED model but by spherical (Thakkar) densities
+!!! their form factors are IAM quality; use a model that covers these elements and environments
+!!! atoms (charge): F21(-0.211) F22(-0.224)
+!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
 Wrote experimental.tshb: 50 atom(s), 4 of them spherical
 Writing tsc file...  ... done!
   (no table: experimental.tshb holds the fitted densities)
