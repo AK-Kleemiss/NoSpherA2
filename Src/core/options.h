@@ -127,6 +127,8 @@ struct options
 	// everywhere else here. Empty means "no charges known" -> neutral fill,
 	// which is the previous behaviour.
 	std::vector<std::array<double, 4>> spherical_fill_charges{};
+	//CIF labels of the atoms the last spherical fill covered, for the warning banner: its table may key them by atomID
+	std::vector<std::string> spherical_fill_labels{};
 	//Reflections per block when streaming the tsc; 0 restores the single allocation of the whole scatterers x reflections x 16 byte table
 	//The exact block size is not performance-critical
 	size_t tsc_block_size = 1000;

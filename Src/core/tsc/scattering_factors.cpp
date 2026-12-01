@@ -371,14 +371,25 @@ std::vector<HE_Spherical_Atom> make_he_evaluators(const salted_part_prep& sph,
 }
 
 //loud on purpose: Olex2 looks for "NOT described by the SALTED model" in the log and warns after the refinement
-static void warn_spherical_fill(std::ostream& file, const size_t n)
+static void warn_spherical_fill(std::ostream& file, const svec& labels)
 {
-	if (n == 0)
+	if (labels.empty())
 		return;
 	const std::string bar(100, '!');
-	file << bar << "\n!!! WARNING: " << n << " atom(s) are NOT described by the SALTED model but by spherical (Thakkar) densities\n"
-		<< "!!! their form factors are IAM quality; use a model that covers these elements and environments\n"
-		<< bar << std::endl;
+	file << bar << "\n!!! WARNING: " << labels.size() << " atom(s) are NOT described by the SALTED model but by spherical (Thakkar) densities\n"
+		<< "!!! their form factors are IAM quality; use a model that covers these elements and environments\n!!! atoms:";
+	size_t col = 9;
+	for (const auto& l : labels)
+	{
+		if (col + l.size() + 1 > 100)
+		{
+			file << "\n!!!      ";
+			col = 9;
+		}
+		file << ' ' << l;
+		col += l.size() + 1;
+	}
+	file << '\n' << bar << std::endl;
 }
 
 //the filled atoms of a part into the run's .tshb: the whole atom (every occupied orbital) as Slater records in the charge
@@ -483,6 +494,7 @@ struct spherical_fill_scope
 		opt.iam_switch = true;
 		opt.allow_empty_asym = true;
 		opt.spherical_fill = true;
+		opt.spherical_fill_labels.clear();
 	}
 	~spherical_fill_scope()
 	{
@@ -869,7 +881,7 @@ tsc_block_type calculate_scattering_factors(
 			opt.no_date = no_date_was;
 			const auto t_atoms = std::chrono::steady_clock::now();
 			fill_tshb(spherical, tempy[fill_nr], opt, file);
-			warn_spherical_fill(file, spherical.asym_atom_list.size());
+			warn_spherical_fill(file, spherical.labels);
 			if (ProgressBar::report_counts)
 				std::cout << "[stages] fill: wavefunctions " << std::chrono::duration<double>(t_wfn - t_fill).count()
 						  << " s, atoms " << std::chrono::duration<double>(t_atoms - t_wfn).count()
@@ -883,7 +895,7 @@ tsc_block_type calculate_scattering_factors(
 				blocky_thakkar = calculate_scattering_factors<itsc_block, std::vector<WFN> &>(opt, tempy, file, fill_known, fill_nr);
 			}
 			opt.no_date = no_date_was;
-			warn_spherical_fill(file, blocky_thakkar.scatterer_size());
+			warn_spherical_fill(file, opt.spherical_fill_labels);
 			if (!blocky_thakkar.is_empty())
 				blocky.append(std::move(blocky_thakkar), file);
 		}
@@ -956,6 +968,8 @@ tsc_block_type calculate_scattering_factors(
 	}
 
 	if (opt.iam_switch) {
+		if (opt.spherical_fill)
+			opt.spherical_fill_labels = labels;
 		if (prep_out != NULL)
 		{
 			// hand back what a per-block spherical calculation needs and stop
@@ -1140,7 +1154,7 @@ tsc_block_type calculate_scattering_factors(
 					spheres = make_he_evaluators(spherical, tempy[fill_nr], opt, file);
 					file << "Spherical remainder: " << spherical.asym_atom_list.size()
 						 << " atom(s) the model cannot predict" << endl;
-					warn_spherical_fill(file, spherical.asym_atom_list.size());
+					warn_spherical_fill(file, spherical.labels);
 				}
 				opt.needs_Thakkar_fill = false;   // emitted here, not appended later
 			}
@@ -1443,14 +1457,14 @@ bool stream_mtc_salted(options& opt, std::vector<WFN>& wavy, std::ostream& file,
 		for (const auto& part_file : opt.combined_tsc_calc_files)
 			tempy.emplace_back(part_file);
 
-		size_t n_filled = 0;
+		svec filled;
 		for (size_t i = 0; i < n_parts; i++)
 		{
 			calculate_scattering_factors<itsc_block, std::vector<WFN>&>(
 				opt, tempy, file, known, static_cast<int>(i), known_kpts, &spherical[i]);
 			have_spherical[i] = spherical[i].asym_atom_list.empty() ? 0 : 1;
 			if (!have_spherical[i]) continue;
-			n_filled += spherical[i].asym_atom_list.size();
+			filled.insert(filled.end(), spherical[i].labels.begin(), spherical[i].labels.end());
 			err_checkf(spherical[i].k_of_reflection.size() == hkl_v.size(),
 				"Spherical remainder of part " + std::to_string(i + 1) + " covers " +
 				std::to_string(spherical[i].k_of_reflection.size()) +
@@ -1463,9 +1477,9 @@ bool stream_mtc_salted(options& opt, std::vector<WFN>& wavy, std::ostream& file,
 			opt.spherical_fill_charges = charges[i];
 			spheres[i] = make_he_evaluators(spherical[i], tempy[i], opt, file);
 		}
-		file << "Spherical remainder: " << n_filled
+		file << "Spherical remainder: " << filled.size()
 			 << " atom(s) the model cannot predict" << std::endl;
-		warn_spherical_fill(file, n_filled);
+		warn_spherical_fill(file, filled);
 		lap("spherical fill");
 	}
 

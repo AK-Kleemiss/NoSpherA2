@@ -93,6 +93,7 @@ Spherical fill: 7 atom(s) go into the .tshb as Slater records
 !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
 !!! WARNING: 7 atom(s) are NOT described by the SALTED model but by spherical (Thakkar) densities
 !!! their form factors are IAM quality; use a model that covers these elements and environments
+!!! atoms: Co F21 F22 F23 F11 F12 F13
 !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
 Wrote experimental.tshb: 49 atom(s), 7 of them spherical
 Writing tsc file...  ... done!
