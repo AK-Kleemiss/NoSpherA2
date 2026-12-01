@@ -239,7 +239,8 @@ void properties_calculation(options &opt)
 	if (opt.properties.esp)
 		citations::cite(citations::Method::ESP, log2);
 	if (opt.properties.fukui)
-		citations::cite(citations::Method::Fukui, log2);
+		for (const citations::Method m : { citations::Method::Fukui, citations::Method::Hirshfeld, citations::Method::TFVC, citations::Method::MBIS, citations::Method::EMBIS })
+			citations::cite(m, log2);
 	if (opt.properties.eli_spin) {
 		if (!opt.properties.eli) citations::cite(citations::Method::ELID, log2);
 		citations::cite(citations::Method::ELIFamily, log2);

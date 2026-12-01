@@ -3,6 +3,7 @@
 #include "AtomGrid.h"
 #include "spherical_density.h"
 #include "tuning.h"
+#include "citations.h"
 
 //TFVC, MBIS and EMBIS shares on XCW's grid from the density the SCF carries, see structure_factors::xcw_grid. The fits are
 //the stand-alone ones, make_chi, make_MBIS_vectors and make_EMBIS_tensors, on setup_grid's points, each MBIS/EMBIS fit
@@ -52,6 +53,8 @@ void structure_factors::setup_grid_weights(const occ::qm::AOBasis& ao)
 	XG.rho_s.assign(ng, vec());
 	std::cout << "XCW " << (W.part == PartitionType::TFVC ? "TFVC" : W.part == PartitionType::MBIS ? "MBIS" : "EMBIS")
 		<< " shares on the grid follow the density; Hirshfeld's until the first one" << std::endl;
+	citations::cite(W.part == PartitionType::TFVC ? citations::Method::TFVC : citations::Method::MBIS, std::cout);
+	if (W.part == PartitionType::EMBIS) citations::cite(citations::Method::EMBIS, std::cout);
 }
 
 void structure_factors::update_grid_weights(const vec2& rho, const dMatrix2& D)

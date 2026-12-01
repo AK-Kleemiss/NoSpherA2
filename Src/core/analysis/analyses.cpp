@@ -149,13 +149,14 @@ static int run_partition(options& opt, const char*, std::ostream&)
 	const vec2 Q = grids.calculatePartitionedMultipoles(w, 2);
 	tp.push_back(get_time());
 	td.push_back("charges and multipoles");
+	citations::cite(citations::Method::BeckeGrid, cout);
 	int s = PartitionResults::S_HIRSH;
 	switch (opt.partition_type) {
 	case PartitionType::Becke: s = PartitionResults::S_BECKE; break;
-	case PartitionType::TFVC:  s = PartitionResults::S_TFVC; break;
-	case PartitionType::MBIS:  s = PartitionResults::S_MBIS; break;
-	case PartitionType::EMBIS: s = PartitionResults::S_EMBIS; break;
-	default: break;
+	case PartitionType::TFVC:  s = PartitionResults::S_TFVC; citations::cite(citations::Method::TFVC, cout); break;
+	case PartitionType::MBIS:  s = PartitionResults::S_MBIS; citations::cite(citations::Method::MBIS, cout); break;
+	case PartitionType::EMBIS: s = PartitionResults::S_EMBIS; citations::cite(citations::Method::MBIS, cout); citations::cite(citations::Method::EMBIS, cout); break;
+	default: citations::cite(citations::Method::Hirshfeld, cout); break;
 	}
 	svec labels(atoms.size());
 	for (int a : atoms) {
