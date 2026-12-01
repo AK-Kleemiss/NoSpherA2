@@ -320,15 +320,51 @@ int build_fill_wavefunctions(const options& opt, const int nr, std::vector<WFN>&
 	return nr;
 }
 
+//loud on purpose: Olex2 looks for "NOT described by the SALTED model" in the log and warns after the refinement.
+//charges, when given, is the charge each atom's density carries, printed next to its label
+static void warn_spherical_fill(std::ostream& file, const svec& labels, const vec& charges = {}, const svec& notes = {})
+{
+	if (labels.empty())
+		return;
+	const std::string bar(100, '!');
+	file << bar << "\n!!! WARNING: " << labels.size() << " atom(s) are NOT described by the SALTED model but by spherical (Thakkar) densities\n"
+		<< "!!! their form factors are IAM quality; use a model that covers these elements and environments\n!!! atoms"
+		<< (charges.empty() ? ":" : " (charge):");
+	size_t col = charges.empty() ? 10 : 19;   // width of "!!! atoms:" or "!!! atoms (charge):"
+	for (size_t i = 0; i < labels.size(); i++)
+	{
+		std::string l = labels[i];
+		if (!charges.empty())
+		{
+			std::ostringstream q;
+			q << std::showpos << std::fixed << std::setprecision(3) << charges[i];
+			l += "(" + q.str() + ")";
+		}
+		if (col + l.size() + 1 > 100)
+		{
+			file << "\n!!!      ";
+			col = 9;
+		}
+		file << ' ' << l;
+		col += l.size() + 1;
+	}
+	file << '\n';
+	for (const auto& n : notes)
+		file << "!!! " << n << '\n';
+	file << bar << std::endl;
+}
+
 //One evaluator per atom: same-element atoms carry different EEQ charges. Charges are matched by position, as the
 //fill rebuilds its wavefunction from the original file; no recorded charge or no tabulated ion falls back to neutral.
+//warn: print the SALTED banner; a -tshb part without orbitals goes through here too and is not a SALTED fill
 std::vector<HE_Spherical_Atom> make_he_evaluators(const salted_part_prep& sph,
-	const WFN& fill_wavy, const options& opt, std::ostream& file)
+	const WFN& fill_wavy, const options& opt, std::ostream& file, const bool warn = true)
 {
 	std::vector<HE_Spherical_Atom> out;
 	out.reserve(sph.asym_atom_list.size());
-	int n_charged = 0, n_extrap = 0, n_nofit = 0, n_delta = 0;
-	double worst_neg = 0.0, q_min = 1e300, q_max = -1e300;
+	int n_extrap = 0, n_nofit = 0, n_delta = 0;
+	double worst_neg = 0.0;
+	vec carried;
 	for (size_t a = 0; a < sph.asym_atom_list.size(); a++)
 	{
 		const int idx = sph.asym_atom_list[a];
@@ -345,60 +381,39 @@ std::vector<HE_Spherical_Atom> make_he_evaluators(const salted_part_prep& sph,
 			}
 			if (d < best) { best = d; q = e[3]; }
 		}
-		if (std::abs(q) > 1e-6) { n_charged++; q_min = std::min(q_min, q); q_max = std::max(q_max, q); }
-		else if (!opt.spherical_fill_charges.empty()) n_nofit++;
+		if (std::abs(q) <= 1e-6 && !opt.spherical_fill_charges.empty()) n_nofit++;
 		out.emplace_back(Z, q);
+		carried.push_back(Z - out.back().electrons());
 		if (out.back().is_extrapolating()) n_extrap++;
 		if (out.back().uses_delta_series()) n_delta++;
 		worst_neg = std::min(worst_neg, out.back().most_negative_density());
 	}
-	if (n_charged)
+	if (!warn)
+		return out;
+	svec notes;
+	if (n_delta)
+		notes.push_back(std::to_string(n_delta) + " past +1 via the delta_k series (interpolated between bound states)");
+	if (n_extrap)
+		notes.push_back(std::to_string(n_extrap) + " beyond the tabulated ions (shape extrapolated)");
+	if (worst_neg < -1e-8)
 	{
-		file << "Spherical fill: " << n_charged << " of " << out.size()
-			 << " atom(s) given a fractional charge (" << q_min << " to " << q_max << ")";
-		if (n_delta)
-			file << ", " << n_delta << " past +1 via the delta_k series (interpolated between bound states)";
-		if (n_extrap)
-			file << ", " << n_extrap << " beyond the tabulated ions (shape extrapolated)";
-		file << "." << std::endl;
-		if (worst_neg < -1e-8)
-			file << "      most negative density from the blend: " << worst_neg
-				 << " e/bohr^3 - an extrapolation artefact, not clipped." << std::endl;
-		if (n_nofit)
-			file << "      " << n_nofit << " atom(s) had no charge recorded and stay neutral." << std::endl;
+		std::ostringstream s;
+		s << "most negative density from the blend: " << worst_neg << " e/bohr^3 - an extrapolation artefact, not clipped";
+		notes.push_back(s.str());
 	}
+	if (n_nofit)
+		notes.push_back(std::to_string(n_nofit) + " atom(s) had no charge recorded and stay neutral");
+	warn_spherical_fill(file, sph.labels, carried, notes);
 	return out;
-}
-
-//loud on purpose: Olex2 looks for "NOT described by the SALTED model" in the log and warns after the refinement
-static void warn_spherical_fill(std::ostream& file, const svec& labels)
-{
-	if (labels.empty())
-		return;
-	const std::string bar(100, '!');
-	file << bar << "\n!!! WARNING: " << labels.size() << " atom(s) are NOT described by the SALTED model but by spherical (Thakkar) densities\n"
-		<< "!!! their form factors are IAM quality; use a model that covers these elements and environments\n!!! atoms:";
-	size_t col = 9;
-	for (const auto& l : labels)
-	{
-		if (col + l.size() + 1 > 100)
-		{
-			file << "\n!!!      ";
-			col = 9;
-		}
-		file << ' ' << l;
-		col += l.size() + 1;
-	}
-	file << '\n' << bar << std::endl;
 }
 
 //the filled atoms of a part into the run's .tshb: the whole atom (every occupied orbital) as Slater records in the charge
 //state make_he_evaluators gives the streamed table, Z on each, and the fitted delta_k or GTO differences as Gaussians
-void fill_tshb(const salted_part_prep& sph, WFN& fill_wavy, options& opt, std::ostream& file)
+void fill_tshb(const salted_part_prep& sph, WFN& fill_wavy, options& opt, std::ostream& file, const bool warn = true)
 {
 	if (sph.asym_atom_list.empty())
 		return;
-	const std::vector<HE_Spherical_Atom> spheres = make_he_evaluators(sph, fill_wavy, opt, file);
+	const std::vector<HE_Spherical_Atom> spheres = make_he_evaluators(sph, fill_wavy, opt, file, warn);
 	ScattererLabels keys;
 	append_scatterer_ids(keys, opt, sph.labels, fill_wavy, sph.asym_atom_list);
 	std::vector<tshb_record> records(sph.asym_atom_list.size());
@@ -419,7 +434,6 @@ void fill_tshb(const salted_part_prep& sph, WFN& fill_wavy, options& opt, std::o
 			r.gaussians.push_back({ g[0] / (b * b * b), g[1] / (b * b) });
 	}
 	opt.tshb->append(tshb_block(std::move(records), keys, opt.electron_diffraction), file);
-	file << "Spherical fill: " << sph.asym_atom_list.size() << " atom(s) go into the .tshb as Slater records" << std::endl;
 }
 
 //rows for atoms the SALTED model could not predict (unknown species, or nothing inside the descriptor cutoff)
@@ -881,7 +895,6 @@ tsc_block_type calculate_scattering_factors(
 			opt.no_date = no_date_was;
 			const auto t_atoms = std::chrono::steady_clock::now();
 			fill_tshb(spherical, tempy[fill_nr], opt, file);
-			warn_spherical_fill(file, spherical.labels);
 			if (ProgressBar::report_counts)
 				std::cout << "[stages] fill: wavefunctions " << std::chrono::duration<double>(t_wfn - t_fill).count()
 						  << " s, atoms " << std::chrono::duration<double>(t_atoms - t_wfn).count()
@@ -997,7 +1010,7 @@ tsc_block_type calculate_scattering_factors(
 			sph.labels = labels;
 			sph.atom_type_list = atom_type_list;
 			sph.asym_atom_to_type_list = asym_atom_to_type_list;
-			fill_tshb(sph, *wavy, opt, file);
+			fill_tshb(sph, *wavy, opt, file, false);
 			return tsc_block_type();
 		}
 		std::vector<Thakkar> spherical_atoms = make_spherical_evaluators(atom_type_list);
@@ -1152,9 +1165,6 @@ tsc_block_type calculate_scattering_factors(
 					append_scatterer_ids(stream_ids, opt, spherical.labels,
 						tempy[fill_nr], spherical.asym_atom_list);
 					spheres = make_he_evaluators(spherical, tempy[fill_nr], opt, file);
-					file << "Spherical remainder: " << spherical.asym_atom_list.size()
-						 << " atom(s) the model cannot predict" << endl;
-					warn_spherical_fill(file, spherical.labels);
 				}
 				opt.needs_Thakkar_fill = false;   // emitted here, not appended later
 			}
@@ -1457,14 +1467,12 @@ bool stream_mtc_salted(options& opt, std::vector<WFN>& wavy, std::ostream& file,
 		for (const auto& part_file : opt.combined_tsc_calc_files)
 			tempy.emplace_back(part_file);
 
-		svec filled;
 		for (size_t i = 0; i < n_parts; i++)
 		{
 			calculate_scattering_factors<itsc_block, std::vector<WFN>&>(
 				opt, tempy, file, known, static_cast<int>(i), known_kpts, &spherical[i]);
 			have_spherical[i] = spherical[i].asym_atom_list.empty() ? 0 : 1;
 			if (!have_spherical[i]) continue;
-			filled.insert(filled.end(), spherical[i].labels.begin(), spherical[i].labels.end());
 			err_checkf(spherical[i].k_of_reflection.size() == hkl_v.size(),
 				"Spherical remainder of part " + std::to_string(i + 1) + " covers " +
 				std::to_string(spherical[i].k_of_reflection.size()) +
@@ -1477,9 +1485,6 @@ bool stream_mtc_salted(options& opt, std::vector<WFN>& wavy, std::ostream& file,
 			opt.spherical_fill_charges = charges[i];
 			spheres[i] = make_he_evaluators(spherical[i], tempy[i], opt, file);
 		}
-		file << "Spherical remainder: " << filled.size()
-			 << " atom(s) the model cannot predict" << std::endl;
-		warn_spherical_fill(file, filled);
 		lap("spherical fill");
 	}
 

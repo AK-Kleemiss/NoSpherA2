@@ -176,12 +176,15 @@ std::vector<char> SALTED_Utils::filter_input(WFN& wavy, options& opt, const SALT
 	{
 		if (n_unknown > 0)
 		{
-			std::cout << "WARNING: Not all species in the structure are known to the model. The following species are not known: ";
+			std::cout << "WARNING: Not all species in the structure are known to the model. The following species are not known:";
+			std::vector<std::string> listed;   // each element once, the banner after the fill names the atoms
 			for (int a = 0; a < ncen_in; a++)
 			{
-				if (is_species_of_atom_defined_in_model(constants::atnr2letter(wavy.get_atom_charge(a))))
+				const std::string el = constants::atnr2letter(wavy.get_atom_charge(a));
+				if (is_species_of_atom_defined_in_model(el) && std::find(listed.begin(), listed.end(), el) == listed.end())
 				{
-					std::cout << constants::atnr2letter(wavy.get_atom_charge(a)) << " ";
+					listed.push_back(el);
+					std::cout << " " << el;
 				}
 			}
 			std::cout << std::endl;
@@ -192,7 +195,6 @@ std::vector<char> SALTED_Utils::filter_input(WFN& wavy, options& opt, const SALT
 				<< rcut << " A descriptor cutoff, so there is no environment to predict from."
 				<< " Isolated solvent is the usual cause." << std::endl;
 		}
-		std::cout << "I will fill out these atoms using spherical Thakkar densities!\n";
 		// make a copy of initial wavefunction, to leave the initial one untouched!
 		for (int a = ncen_in - 1; a >= 0; a--)
 		{

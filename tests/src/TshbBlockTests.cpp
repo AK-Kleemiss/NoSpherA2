@@ -656,7 +656,8 @@ TEST(TshbJointTests, SaltedThakkarFillMatchesTheStreamedTable)
 	with.push_back("-tshb");
 	ASSERT_EQ(run.run(with), 0);
 	const std::string log = run.log();
-	EXPECT_NE(log.find("Spherical fill: 7 atom(s) go into the .tshb as Slater records"), std::string::npos) << log;
+	EXPECT_NE(log.find("WARNING: 7 atom(s) are NOT described by the SALTED model"), std::string::npos) << log;
+	EXPECT_NE(log.find("!!! atoms (charge): Co(+"), std::string::npos) << log;
 	EXPECT_NE(log.find("Wrote experimental.tshb: 49 atom(s), 7 of them spherical"), std::string::npos) << log;
 	EXPECT_FALSE(fs::exists(run.dir / "experimental.tscb"));
 	const tshb_block tshb(run.dir / "experimental.tshb");
@@ -782,10 +783,10 @@ TEST(TshbJointTests, SaltedSharedPart0AtomsAreFilledOnce)
 	}
 	const std::string& log = logs[0];
 	int n = 0;
-	for (size_t p = log.find("as Slater records"); p != std::string::npos; p = log.find("as Slater records", p + 1))
+	for (size_t p = log.find("NOT described by the SALTED model"); p != std::string::npos; p = log.find("NOT described by the SALTED model", p + 1))
 		n++;
 	EXPECT_EQ(n, 1) << log;
-	EXPECT_NE(log.find("Spherical fill: 2 atom(s) go into the .tshb as Slater records"), std::string::npos) << log;
+	EXPECT_NE(log.find("WARNING: 2 atom(s) are NOT described by the SALTED model"), std::string::npos) << log;
 	EXPECT_NE(log.find("Wrote experimental.tshb: 32 atom(s)"), std::string::npos) << log;
 	for (int i = 0; i < 3; i++)
 	{
@@ -838,7 +839,7 @@ TEST(TshbJointTests, AnOrbitalLessPartGoesInAsSphericalRecords)
 		EXPECT_EQ(run.log().find("-tshb: the table is written instead"), std::string::npos) << run.log();
 		fs::rename(run.dir / "experimental.tshb", run.dir / names[i]);
 	}
-	EXPECT_NE(run.log().find("Spherical fill: 25 atom(s) go into the .tshb as Slater records"), std::string::npos) << run.log();
+	EXPECT_EQ(run.log().find("NOT described by the SALTED model"), std::string::npos) << "no SALTED here, no banner\n" << run.log();
 	const tshb_block joint = tshb_block::read(run.dir / "joint.tshb");
 	EXPECT_EQ(joint.scatterer_size(), 50u);
 	EXPECT_TRUE(joint.is_complete());
