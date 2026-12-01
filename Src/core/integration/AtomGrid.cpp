@@ -1250,6 +1250,7 @@ std::vector<std::pair<vec, vec>> make_MBIS_vectors(
 	const double lstall = tuning_or(tuning("NOS_MBIS_LSTALL"), 1E-7), ltol = tuning_or(tuning("NOS_MBIS_LTOL"), 1E-4);
 	const int max_reseed = static_cast<int>(tuning_or(tuning("NOS_MBIS_RESEED"), 0));
 	const double merge = tuning_or(tuning("NOS_MBIS_MERGE"), 0.3), qtol = tuning_or(tuning("NOS_MBIS_QTOL"), std::min(5E-4, 50 * crit));
+	const double twin = tuning_or(tuning("NOS_MBIS_TWIN"), 0.02), bfgs = tuning_or(tuning("NOS_MBIS_BFGS"), 3.0), kn = tuning_or(tuning("NOS_MBIS_KILLN"), 0.5);
 	const int qwin = static_cast<int>(tuning_or(tuning("NOS_MBIS_QWIN"), 10));
 	const bool or_test = tuning("NOS_MBIS_OR") != nullptr, qstop = mix > 0 && tuning("NOS_MBIS_NOQSTOP") == nullptr;
 	const int newton = static_cast<int>(tuning_or(tuning("NOS_MBIS_NEWTON"), 1)), ngate = static_cast<int>(tuning_or(tuning("NOS_MBIS_NGATE"), 30)), nmax = static_cast<int>(tuning_or(tuning("NOS_MBIS_NMAX"), 3000));
@@ -1457,7 +1458,7 @@ std::vector<std::pair<vec, vec>> make_MBIS_vectors(
 			if ((x[2 * g + 1] > 1E-8) != (cmp[g] >= 0)) return false;
 		const Eigen::VectorXd y = g_k - gv, b = -(H * s_nw);
 		const double ys = y.dot(s_nw), sb = s_nw.dot(b);
-		if (!(ys > 0 && sb > 0)) return false;
+		if (!(ys > 0 && sb > 0) || (bfgs > 0 && ys > bfgs * sb)) return false;
 		H += b * b.transpose() / sb - y * y.transpose() / ys;
 		x_k = x, g_k = gv;
 		nw_eig();
@@ -1494,7 +1495,7 @@ std::vector<std::pair<vec, vec>> make_MBIS_vectors(
 		double t = 1.0;
 		for (int k = 0; k < na; k++) {
 			const double N = x_k[act[k] + 1];
-			if (N < 0.1 && N + s_nw(2 * k + 1) < 0 && g_k(2 * k + 1) < 0) {
+			if (N < (N + s_nw(2 * k + 1) < -N ? kn : 0.1) && N + s_nw(2 * k + 1) < 0 && g_k(2 * k + 1) < 0) {
 				kill[k] = 1, nk++, s_nw(2 * k) = 0.0;
 				continue;
 			}
@@ -1682,11 +1683,12 @@ std::vector<std::pair<vec, vec>> make_MBIS_vectors(
 		//leaves wherever the start sends it. Merge them, population summed and <r> = 3 sigma kept, the freed shell stays empty
 		bool merged = false;
 		for (int j = 0; merge > 0 && j < ncen; j++) {
-			if (l1[j] > 1E-3) continue;
+			const double mg = l1[j] > 1E-3 ? twin : merge;
+			if (mg <= 0) continue;
 			vec &si = sig_pop_vector[j].first, &pop = sig_pop_vector[j].second;
 			for (int a = 0; a < nshell_cache[j]; a++)
 				for (int b = a + 1; b < nshell_cache[j]; b++)
-					if (pop[a] > 1E-8 && pop[b] > 1E-8 && std::abs(log(si[a] / si[b])) < merge) {
+					if (pop[a] > 1E-8 && pop[b] > 1E-8 && std::abs(log(si[a] / si[b])) < mg) {
 						if (tr) *tr << "MBIS: atom " << j << " shells " << si[a] << "/" << pop[a] << " and " << si[b] << "/" << pop[b] << " merged at iteration " << it << ", L: " << std::setprecision(10) << Lq << std::setprecision(6) << "\n";
 						si[a] = (pop[a] * si[a] + pop[b] * si[b]) / (pop[a] + pop[b]);
 						pop[a] += pop[b], pop[b] = 0.0, merged = true;
@@ -1869,6 +1871,7 @@ std::vector<std::pair<vec2, vec>> make_EMBIS_tensors(
 	const double lstall = tuning_or(tuning("NOS_MBIS_LSTALL"), 1E-7), ltol = tuning_or(tuning("NOS_MBIS_LTOL"), 1E-4);
 	const bool or_test = tuning("NOS_MBIS_OR") != nullptr, qstop = mix > 0 && tuning("NOS_MBIS_NOQSTOP") == nullptr;
 	const double qtol = tuning_or(tuning("NOS_MBIS_QTOL"), std::min(5E-4, 50 * crit));
+	const double bfgs = tuning_or(tuning("NOS_MBIS_BFGS"), 3.0), kn = tuning_or(tuning("NOS_MBIS_KILLN"), 0.5);
 	const int qwin = static_cast<int>(tuning_or(tuning("NOS_MBIS_QWIN"), 10));
 	squarem sq;
 	std::ostream *tr = debug ? &file : trace;
@@ -2164,7 +2167,7 @@ std::vector<std::pair<vec2, vec>> make_EMBIS_tensors(
 				if ((x[j].second[s] > 1E-8) != (cmp[soff[j] + s] >= 0)) return false;
 		const Eigen::VectorXd y = g_k - gv, b = -(H * s_nw);
 		const double ys = y.dot(s_nw), sb = s_nw.dot(b);
-		if (!(ys > 0 && sb > 0)) return false;
+		if (!(ys > 0 && sb > 0) || (bfgs > 0 && ys > bfgs * sb)) return false;
 		H += b * b.transpose() / sb - y * y.transpose() / ys;
 		x_k = x, g_k = gv;
 		Hs = (H.array() / (dsc * dsc.transpose()).array()).matrix();
@@ -2221,7 +2224,7 @@ std::vector<std::pair<vec2, vec>> make_EMBIS_tensors(
 		int nk = 0;
 		for (int k = 0; k < na; k++) {
 			const double N = x_k[aat[k]].second[act[k] - soff[aat[k]]];
-			if (N < 0.1 && N + s_nw(7 * k + 6) < 0 && g_k(7 * k + 6) < 0)
+			if (N < (N + s_nw(7 * k + 6) < -N ? kn : 0.1) && N + s_nw(7 * k + 6) < 0 && g_k(7 * k + 6) < 0)
 				kill[k] = 1, nk++, s_nw.segment(7 * k, 6).setZero(), s_nw(7 * k + 6) = -N;
 		}
 		//each other shell's step is cut on its own: alpha stays within e^-2..e^2 of its start along any direction, N above half
@@ -2483,18 +2486,29 @@ std::vector<std::pair<vec2, vec>> make_EMBIS_tensors(
 				dp[s] = (s < nshell ? sig_pop_vector[i].second[s] : -copy_of_input[i].second[s - nshell]) * sqrt(a[0] * a[3] * a[5] - a[0] * a[4] * a[4] - a[3] * a[2] * a[2] - a[5] * a[1] * a[1] + 2 * a[1] * a[2] * a[4]);
 			}
 			l1[i] = 0.0;
+			const int nr = static_cast<int>(rr.size());
+			vec d(nr), e(nr);
 			for (int l = 0; l < 110; l++) {
 				const double u[6] = { lx[l] * lx[l], lx[l] * ly[l], lx[l] * lz[l], ly[l] * ly[l], ly[l] * lz[l], lz[l] * lz[l] };
 				for (int s = 0; s < 2 * nshell; s++) {
 					const double *a = (s < nshell ? sig_pop_vector[i].first[s] : copy_of_input[i].first[s - nshell]).data();
 					q[s] = sqrt(a[0] * u[0] + a[3] * u[3] + a[5] * u[5] + 2 * (a[1] * u[1] + a[2] * u[2] + a[4] * u[4]));
 				}
-				for (int k = 0; k < static_cast<int>(rr.size()); k++) {
-					double d = 0.0;
-					for (int s = 0; s < 2 * nshell; s++)
-						d += dp[s] * exp(-rr[k] * q[s]);
-					l1[i] += lw[l] * rw[k] * std::abs(d);
+				std::fill(d.begin(), d.end(), 0.0);
+				for (int s = 0; s < 2 * nshell; s++) {
+					if (crt_exp)
+						for (int k = 0; k < nr; k++)
+							e[k] = exp(-rr[k] * q[s]);
+					else
+#pragma omp simd
+						for (int k = 0; k < nr; k++)
+							e[k] = exp_kernel(-rr[k] * q[s]);
+#pragma omp simd
+					for (int k = 0; k < nr; k++)
+						d[k] += dp[s] * e[k];
 				}
+				for (int k = 0; k < nr; k++)
+					l1[i] += lw[l] * rw[k] * std::abs(d[k]);
 			}
 			l1[i] *= 0.5;
 		}

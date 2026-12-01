@@ -1433,57 +1433,32 @@ void GridManager::calculateEMBISWeights(const WFN &wave, const cell &unit_cell, 
 	}
 	vec3 *grid = needs_helper_grids_ ? &grid_data_.helper_grids : &grid_data_.atomic_grids; // Use helper grids if needed
 	ivec *num_points = needs_helper_grids_ ? &grid_data_.helper_num_points_per_atom : &grid_data_.num_points_per_atom; // Use helper grids if needed
-	const int s = grid->size();
-	vec2 single_spherical_density(s), combined_spherical_density(s);
+	const int s = grid->size(), ncen = wave.get_ncen();
 	std::ofstream trace;
 	if (!config_.debug) open_mbis_trace(trace);
 	const std::vector<std::pair<vec2, vec>> sig_pop = make_EMBIS_tensors(wave, *grid, *num_points, config_.debug, MBIS_weights, file, {}, 1e-5, nullptr, 1, &trace);
-	int g;
-
-	for (g = 0; g < s; g++) {
-		const int np = (*num_points)[g];
-		single_spherical_density[g].resize(np, 0.0);
-		combined_spherical_density[g].resize(np, 0.0);
+	std::vector<EMBIS_Atom> at;
+	std::vector<d3> ax(ncen);
+	for (int a = 0; a < ncen; a++) {
+		at.emplace_back(wave.get_atom_charge(a), sig_pop[a].first, sig_pop[a].second);
+		ax[a] = wave.get_atom_pos(a);
 	}
-
-	// For each atom
-	for (int atom_idx = 0; atom_idx < wave.get_ncen(); atom_idx++) {
-		const d3 ax = wave.get_atom_pos(atom_idx);
-
-		EMBIS_Atom at(wave.get_atom_charge(atom_idx), sig_pop[atom_idx].first, sig_pop[atom_idx].second);
-		// Add this atom's promolecule density contribution to all grids
-		for (g = 0; g < s; g++) {
-			const int comparator = needs_helper_grids_ ? g : atom_list[g];
-			const int np = (*num_points)[g];
-
-#pragma omp parallel for
-			for (int p = 0; p < np; p++) {
-
-				const d3 dist = vec_diff(d3{ (*grid)[g][GridData::GridIndex::X][p],
-				(*grid)[g][GridData::GridIndex::Y][p],
-				(*grid)[g][GridData::GridIndex::Z][p] }, ax);
-
-				const double density = at.get_density(dist);
-
-				if (atom_idx == comparator) {
-					single_spherical_density[g][p] += density;
-				}
-				combined_spherical_density[g][p] += density;
+	//point outer, atoms inner in index order: the same sums as atom by atom, from one parallel region
+#pragma omp parallel
+	for (int g = 0; g < s; g++) {
+		const int comparator = needs_helper_grids_ ? g : atom_list[g], np = (*num_points)[g];
+		vec2 &ag = (*grid)[g];
+		const double *gx = ag[GridData::GridIndex::X].data(), *gy = ag[GridData::GridIndex::Y].data(), *gz = ag[GridData::GridIndex::Z].data(), *w = ag[GridData::GridIndex::WEIGHT].data();
+		double *e = ag[GridData::GridIndex::EMBIS_WEIGHT].data();
+#pragma omp for schedule(static) nowait
+		for (int p = 0; p < np; p++) {
+			double sg = 0.0, c = 0.0;
+			for (int a = 0; a < ncen; a++) {
+				const double d = at[a].get_density(vec_diff(d3{ gx[p], gy[p], gz[p] }, ax[a]));
+				if (a == comparator) sg += d;
+				c += d;
 			}
-		}
-	}
-
-	if (config_.debug) {
-		std::cout << "GridManager: Spherical densities calculated, calculating EMBIS weights..." << std::endl;
-	}
-	//Calculate EMBIS weights
-	for (g = 0; g < s; g++) {
-		const double *combined_ptr = combined_spherical_density[g].data();
-		const double *single_ptr = single_spherical_density[g].data();
-		vec2 &atom_grid = (*grid)[g];
-		for (int p = 0; p < (*num_points)[g]; p++) {
-			atom_grid[GridData::GridIndex::EMBIS_WEIGHT][p] =
-				(combined_ptr[p] != 0.0) ? (atom_grid[GridData::GridIndex::WEIGHT][p] * (single_ptr[p] / combined_ptr[p])) : 0.0;
+			e[p] = c != 0.0 ? w[p] * (sg / c) : 0.0;
 		}
 	}
 }
