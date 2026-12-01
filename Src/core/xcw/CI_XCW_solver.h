@@ -51,5 +51,7 @@ private:
 	std::shared_ptr<occ::qm::cc::CIOperator> op_;
 	// the Newton descent of run
 	bool descend(const bool use_guess);
+	// a step off a saddle of L along negative curvature; false at a minimum
+	bool escape();
 	occ::Vec hessian_times(const occ::Vec& c, const occ::Vec& v, const occ::Mat& dh, const double theta);
 };

@@ -54,9 +54,54 @@ occ::Vec CI_XCW_solver::hessian_times(const occ::Vec& c, const occ::Vec& v, cons
 }
 
 bool CI_XCW_solver::run(const bool use_guess) {
-	const bool converged = descend(use_guess);
+	bool converged = descend(use_guess);
+	int steps = iter_;
+	//a symmetric start converges onto a saddle that only round-off would leave (no ungerade weight in H2): leave it along
+	//the negative curvature and descend again
+	for (int s = 0; s < 3 && converged && escape(); s++) {
+		converged = descend(true);
+		steps += iter_;
+	}
+	iter_ = steps;
 	root_ = op_->state(root_.c);
 	return converged;
+}
+
+//The lowest curvature of L on the unit sphere at the last evaluated c, by Rayleigh-Ritz on a Krylov space of the Hessian
+//grown from a fixed probe that breaks any symmetry; where it is negative, steps along it halved until L drops
+bool CI_XCW_solver::escape() {
+	const occ::Vec c = root_.c;
+	const int n = static_cast<int>(c.size()), m = std::min(cg_iter, n - 1);
+	const occ::Mat dh = lambda * P_;
+	const double theta = c.dot(op_->sigma(c, dh)), L = target();
+	occ::Mat Q(n, m), HQ(n, m);
+	occ::Vec q = occ::Vec::LinSpaced(n, 1.0, n);
+	int k = 0;
+	for (; k < m; k++) {
+		for (int r = 0; r < 2; r++) {
+			q -= c.dot(q) * c;
+			q -= Q.leftCols(k) * (Q.leftCols(k).transpose() * q);
+		}
+		if (q.norm() < 1e-8) break;
+		Q.col(k) = q.normalized();
+		HQ.col(k) = hessian_times(c, Q.col(k), dh, theta);
+		q = HQ.col(k);
+	}
+	if (k == 0) return false;
+	const occ::Mat T = Q.leftCols(k).transpose() * HQ.leftCols(k);
+	Eigen::SelfAdjointEigenSolver<occ::Mat> es(0.5 * (T + T.transpose()));
+	if (es.eigenvalues()(0) > -1e-4) return false;
+	occ::Vec u = Q.leftCols(k) * es.eigenvectors().col(0);
+	Eigen::Index big;
+	u.cwiseAbs().maxCoeff(&big);
+	if (u(big) < 0) u = -u;
+	double t = 1.0;
+	for (int h = 0; h <= max_halvings; h++, t *= 0.5) {
+		evaluate((c + t * u).normalized());
+		if (target() < L - e_tol) return true;
+	}
+	evaluate(c);
+	return false;
 }
 
 bool CI_XCW_solver::descend(const bool use_guess) {
