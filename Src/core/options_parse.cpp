@@ -913,6 +913,7 @@ bool options::digest_partition_options(const std::string &temp, int &i)
 			mark = now;
 		};
 		WFN wavy(wfn);
+		if (charge != 0) wavy.set_charge(charge);
 		lap("read structure");
 		SALTEDPredictor SP(wavy, *this);
 		lap("predictor setup");
@@ -1310,6 +1311,8 @@ bool options::digest_property_options(const std::string &temp, int &i)
 		gpu_salted = true;
 	else if (temp == "-no_gpu_salted")
 		gpu_salted = false;
+	else if (temp == "-no_salted_charge_correction")
+		salted_charge_correction = false;
 	else if (temp == "-gpu_grid")
 		gpu_grid = true;
 	else if (temp == "-no_gpu_grid")

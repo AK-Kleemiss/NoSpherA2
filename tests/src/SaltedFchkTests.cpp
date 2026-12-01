@@ -12,6 +12,9 @@
 #include "core/base/npy.h"
 #include "core/base/nos_math.h"
 #include "core/NoSpherA2.h"
+#include "core/integration/integration_params.h"
+#include "core/integration/libCintKernels.h"
+#include "core/integration/libCintMain.h"
 #include <occ/qm/hf.h>
 #include <occ/qm/scf.h>
 #include <spdlog/spdlog.h>
@@ -1616,6 +1619,7 @@ TEST(SaltedFchkPredictorTests, PredictWaterMonomer)
 	WFN w(root / "reading_SALTED" / "water_monomer.xyz", false);
 	options opt;
 	opt.salted_model_dir = root / "SALTED" / "Model";
+	opt.salted_charge_correction = false;
 	SALTEDPredictor SP(w, opt);
 	load_basis_into_WFN(SP.wavy, BasisSetLibrary::get_basis_set(SP.get_dfbasis_name()));
 	const vec coefs = SP.gen_SALTED_densities();
@@ -2882,6 +2886,226 @@ TEST(SaltedFchkPredictorTests, OnlyTheModelDeclaresACore)
 
 namespace
 {
+	// The cysteine reference fit (cc-pvqz-jkfit) with its coefficients perturbed by up to 3 %, and its l = 0 indices:
+	// the ones a unit coefficient gives electrons to
+	struct cysteine_fit
+	{
+		WFN aux;
+		vec c;
+		std::vector<std::pair<int, int>> l0;   // (coefficient, atom)
+		cysteine_fit()
+		{
+			const auto root = nos_test_repo_root() / "tests" / "SALTED";
+			std::vector<std::shared_ptr<BasisSet>> b = { BasisSetLibrary::get_basis_set("cc-pvqz-jkfit") };
+			aux = generate_aux_wfn(WFN(root / "test_cysteine.xyz", false), b);
+			std::filesystem::path np = root / "test_cysteine.npy";
+			read_npy<double>(np, c);
+			for (int i = 0; i < (int)c.size(); i++) c[i] *= 1.0 + 0.03 * std::sin(1.7 * i);
+			vec e(c.size(), 0.0);
+			for (int i = 0; i < (int)c.size(); i++)
+			{
+				e[i] = 1.0;
+				const vec p = calc_atomic_density(aux.get_atoms(), e);
+				for (int a = 0; a < (int)p.size(); a++)
+					if (p[a] != 0.0) l0.push_back({ i, a });
+				e[i] = 0.0;
+			}
+		}
+	};
+}
+
+// The l = 0 shift of SALTED's charge_correction population: the exact count, the atomic populations in the same ratios,
+// l > 0 untouched, and per atom along S_AA^-1 q_A (here with libcint's overlap, independent of the routine's own)
+TEST(SaltedChargeCorrectionTests, HitsTheCountKeepsTheRatiosAlongTheOverlapInverse)
+{
+	cysteine_fit f;
+	const std::vector<atom>& at = f.aux.get_atoms();
+	const vec pop0 = calc_atomic_density(at, f.c);
+	const double n0 = vec_sum(pop0);
+	ASSERT_GT(std::abs(n0 - 64.0), 0.05);
+	vec c = f.c;
+	const double dn = SALTED_Utils::population_charge_correction(at, c, 64.0);
+	EXPECT_NEAR(dn, 64.0 - n0, 1e-12);
+	const vec pop = calc_atomic_density(at, c);
+	EXPECT_NEAR(vec_sum(pop), 64.0, 1e-10);
+	for (int a = 0; a < (int)at.size(); a++) EXPECT_NEAR(pop[a] / 64.0, pop0[a] / n0, 1e-12) << a;
+	std::vector<char> is0(c.size(), 0);
+	for (const auto& [i, a] : f.l0) is0[i] = 1;
+	for (int i = 0; i < (int)c.size(); i++)
+		if (!is0[i]) EXPECT_EQ(c[i], f.c[i]) << i;
+	Int_Params ap(f.aux);
+	vec S;
+	compute2C<Overlap2C_SPH>(ap, S);
+	const int nao = (int)c.size();
+	ASSERT_EQ((int)ap.get_nao(), nao);
+	for (int a = 0; a < (int)at.size(); a++)
+	{
+		// S_AA dc_A = lambda q_A, q_i the electrons of a unit coefficient
+		ivec idx;
+		for (const auto& [i, b] : f.l0)
+			if (b == a) idx.push_back(i);
+		ASSERT_FALSE(idx.empty());
+		vec Sd(idx.size(), 0.0), q(idx.size());
+		vec e(c.size(), 0.0);
+		for (int x = 0; x < (int)idx.size(); x++)
+		{
+			for (int y = 0; y < (int)idx.size(); y++) Sd[x] += S[(size_t)idx[x] * nao + idx[y]] * (c[idx[y]] - f.c[idx[y]]);
+			e[idx[x]] = 1.0;
+			q[x] = calc_atomic_density(at, e)[a];
+			e[idx[x]] = 0.0;
+		}
+		const double lambda = std::inner_product(Sd.begin(), Sd.end(), q.begin(), 0.0) / std::inner_product(q.begin(), q.end(), q.begin(), 0.0);
+		double qmax = 0.0;
+		for (int x = 0; x < (int)idx.size(); x++) qmax = std::max(qmax, std::abs(q[x]));
+		for (int x = 0; x < (int)idx.size(); x++) EXPECT_NEAR(Sd[x], lambda * q[x], 1e-9 * std::abs(lambda) * qmax) << a << " " << x;
+	}
+	vec again = c;
+	EXPECT_NEAR(SALTED_Utils::population_charge_correction(at, again, 64.0), 0.0, 1e-12);
+	for (int i = 0; i < (int)c.size(); i++) EXPECT_NEAR(again[i], c[i], 1e-12 * (1.0 + std::abs(c[i])));
+}
+
+// SALTED shares dN by pop_A / sum pop, so an atom with a negative l = 0 population would be shifted against the
+// correction; it is left alone, and the others still reach the count in their ratios
+TEST(SaltedChargeCorrectionTests, AnAtomWithANegativePopulationIsLeftAlone)
+{
+	cysteine_fit f;
+	const std::vector<atom>& at = f.aux.get_atoms();
+	const int h = (int)at.size() - 1;
+	ASSERT_EQ(at[h].get_charge(), 1);
+	for (const auto& [i, a] : f.l0)
+		if (a == h) f.c[i] = -f.c[i];
+	const vec pop0 = calc_atomic_density(at, f.c);
+	ASSERT_LT(pop0[h], 0.0);
+	vec c = f.c;
+	SALTED_Utils::population_charge_correction(at, c, 64.0);
+	const vec pop = calc_atomic_density(at, c);
+	EXPECT_NEAR(vec_sum(pop), 64.0, 1e-10);
+	EXPECT_EQ(pop[h], pop0[h]);
+	for (const auto& [i, a] : f.l0)
+		if (a == h) EXPECT_EQ(c[i], f.c[i]);
+	for (int a = 0; a < h; a++) EXPECT_NEAR(pop[a] / pop[0], pop0[a] / pop0[0], 1e-12) << a;
+}
+
+// The predictor corrects by default: the shipped model gives water 9.19 e (PredictWaterMonomer), corrected to
+// sum Z - charge, with one log line and the warning for a correction beyond 0.5 e
+TEST(SaltedChargeCorrectionTests, PredictionCarriesTheNetCharge)
+{
+	equicomb_set_gpu(false);
+	const auto root = nos_test_repo_root() / "tests";
+	for (const int q : { 0, -1 })
+	{
+		WFN w(root / "reading_SALTED" / "water_monomer.xyz", false);
+		w.set_charge(q);
+		options opt;
+		opt.salted_model_dir = root / "SALTED" / "Model";
+		SALTEDPredictor SP(w, opt);
+		load_basis_into_WFN(SP.wavy, BasisSetLibrary::get_basis_set(SP.get_dfbasis_name()));
+		testing::internal::CaptureStdout();
+		const vec c = SP.gen_SALTED_densities();
+		const std::string out = testing::internal::GetCapturedStdout();
+		EXPECT_NEAR(vec_sum(calc_atomic_density(SP.wavy.get_atoms(), c)), 10.0 - q, 1e-10) << q;
+		EXPECT_NE(out.find("SALTED charge correction: 9.19"), std::string::npos) << out;
+		EXPECT_NE(out.find("WARNING: the prediction misses the electron count"), std::string::npos) << out;
+	}
+}
+
+// With a spherically filled atom the predicted part carries sum Z - charge minus what the fill holds (Z_f - q_f)
+TEST(SaltedChargeCorrectionTests, TheFillKeepsTheSystemTotal)
+{
+	equicomb_set_gpu(false);
+	const auto root = nos_test_repo_root() / "tests";
+	WFN w(root / "reading_SALTED" / "water_monomer.xyz", false);
+	w.push_back_atom("Cl", 5.0, 0.0, 0.0, 17);
+	options opt;
+	opt.salted_model_dir = root / "SALTED" / "Model";
+	SALTEDPredictor SP(w, opt);
+	load_basis_into_WFN(SP.wavy, BasisSetLibrary::get_basis_set(SP.get_dfbasis_name()));
+	ASSERT_EQ(opt.spherical_fill_charges.size(), 1u);
+	const double qf = opt.spherical_fill_charges[0][3];
+	testing::internal::CaptureStdout();
+	const vec c = SP.gen_SALTED_densities();
+	testing::internal::GetCapturedStdout();
+	EXPECT_NEAR(vec_sum(calc_atomic_density(SP.wavy.get_atoms(), c)) + 17.0 - qf, 27.0, 1e-10);
+}
+
+// A valence model: the coefficients carry sum (Z - core) - charge, the cores the rest
+TEST(SaltedChargeCorrectionTests, AnEcpModelLeavesTheCoreOut)
+{
+	equicomb_set_gpu(false);
+	const auto root = nos_test_repo_root() / "tests" / "SALTED";
+	const auto dir = tmp_path("ecp_charge");
+	std::filesystem::remove_all(dir);
+	std::filesystem::create_directories(dir);
+	write_salted_ecp(root / "Model" / "model.salted", dir / "xtb.salted", 2);
+	{
+		WFN w(root / "test_cysteine.xyz", false);
+		options opt;
+		opt.salted_model_dir = dir / "xtb.salted";
+		SALTEDPredictor SP(w, opt);
+		load_basis_into_WFN(SP.wavy, BasisSetLibrary::get_basis_set(SP.get_dfbasis_name()));
+		testing::internal::CaptureStdout();
+		const vec c = SP.gen_SALTED_densities();
+		const std::string out = testing::internal::GetCapturedStdout();
+		EXPECT_NEAR(vec_sum(calc_atomic_density(SP.wavy.get_atoms(), c)), 64.0, 1e-10);
+		EXPECT_NE(out.find("-> 42.0000 electrons on 14 atoms"), std::string::npos) << out;
+	}
+	std::filesystem::remove_all(dir);
+}
+
+// Two models: each predicts its share uncorrected, the stitched density is corrected once
+TEST(SaltedChargeCorrectionTests, AMergedPredictionIsCorrectedOnce)
+{
+	equicomb_set_gpu(false);
+	const auto root = nos_test_repo_root() / "tests";
+	const auto dir = tmp_path("merged_charge");
+	std::filesystem::remove_all(dir);
+	std::filesystem::create_directories(dir / "alt");
+	std::filesystem::copy_file(root / "SALTED" / "Model" / "model.salted", dir / "model.salted");
+	std::filesystem::copy_file(root / "SALTED" / "Model" / "model.salted", dir / "alt" / "model.salted");
+	{
+		WFN w(root / "reading_SALTED" / "water_monomer.xyz", false);
+		options opt;
+		opt.salted_model_dir = dir;
+		testing::internal::CaptureStdout();
+		SALTEDPredictor SP(w, opt);
+		const vec c = SP.gen_SALTED_densities();
+		const std::string out = testing::internal::GetCapturedStdout();
+		EXPECT_NE(out.find("Combining 2 SALTED models"), std::string::npos) << out;
+		size_t n = 0;
+		for (size_t p = out.find("SALTED charge correction:"); p != std::string::npos; p = out.find("SALTED charge correction:", p + 1)) n++;
+		EXPECT_EQ(n, 1u) << out;
+		EXPECT_NEAR(vec_sum(calc_atomic_density(SP.wavy.get_atoms(), c)), 10.0, 1e-10);
+	}
+	std::filesystem::remove_all(dir);
+}
+
+// -SALTED_COEFS runs in the parser on a structure of its own: a -charge before it reaches the correction
+TEST(SaltedChargeCorrectionTests, SaltedCoefsTakesTheCharge)
+{
+	equicomb_set_gpu(false);
+	const auto root = nos_test_repo_root() / "tests";
+	const auto dir = tmp_path("coefs_charge"), previous = std::filesystem::current_path();
+	std::filesystem::remove_all(dir);
+	std::filesystem::create_directories(dir);
+	std::filesystem::current_path(dir);
+	svec args = { "NoSpherA2", "-no_gpu_salted", "-charge", "-1", "-wfn", (root / "reading_SALTED" / "water_monomer.xyz").string(),
+		"-SALTED_COEFS", (root / "SALTED" / "Model").string() };
+	std::vector<char*> argv;
+	for (std::string& a : args) argv.push_back(a.data());
+	EXPECT_EQ(run_app(static_cast<int>(argv.size()), argv.data()), 0);
+	std::filesystem::current_path(previous);
+	vec c;
+	std::filesystem::path np = dir / "SALTED_COEFS.npy";
+	read_npy<double>(np, c);
+	WFN w(root / "reading_SALTED" / "water_monomer.xyz", false);
+	load_basis_into_WFN(w, BasisSetLibrary::get_basis_set("cc-pvqz-jkfit"));
+	ASSERT_EQ(c.size(), static_cast<size_t>(aux_density_table(w.get_atoms()).n_coef));
+	EXPECT_NEAR(vec_sum(calc_atomic_density(w.get_atoms(), c)), 11.0, 1e-10);
+	std::filesystem::remove_all(dir);
+}
+
+namespace
+{
 	// run_app() in a directory of its own, so these runs share no log with the toml cases
 	std::filesystem::path run_salted_cli(const std::string& name, svec args)
 	{
@@ -2947,13 +3171,14 @@ namespace
 }
 
 // the toml cases SALTED_ECP2 and SALTED_ECP1: the all-electron model with -ECP gives the golden and the table of the
-// run without it; the same model flagged as xTB valence adds the 22 core electrons of cysteine
+// run without it; the same model flagged as xTB valence adds the 22 core electrons of cysteine to the same coefficients
+// (uncorrected: the charge correction would take them off the valence again, AnEcpModelLeavesTheCoreOut)
 TEST(SaltedFchkCliTests, EcpFlagAddsNoCoreToAnAllElectronModel)
 {
 	equicomb_set_gpu(false);
 	const auto root = nos_test_repo_root() / "tests" / "SALTED";
 	const svec base = { "-SALTED", (root / "Model").string(), "-cif", (root / "test_cysteine.cif").string(),
-		"-wfn", (root / "test_cysteine.xyz").string(), "-dmin", "0.73", "-old_tsc" };
+		"-wfn", (root / "test_cysteine.xyz").string(), "-dmin", "0.73", "-old_tsc", "-no_salted_charge_correction" };
 	auto with = [&base](const svec& extra) { svec a = base; a.insert(a.end(), extra.begin(), extra.end()); return a; };
 	const auto none = run_salted_cli("cli_none", base), ecp2 = run_salted_cli("cli_ecp2", with({ "-ECP", "2" })),
 		ecp1 = run_salted_cli("cli_ecp1", with({ "-ECP", "1" }));
@@ -2968,7 +3193,7 @@ TEST(SaltedFchkCliTests, EcpFlagAddsNoCoreToAnAllElectronModel)
 	ASSERT_FALSE(t0.empty());
 	for (const auto& d : { ecp2, ecp1 })
 	{
-		expect_charges_of(root / "SALTED.good", d / "NoSpherA2.log");
+		expect_charges_of(root / "SALTED_no_charge_correction.good", d / "NoSpherA2.log");
 		const vec2 t = tsc_rows(d / "experimental.tsc");
 		ASSERT_EQ(t.size(), t0.size()) << d;
 		for (size_t r = 0; r < t.size(); r++)

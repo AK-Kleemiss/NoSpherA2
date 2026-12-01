@@ -48,6 +48,7 @@ SALTEDPredictor::SALTEDPredictor(WFN wavy_in, options& opt_in)
 	std::filesystem::path _path = opt_in.salted_model_dir;
 	SALTED_DIR = opt_in.salted_model_dir;
 	debug = opt_in.debug;
+	charge_correction = opt_in.salted_charge_correction;
 
 	if (opt_in.salted_model_dir.empty() && opt_in.coef_file != "") {
 		std::cout << "Using density coefficients found in: " << opt_in.coef_file << std::endl;
@@ -289,6 +290,7 @@ void SALTEDPredictor::build_merged(const WFN& wavy_in, options& opt_in, const pa
 		sub_opt.salted_model_dir = model;
 		sub_opt.needs_Thakkar_fill = false;
 		sub_opt.spherical_fill_charges.clear();
+		sub_opt.salted_charge_correction = false;   // the stitched density is corrected once
 		auto sub = std::make_unique<SALTEDPredictor>(wavy_in, sub_opt);
 		if (!sub->basis_set_loaded())
 			load_basis_into_WFN(sub->wavy, sub->get_model_basis());
@@ -1800,7 +1802,7 @@ vec SALTEDPredictor::gen_SALTED_densities()
 	using namespace std;
 	citations::cite(citations::Method::SALTED, std::cout);
 	if (!sub_models.empty())
-		return merge_predictions();
+		return correct_charge(merge_predictions());
 	if (coef_file != "")
 	{
 		vec coefs{};
@@ -1840,6 +1842,28 @@ vec SALTEDPredictor::gen_SALTED_densities()
 		coefs.swap(full);
 	}
 	shrink_intermediate_vectors();
+	return centres.empty() && !score_only ? correct_charge(std::move(coefs)) : coefs;
+}
+
+vec SALTEDPredictor::correct_charge(vec coefs)
+{
+	if (!charge_correction) return coefs;
+	//a caller that loads the basis after predicting finds it loaded
+	if (!bbasis_set_loaded && aux_density_table(wavy.get_atoms()).n_coef != (int)coefs.size())
+	{
+		load_basis_into_WFN(wavy, get_model_basis());
+		bbasis_set_loaded = true;
+	}
+	//the filled atoms are gone from wavy and carry Z - q_f, so the predicted ones take the rest of the net charge
+	double n = applied_fill_charge - wavy.get_charge();
+	for (int a = 0; a < wavy.get_ncen(); a++) n += wavy.get_atom_charge(a) - wavy.get_atom_ECP_electrons(a);
+	const double dn = SALTED_Utils::population_charge_correction(wavy.get_atoms(), coefs, n);
+	std::cout << "SALTED charge correction: " << std::fixed << std::setprecision(4) << n - dn << " -> " << n << " electrons on "
+			  << wavy.get_ncen() << " atoms (" << std::showpos << dn;
+	if (applied_fill_charge != 0.0) std::cout << ", of which " << applied_fill_charge << " from the spherically filled atoms";
+	std::cout << std::noshowpos << ")" << std::endl;
+	if (std::abs(dn - applied_fill_charge) > 0.5)
+		std::cout << "WARNING: the prediction misses the electron count by more than 0.5 e; check the charge (-charge) and whether the model covers this structure" << std::endl;
 	return coefs;
 }
 
