@@ -299,8 +299,8 @@ void GridManager::setup3DGridsForMolecule(const WFN &wave, const ivec &atom_list
 
 	if (config_.partition_type == PartitionType::EMBIS || want_every_scheme) {
 		if (sig_pop.empty()) {
-			sig_pop = calculateMBISWeights(wave, unit_cell, atom_list, ng_local, file);
-			addTimingPoint("MBIS Weights");
+			sig_pop = calculateMBISWeights(wave, unit_cell, atom_list, ng_local, file, false);
+			addTimingPoint("MBIS start");
 		}
 		calculateEMBISWeights(wave, unit_cell, atom_list, sig_pop, ng_local, file);
 		addTimingPoint("EMBIS Weights");
@@ -1394,7 +1394,7 @@ static void open_mbis_trace(std::ofstream &t)
 	t.open("NoSpherA2_MBIS.log", constants::first_this_run(started) ? std::ios::trunc : std::ios::app);
 }
 
-std::vector<std::pair<vec, vec>> GridManager::calculateMBISWeights(const WFN &wave, const cell &unit_cell, const ivec &atom_list, const bvec &needs_grid, std::ostream &file) {
+std::vector<std::pair<vec, vec>> GridManager::calculateMBISWeights(const WFN &wave, const cell &unit_cell, const ivec &atom_list, const bvec &needs_grid, std::ostream &file, const bool weights) {
 	if (!non_spherical_densities_calculated_ && !config_.no_density_eval) {
 		calculateNonSphericalDensities(wave, unit_cell);
 		addTimingPoint("WFN evaluation on grid");
@@ -1403,7 +1403,8 @@ std::vector<std::pair<vec, vec>> GridManager::calculateMBISWeights(const WFN &wa
 	ivec *num_points = needs_helper_grids_ ? &grid_data_.helper_num_points_per_atom : &grid_data_.num_points_per_atom; // Use helper grids if needed
 	std::ofstream trace;
 	if (!config_.debug) open_mbis_trace(trace);
-	std::vector<std::pair<vec, vec>> sig_pop = make_MBIS_vectors(wave, *grid, *num_points, config_.debug, file, {}, 1e-6, nullptr, 1, &trace);
+	std::vector<std::pair<vec, vec>> sig_pop = make_MBIS_vectors(wave, *grid, *num_points, config_.debug, file, {}, 1e-5, nullptr, 1, &trace);
+	if (!weights) return sig_pop;
 	const int s = grid->size();
 	vec2 single_spherical_density(s), combined_spherical_density(s);
 	calculateSphericalDensities(wave, unit_cell, atom_list, single_spherical_density, combined_spherical_density, sig_pop);
@@ -1436,7 +1437,7 @@ void GridManager::calculateEMBISWeights(const WFN &wave, const cell &unit_cell, 
 	vec2 single_spherical_density(s), combined_spherical_density(s);
 	std::ofstream trace;
 	if (!config_.debug) open_mbis_trace(trace);
-	const std::vector<std::pair<vec2, vec>> sig_pop = make_EMBIS_tensors(wave, *grid, *num_points, config_.debug, MBIS_weights, file, {}, 1e-6, nullptr, 1, &trace);
+	const std::vector<std::pair<vec2, vec>> sig_pop = make_EMBIS_tensors(wave, *grid, *num_points, config_.debug, MBIS_weights, file, {}, 1e-5, nullptr, 1, &trace);
 	int g;
 
 	for (g = 0; g < s; g++) {

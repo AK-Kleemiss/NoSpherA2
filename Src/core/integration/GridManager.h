@@ -41,7 +41,7 @@ struct GridConfiguration {
 	int angular_boost = 0;
 	//turn the Lebedev spheres off the molecular mirror planes (see AtomGrid); basin integration only
 	bool rotate_angular = false;
-	//tsc grids at accuracy 2 and 3: per-row radial and angular counts (AtomGrid scheme), -tune NOS_GRID_OLD restores the old ones
+	//tsc and -partition grids at accuracy 2 and 3: per-row radial and angular counts (AtomGrid scheme), -tune NOS_GRID_OLD restores the old ones
 	bool balanced = false;
 	int pbc = 0;
 	PartitionType partition_type = PartitionType::Hirshfeld;
@@ -112,7 +112,7 @@ private:
 
 	void calculateSphericalDensities(const WFN &wave, const cell &unit_cell, const ivec &atom_list, vec2 &single_spherical_density, vec2 &combined_spherical_density, const std::vector<std::pair<vec, vec>> sig_pop = {});
 	void calculateHirshfeldWeights(const WFN &wave, const cell &unit_cell, const ivec &atom_list);
-	std::vector<std::pair<vec, vec>> calculateMBISWeights(const WFN &wave, const cell &unit_cell, const ivec &atom_list, const bvec &needs_grid, std::ostream &file = std::cout);
+	std::vector<std::pair<vec, vec>> calculateMBISWeights(const WFN &wave, const cell &unit_cell, const ivec &atom_list, const bvec &needs_grid, std::ostream &file = std::cout, const bool weights = true);
 	void calculateEMBISWeights(const WFN &wave, const cell &unit_cell, const ivec &atom_list, const std::vector<std::pair<vec, vec>> &MBIS_weights, const bvec &needs_grid, std::ostream &file = std::cout);
 	void pruneGrid();
 	void sortGridSpatially();

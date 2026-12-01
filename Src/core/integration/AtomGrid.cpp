@@ -1011,11 +1011,11 @@ std::pair<vec, vec> get_shsig_shpop(const int &atom_type) {
 	case 5:
 		shsig[0] = 1.0 / (2 * atom_type);
 		shpop[0] = 2;
-		shsig[1] = 1.0 / (2 * pow(atom_type, 0.75));
+		shsig[1] = 1.0 / (2 * pow(atom_type, 0.25));
 		shpop[1] = 8;
 		shsig[2] = 1.0 / (2 * pow(atom_type, 0.5));
 		shpop[2] = 8;
-		shsig[3] = 1.0 / (2 * pow(atom_type, 0.25));
+		shsig[3] = 1.0 / (2 * pow(atom_type, 0.75));
 		shpop[3] = 18;
 		shsig[4] = 0.5;
 		shpop[4] = atom_type - 36;
@@ -1023,13 +1023,13 @@ std::pair<vec, vec> get_shsig_shpop(const int &atom_type) {
 	case 6:
 		shsig[0] = 1.0 / (2 * atom_type);
 		shpop[0] = 2;
-		shsig[1] = 1.0 / (2 * pow(atom_type, 0.8));
+		shsig[1] = 1.0 / (2 * pow(atom_type, 0.2));
 		shpop[1] = 8;
-		shsig[2] = 1.0 / (2 * pow(atom_type, 0.6));
+		shsig[2] = 1.0 / (2 * pow(atom_type, 0.4));
 		shpop[2] = 8;
-		shsig[3] = 1.0 / (2 * pow(atom_type, 0.4));
+		shsig[3] = 1.0 / (2 * pow(atom_type, 0.6));
 		shpop[3] = 18;
-		shsig[4] = 1.0 / (2 * pow(atom_type, 0.2));
+		shsig[4] = 1.0 / (2 * pow(atom_type, 0.8));
 		shpop[4] = 18;
 		shsig[5] = 0.5;
 		shpop[5] = atom_type - 54;
@@ -1038,7 +1038,16 @@ std::pair<vec, vec> get_shsig_shpop(const int &atom_type) {
 		err_not_impl_f("MBIS does not work with more than 6 shells. Please dont do that to me!", std::cout);
 		break;
 	}
-
+	//shells in ascending sigma hold the electrons of n = 1, 2, ... in Madelung order, (n-1)d and (n-2)f inside; NOS_MBIS_NOAUFBAU keeps the table above
+	if (tuning("NOS_MBIS_NOAUFBAU") == nullptr) {
+		const int n_of[] = { 1, 2, 2, 3, 3, 4, 3, 4, 5, 4, 5, 6, 4, 5, 6, 7, 5, 6, 7 }, cap[] = { 2, 2, 6, 2, 6, 2, 10, 6, 2, 10, 6, 2, 14, 10, 6, 2, 14, 10, 6 };
+		std::sort(shsig.begin(), shsig.end());
+		std::fill(shpop.begin(), shpop.end(), 0.0);
+		for (int o = 0, left = atom_type; o < 19 && left > 0; o++) {
+			const int e = std::min(left, cap[o]);
+			shpop[std::min(n_of[o], static_cast<int>(shpop.size())) - 1] += e, left -= e;
+		}
+	}
 	return std::make_pair(shsig, shpop);
 }
 
@@ -1056,25 +1065,32 @@ vec2 sigma_to_alpha(const std::pair<vec, vec> &sigma) {
 }
 //SQUAREM (Varadhan, Roland, Scand. J. Stat. 35, 335 (2008)) on a fixed point x = F(x) that raises L: x1 = F(x0), x2 = F(x1), r = x1 - x0,
 //v = x2 - 2 x1 + x0, x' = x0 - 2 a r + a^2 v with a = -|W r| / |W v| in [-amax, -1]. x' starts the next cycle (F(x') its x1) only if
-//L(x') >= L(x1), else x2 does. kind: 0 free, 1 kept positive, 2 taken from x2. e = |W r| / |W v| ~ 1 / (1 - rate) scales |x2 - x1| to |x2 - x*|
+//L(x') >= L(x1) - ltol or its residual is below that of x1, else x2 does: L summed on the atom grids is not exactly what EM raises and
+//falls along the slow modes of a large system, the residual is the fixed-point merit. kind: 0 free, 1 kept positive, 2 taken from x2.
+//e = |W r| / |W v| ~ 1 / (1 - rate) scales |x2 - x1| to |x2 - x*|. amax grows fourfold after an accepted step at the cap and shrinks
+//fourfold after a rejected one (R SQUAREM); rej marks a pass whose x' was rejected, off the path the fit follows
 struct squarem {
 	int phase = 0;
-	double amax = 1.0, L1 = 0.0, e = 1.0;
+	double amax = 1.0, L1 = 0.0, R1 = 0.0, e = 1.0;
+	bool rej = false, capped = false;
 	vec x0, x2;
-	//x the input of a pass, f = F(x), L = L(x); out the next input; true when x was an x1, the passes a convergence test may read
-	bool step(const vec& x, const vec& f, const vec& w, const double L, const ivec& kind, vec& out)
+	//x the input of a pass, f = F(x), L = L(x), res its residual; out the next input; true when x was an x1, the passes a convergence test may read
+	bool step(const vec& x, const vec& f, const vec& w, const double L, const double res, const ivec& kind, vec& out, const double ltol = 0.0)
 	{
 		const int n = static_cast<int>(x.size());
 		if (phase == 2) {
-			if (L >= L1) x0 = x, out = f, phase = 1;
-			else amax = std::max(1.0, amax / 4.0), out = x2, phase = 0;
+			rej = L < L1 - ltol && res >= R1;
+			if (rej) out = x2, phase = 0;
+			else x0 = x, out = f, phase = 1;
+			if (capped) amax = rej ? std::max(1.0, amax / 4.0) : 4.0 * amax;
 			return false;
 		}
+		rej = false;
 		if (phase == 0) {
 			x0 = x, out = f, phase = 1;
 			return false;
 		}
-		x2 = f, L1 = L;
+		x2 = f, L1 = L, R1 = res;
 		vec r(n), v(n);
 		double nr = 0.0, nv = 0.0;
 		for (int i = 0; i < n; i++) {
@@ -1085,7 +1101,6 @@ struct squarem {
 		}
 		e = nv > 0.0 ? std::max(1.0, sqrt(nr / nv)) : amax;
 		double a = -std::min(e, amax);
-		if (a == -amax) amax *= 4.0;
 		out.resize(n);
 		for (int k = 0; k < 30; k++, a = (a - 1.0) / 2.0) {
 			bool ok = true;
@@ -1094,7 +1109,7 @@ struct squarem {
 				ok = std::isfinite(out[i]) && (kind[i] != 1 || out[i] > 0.0);
 			}
 			if (ok) {
-				phase = 2;
+				capped = a == -amax, phase = 2;
 				return true;
 			}
 		}
@@ -1112,6 +1127,21 @@ static void sym3_map(const double *a, double *o, const bool to_log)
 	for (int i = 0; i < 3; i++) l(i) = to_log ? std::log(l(i)) : std::exp(l(i));
 	const Eigen::Matrix3d r = es.eigenvectors() * l.asDiagonal() * es.eigenvectors().transpose();
 	o[0] = r(0, 0); o[1] = r(0, 1); o[2] = r(0, 2); o[3] = r(1, 1); o[4] = r(1, 2); o[5] = r(2, 2);
+}
+//clips the eigenvalues of a packed symmetric 3x3 to within e^lr of the middle one; false if that one is not positive
+static bool sym3_clip(double *a, const double lr)
+{
+	Eigen::Matrix3d m;
+	m << a[0], a[1], a[2], a[1], a[3], a[4], a[2], a[4], a[5];
+	const Eigen::SelfAdjointEigenSolver<Eigen::Matrix3d> es(m);
+	Eigen::Vector3d l = es.eigenvalues();
+	if (!(l(1) > 0)) return false;
+	const double lo = l(1) * exp(-lr), hi = l(1) * exp(lr);
+	if (l(0) >= lo && l(2) <= hi) return true;
+	for (int i = 0; i < 3; i++) l(i) = std::min(hi, std::max(lo, l(i)));
+	const Eigen::Matrix3d r = es.eigenvectors() * l.asDiagonal() * es.eigenvectors().transpose();
+	a[0] = r(0, 0); a[1] = r(0, 1); a[2] = r(0, 2); a[3] = r(1, 1); a[4] = r(1, 2); a[5] = r(2, 2);
+	return true;
 }
 
 //-tune NOS_GRID_ECP_CORE (or NOS_GRID_ECP): MBIS/EMBIS take the spherical ECP core of an atom off the molecular grid and hand it
@@ -1155,6 +1185,50 @@ static void residual_grid(vec &r, vec &w)
 	for (int k = 0; k < n; k++)
 		r[k] = exp(x0 + k * h), w[k] = r[k] * r[k] * r[k] * h;
 }
+//per 256-point chunk of ck: centre and radius of a sphere around its points, and its farthest point from the own atom
+static vec chunk_bounds(const vec3 &grid, const ivec &num_grid_points, const ivec &ck, const vec &xyz)
+{
+	const int nck = static_cast<int>(ck.size()) / 2;
+	vec cb(5 * static_cast<size_t>(nck), 0.0);
+#pragma omp parallel for
+	for (int c = 0; c < nck; c++) {
+		const int i = ck[2 * c], p0 = ck[2 * c + 1], end = std::min(p0 + 256, num_grid_points[i]);
+		const double *gx = grid[i][0].data(), *gy = grid[i][1].data(), *gz = grid[i][2].data();
+		double *b = cb.data() + 5 * static_cast<size_t>(c), r2 = 0.0, h2 = 0.0;
+		for (int p = p0; p < end; p++)
+			b[0] += gx[p], b[1] += gy[p], b[2] += gz[p];
+		for (int k = 0; k < 3; k++) b[k] /= end - p0;
+		for (int p = p0; p < end; p++) {
+			const double x = gx[p] - b[0], y = gy[p] - b[1], z = gz[p] - b[2], u = gx[p] - xyz[3 * i], v = gy[p] - xyz[3 * i + 1], w = gz[p] - xyz[3 * i + 2];
+			r2 = std::max(r2, x * x + y * y + z * z), h2 = std::max(h2, u * u + v * v + w * w);
+		}
+		b[3] = std::sqrt(r2), b[4] = std::sqrt(h2);
+	}
+	return cb;
+}
+//the shells a chunk evaluates, atom by atom as the full loop does: shell s of atom j stays when |pf_s| e^(-kmin_s d), d the closest the chunk
+//comes to j, reaches eps times the own atom's smallest pro-density there, sum max(pf, 0) e^(-kmax rhi). That is below rho0, so a dropped
+//shell moves no share by more than eps. pf e^(-k r) bounds the shell for kmin <= k <= kmax: 1/sigma for MBIS, the root eigenvalues of alpha for EMBIS
+static void screen_chunks(const ivec &ck, const vec &cb, const vec &xyz, const ivec &soff, const vec &pf, const vec &kmin, const vec &kmax, const double eps, ivec2 &lst)
+{
+	const int nck = static_cast<int>(ck.size()) / 2, ncen = static_cast<int>(soff.size()) - 1;
+	lst.resize(nck);
+#pragma omp parallel for schedule(dynamic, 16)
+	for (int c = 0; c < nck; c++) {
+		const int i = ck[2 * c];
+		const double *b = cb.data() + 5 * static_cast<size_t>(c);
+		double own = 0.0;
+		for (int s = soff[i]; s < soff[i + 1]; s++)
+			own += std::max(pf[s], 0.0) * exp(-kmax[s] * b[4]);
+		lst[c].clear();
+		for (int j = 0; j < ncen; j++) {
+			const double x = b[0] - xyz[3 * j], y = b[1] - xyz[3 * j + 1], z = b[2] - xyz[3 * j + 2], d = std::max(0.0, std::sqrt(x * x + y * y + z * z) - b[3]);
+			for (int s = soff[j]; s < soff[j + 1]; s++)
+				if (j == i || std::abs(pf[s]) * exp(-kmin[s] * d) >= eps * own)
+					lst[c].push_back(s);
+		}
+	}
+}
 
 // grids here are the total_grid in the SF calculator functions, just as a not to myself and future me
 //Implemented according to the modified Multiwfn version by FJR and Anker
@@ -1173,9 +1247,20 @@ std::vector<std::pair<vec, vec>> make_MBIS_vectors(
 	using sp_vec = std::vector<std::pair<vec, vec>>;
 	const double crit = tuning_or(tuning("NOS_MBIS_CRIT"), crit0), f0 = tuning_or(tuning("NOS_MBIS_START"), 1.0);
 	const int mix = static_cast<int>(tuning_or(tuning("NOS_MBIS_MIX"), mix0)), maxit = static_cast<int>(tuning_or(tuning("NOS_MBIS_MAXIT"), 2000));
-	const double lstall = tuning_or(tuning("NOS_MBIS_LSTALL"), 1E-7);
-	const bool or_test = tuning("NOS_MBIS_OR") != nullptr;
+	const double lstall = tuning_or(tuning("NOS_MBIS_LSTALL"), 1E-7), ltol = tuning_or(tuning("NOS_MBIS_LTOL"), 1E-4);
+	const int max_reseed = static_cast<int>(tuning_or(tuning("NOS_MBIS_RESEED"), 0));
+	const double merge = tuning_or(tuning("NOS_MBIS_MERGE"), 0.3), qtol = tuning_or(tuning("NOS_MBIS_QTOL"), std::min(5E-4, 50 * crit));
+	const int qwin = static_cast<int>(tuning_or(tuning("NOS_MBIS_QWIN"), 10));
+	const bool or_test = tuning("NOS_MBIS_OR") != nullptr, qstop = mix > 0 && tuning("NOS_MBIS_NOQSTOP") == nullptr;
+	const int newton = static_cast<int>(tuning_or(tuning("NOS_MBIS_NEWTON"), 1)), ngate = static_cast<int>(tuning_or(tuning("NOS_MBIS_NGATE"), 30)), nmax = static_cast<int>(tuning_or(tuning("NOS_MBIS_NMAX"), 3000));
 	squarem sq;
+	bool nw_active = false, nw_dead = false, nw_stop = false;
+	int nrej = 0;
+	double delta = 1.0, L_k = 0.0, gn_k = 0.0, mu = 0.0, pred = 0.0, sn = 0.0, ratio = 0.0;
+	vec x_k;
+	ivec act, aat, cmp;
+	Eigen::VectorXd g_k, lam, cc, dsc, s_nw;
+	Eigen::MatrixXd H, V;
 	std::ostream *tr = debug ? &file : trace;
 	const auto atoms = wavy.get_atoms();
 	vec charges(atoms.size(), 0.0);
@@ -1190,9 +1275,9 @@ std::vector<std::pair<vec, vec>> make_MBIS_vectors(
 		}
 	sp_vec copy_of_input = sig_pop_vector;
 	sp_vec best;
-	double varmax = 0, varsig = 0, res = 0, Lq = 0.0, best_L = 0.0, L_ref = std::numeric_limits<double>::lowest();
-	int ra = 0, reseeds = 0, it_ref = 0;
-	vec rr, rw, l1(atoms.size());
+	double varmax = 0, varsig = 0, res = 0, dq = 0, Lq = 0.0, best_L = 0.0, L_ref = std::numeric_limits<double>::lowest();
+	int ra = 0, reseeds = 0, it_ref = 0, qok = 0, nq = 0, qhold = 0;
+	vec rr, rw, l1(atoms.size()), qh((qwin + 1) * (atoms.size() + 1));
 	residual_grid(rr, rw);
 	// Cache atom coordinates and charges to avoid repeated function calls
 	const int ncen = wavy.get_ncen();
@@ -1211,6 +1296,9 @@ std::vector<std::pair<vec, vec>> make_MBIS_vectors(
 		ECP_correction_helper.emplace_back(c, wavy.get_ECP_mode());
 		ECP_els[j] = atoms[j].get_ECP_electrons();
 	}
+	ivec soff(ncen + 1, 0);
+	for (int j = 0; j < ncen; j++)
+		soff[j + 1] = soff[j] + nshell_cache[j];
 	//Atom A's moments integrate w_A rho over A's own grid with the plain atom weights (HORTON's local WPart),
 	//so no Becke cells are needed. NOS_MBIS_BECKE sums every grid with the Becke weights instead.
 	const bool becke = tuning("NOS_MBIS_BECKE") != nullptr;
@@ -1221,6 +1309,217 @@ std::vector<std::pair<vec, vec>> make_MBIS_vectors(
 	if (core1d)
 		for (int j = 0; j < ncen; j++)
 			ECP_els[j] = 0;
+	//the density plus the ECP cores does not change between the passes, as corrected_dens in make_EMBIS_tensors
+	vec2 rtot(ncen);
+#pragma omp parallel for schedule(dynamic, 1)
+	for (int i = 0; i < ncen; i++) {
+		rtot[i] = grid[i][7];
+		const double *gx = grid[i][0].data(), *gy = grid[i][1].data(), *gz = grid[i][2].data();
+		for (int p = 0; p < num_grid_points[i]; p++)
+			for (int j = 0; j < ncen; j++) {
+				if (ECP_els[j] <= 0) continue;
+				const double dx = gx[p] - atom_coords[3 * j], dy = gy[p] - atom_coords[3 * j + 1], dz = gz[p] - atom_coords[3 * j + 2], d2 = dx * dx + dy * dy + dz * dz;
+				if (d2 > constants::far_away_sq) continue;
+				const double r = std::sqrt(d2);
+				rtot[i][p] += ECP_electron_helper[j].get_core_density(r, ECP_els[j]) + ECP_correction_helper[j].get_radial_density(r);
+			}
+	}
+	//fixed 256-point chunks, chunk k summed in lane k % nl and the lanes in order: the sums do not depend on the thread count
+	ivec ck;
+	for (int i = 0; i < ncen; i++)
+		for (int p = 0; p < num_grid_points[i]; p += 256)
+			ck.push_back(i), ck.push_back(p);
+	const int nck = static_cast<int>(ck.size()) / 2, nl = std::max(1, std::min(128, nck)), lw = ncen * 12 + 1;
+	vec lanes(static_cast<size_t>(nl) * lw);
+	//NOS_MBIS_SCREEN: the share a shell must reach in a chunk to be evaluated there, see screen_chunks; 0 evaluates them all
+	const double screen = tuning_or(tuning("NOS_MBIS_SCREEN"), 1E-6);
+	const vec cb = chunk_bounds(grid, num_grid_points, ck, atom_coords);
+	ivec sat(soff[ncen]);
+	ivec2 lst;
+	for (int j = 0; j < ncen; j++)
+		for (int s = soff[j]; s < soff[j + 1]; s++) sat[s] = j;
+	//trust-region Newton on b = ln sigma and N of the shells holding electrons. The EM moments give the gradient,
+	//dL/db = S/sigma - 3P, dL/dN = P/N - 1; the Hessian is Int rho (d2rho0/rho0 - drho0 drho0/rho0^2), row A on A's grid
+	auto nw_g = [&](const vec &x, const vec &f) {
+		Eigen::VectorXd g(2 * act.size());
+		for (int k = 0; k < static_cast<int>(act.size()); k++) {
+			const int t = act[k];
+			g(2 * k) = 3 * f[t + 1] * (exp(f[t] - x[t]) - 1);
+			g(2 * k + 1) = x[t + 1] > 0 ? f[t + 1] / x[t + 1] - 1 : 0.0;
+		}
+		return g;
+	};
+	auto nw_eig = [&]() {
+		const Eigen::MatrixXd Hs = (H.array() / (dsc * dsc.transpose()).array()).matrix();
+		const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(Hs);
+		lam = es.eigenvalues(), V = es.eigenvectors();
+		cc = V.transpose() * g_k.cwiseQuotient(dsc);
+		gn_k = cc.norm();
+	};
+	auto nw_at = [&](const vec &x, const vec &f) {
+		act.clear(), aat.clear(), cmp.assign(soff[ncen], -1);
+		for (int j = 0; j < ncen; j++)
+			for (int g = soff[j]; g < soff[j + 1]; g++)
+				if (x[2 * g + 1] > 1E-8) cmp[g] = static_cast<int>(act.size()), act.push_back(2 * g), aat.push_back(j);
+		const int n = 2 * static_cast<int>(act.size());
+		if (n > nmax || n == 0) return false;
+		x_k = x, g_k = nw_g(x, f);
+		//rc: beyond it a shell is below the 1E-20 every sum drops anyway (ln 1E20 = 46.05)
+		vec sg(soff[ncen]), pr(soff[ncen]), rc(soff[ncen]);
+		for (int g = 0; g < soff[ncen]; g++)
+			sg[g] = exp(x[2 * g]), pr[g] = x[2 * g + 1] * constants::INV_EIGHT_PI / (sg[g] * sg[g] * sg[g]), rc[g] = sg[g] * (log(std::abs(pr[g])) + 46.06);
+		H.setZero(n, n);
+#pragma omp parallel for schedule(dynamic, 1)
+		for (int i = 0; i < ncen; i++) {
+			int k0 = -1, nr = 0;
+			for (int s = 0; s < nshell_cache[i]; s++)
+				if (cmp[soff[i] + s] >= 0) nr++, k0 = k0 < 0 ? cmp[soff[i] + s] : k0;
+			if (nr == 0) continue;
+			vec B(static_cast<size_t>(2 * nr) * n, 0.0), fk(soff[ncen]), uk(soff[ncen]), ev(2 * soff[ncen]), ag(soff[ncen]), ex(soff[ncen]);
+			ivec kk(soff[ncen]), ei(2 * soff[ncen]), sl(soff[ncen]);
+			int m = 0;
+			auto add = [&](const double W, const double rho0) {
+				int ne = 0;
+				for (int q = 0; q < m; q++) {
+					const double a = fk[q] / rho0;
+					if (a < 1E-10) continue;
+					const int k = kk[q], l = k - k0;
+					ei[ne] = 2 * k, ev[ne++] = a * (uk[q] - 3);
+					ei[ne] = 2 * k + 1, ev[ne++] = a / x[act[k] + 1];
+					if (l < 0 || l >= nr) continue;
+					double *rb = B.data() + static_cast<size_t>(2 * l) * n;
+					rb[2 * k] += W * a * ((uk[q] - 3) * (uk[q] - 3) - uk[q]);
+					rb[2 * k + 1] += W * a * (uk[q] - 3) / x[act[k] + 1];
+					rb[n + 2 * k] += W * a * (uk[q] - 3) / x[act[k] + 1];
+				}
+				for (int q = 0; q < ne; q++) {
+					const int r = ei[q] - 2 * k0;
+					if (r < 0 || r >= 2 * nr) continue;
+					double *rb = B.data() + static_cast<size_t>(r) * n;
+					const double we = W * ev[q];
+					for (int c = 0; c < ne; c++)
+						rb[ei[c]] -= we * ev[c];
+				}
+			};
+			const double *w = grid[i][3].data(), *dn = rtot[i].data(), *gx = grid[i][0].data(), *gy = grid[i][1].data(), *gz = grid[i][2].data();
+			for (int p = 0; p < num_grid_points[i]; p++) {
+				int ns = 0;
+				for (int j = 0; j < ncen; j++) {
+					const double dx = gx[p] - atom_coords[3 * j], dy = gy[p] - atom_coords[3 * j + 1], dz = gz[p] - atom_coords[3 * j + 2], d2 = dx * dx + dy * dy + dz * dz;
+					if (d2 > constants::far_away_sq) continue;
+					const double r = std::sqrt(d2);
+					for (int s = soff[j]; s < soff[j + 1]; s++) {
+						if (r > rc[s]) continue;
+						sl[ns] = s, ag[ns++] = -r / sg[s];
+					}
+				}
+				//the exponentials of the point in one vector loop, as in the EM pass
+				if (crt_exp)
+					for (int k = 0; k < ns; k++)
+						ex[k] = exp(ag[k]);
+				else
+#pragma omp simd
+					for (int k = 0; k < ns; k++)
+						ex[k] = exp_kernel(ag[k]);
+				double rho0 = 0.0;
+				m = 0;
+				for (int k = 0; k < ns; k++) {
+					const int s = sl[k];
+					const double v = pr[s] * ex[k];
+					if (abs(v) < 1e-20) continue;
+					rho0 += v;
+					if (cmp[s] >= 0) kk[m] = cmp[s], fk[m] = v, uk[m++] = -ag[k];
+				}
+				if (rho0 > 0.0) add(w[p] * dn[p], rho0);
+			}
+			for (int q = 0; core1d && q < static_cast<int>(core_r[i].size()); q++) {
+				double rho0 = 0.0;
+				m = 0;
+				for (int s = soff[i]; s < soff[i + 1]; s++) {
+					const double v = pr[s] * exp(-core_r[i][q] / sg[s]);
+					rho0 += v;
+					if (cmp[s] >= 0) kk[m] = cmp[s], fk[m] = v, uk[m++] = core_r[i][q] / sg[s];
+				}
+				if (rho0 > 0.0) add(core_w[i][q], rho0);
+			}
+			H.middleRows(2 * k0, 2 * nr) = Eigen::Map<const Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>>(B.data(), 2 * nr, n);
+		}
+		H = (0.5 * (H + H.transpose())).eval();
+		dsc.resize(n);
+		for (int k = 0; k < n; k++)
+			dsc(k) = std::sqrt(std::max(std::abs(H(k, k)), k % 2 ? 1E-3 : 1.0));
+		nw_eig();
+		return true;
+	};
+	//BFGS update of H along the accepted step while the active set holds, H+ s = g(x) - g_k: the Hessian is built once per active set
+	auto nw_up = [&](const vec &x, const Eigen::VectorXd &gv) {
+		for (int g = 0; g < soff[ncen]; g++)
+			if ((x[2 * g + 1] > 1E-8) != (cmp[g] >= 0)) return false;
+		const Eigen::VectorXd y = g_k - gv, b = -(H * s_nw);
+		const double ys = y.dot(s_nw), sb = s_nw.dot(b);
+		if (!(ys > 0 && sb > 0)) return false;
+		H += b * b.transpose() / sb - y * y.transpose() / ys;
+		x_k = x, g_k = gv;
+		nw_eig();
+		return true;
+	};
+	//the step maximises g s + s H s / 2 within |D s| <= delta, D the root of the Hessian diagonal: (mu - H~) y = g~ in the eigenbasis
+	vec xn;
+	auto nw_solve = [&]() {
+		const int n = static_cast<int>(lam.size()), na = n / 2;
+		auto yn = [&](const double m) {
+			double t = 0.0;
+			for (int k = 0; k < n; k++)
+				if (m - lam(k) > 0) t += cc(k) * cc(k) / ((m - lam(k)) * (m - lam(k)));
+			return std::sqrt(t);
+		};
+		mu = 0.0;
+		if (!(lam(n - 1) < 0 && yn(0.0) <= delta)) {
+			double lo = std::max(lam(n - 1), 0.0), hi = lo + cc.norm() / delta;
+			for (int b = 0; b < 100; b++) {
+				const double m = 0.5 * (lo + hi);
+				if (yn(m) > delta) lo = m;
+				else hi = m;
+			}
+			mu = hi;
+		}
+		Eigen::VectorXd c(n);
+		for (int k = 0; k < n; k++)
+			c(k) = mu - lam(k) > 0 ? cc(k) / (mu - lam(k)) : 0.0;
+		s_nw = (V * c).cwiseQuotient(dsc);
+		//a small shell the full step empties while EM shrinks it as well sits on its bound N = 0: it is emptied outright.
+		//One factor for the rest of the step: |d ln sigma| <= 1 and every other N above half
+		ivec kill(na, 0);
+		int nk = 0;
+		double t = 1.0;
+		for (int k = 0; k < na; k++) {
+			const double N = x_k[act[k] + 1];
+			if (N < 0.1 && N + s_nw(2 * k + 1) < 0 && g_k(2 * k + 1) < 0) {
+				kill[k] = 1, nk++, s_nw(2 * k) = 0.0;
+				continue;
+			}
+			if (std::abs(s_nw(2 * k)) > 1.0) t = std::min(t, 1.0 / std::abs(s_nw(2 * k)));
+			if (s_nw(2 * k + 1) < 0) t = std::min(t, -0.5 * N / s_nw(2 * k + 1));
+		}
+		s_nw *= t;
+		for (int k = 0; k < na; k++)
+			if (kill[k]) s_nw(2 * k + 1) = -x_k[act[k] + 1];
+		pred = g_k.dot(s_nw) + 0.5 * s_nw.dot(H * s_nw);
+		sn = s_nw.cwiseProduct(dsc).norm();
+		xn = x_k;
+		vec dqa(ncen, 0.0);
+		double dw = 0.0;
+		for (int k = 0; k < na; k++) {
+			xn[act[k]] += s_nw(2 * k), xn[act[k] + 1] += s_nw(2 * k + 1);
+			dqa[aat[k]] += s_nw(2 * k + 1);
+			dw = std::max(dw, x_k[act[k] + 1] * std::abs(s_nw(2 * k)));
+		}
+		double dqm = 0.0;
+		for (int j = 0; j < ncen; j++)
+			dqm = std::max(dqm, std::abs(dqa[j]));
+		nw_stop = mu == 0.0 && t == 1.0 && dqm < crit && dw < crit;
+		if (tr) *tr << "MBIS newton: ratio " << ratio << " pred " << pred << " delta " << delta << " mu " << mu << " lmax " << lam(n - 1) << " gnorm " << gn_k << " dq " << dqm << " t " << t << " n " << n << " emptied " << nk << "\n";
+	};
 	for (int it = 0; it < maxit; it++) {
 		if (sweeps) *sweeps = it + 1;
 		for (int j = 0; j < ncen; j++) {
@@ -1228,114 +1527,101 @@ std::vector<std::pair<vec, vec>> make_MBIS_vectors(
 			std::fill(sig_pop_vector[j].second.begin(), sig_pop_vector[j].second.end(), 0.0);
 		}
 		if (it == 0) file << "Starting MBIS iterations..." << std::endl;
-		else if (tr) *tr << "MBIS iteration: " << it << " max charge change: " << varmax << " residual: " << res << " at atom " << ra << " L: " << std::setprecision(10) << Lq << std::setprecision(6) << std::endl;
-		varmax = 0.0, varsig = 0.0, res = 0.0;
-		//one parallel region per iteration: per-thread partial sums over all grids, merged in thread order after it
-		const int nthr = omp_get_max_threads();
-		vec2 si_part(nthr), pop_part(nthr);
-		vec lq_part(nthr, 0.0);
+		else if (tr) *tr << "MBIS iteration: " << it << " max charge change: " << varmax << " residual: " << res << " at atom " << ra << " dq: " << dq << " e: " << sq.e << " L: " << std::setprecision(10) << Lq << std::setprecision(6) << std::endl;
+		varmax = 0.0, varsig = 0.0, res = 0.0, dq = 0.0;
+		std::fill(lanes.begin(), lanes.end(), 0.0);
+		vec isg(soff[ncen]), pf(soff[ncen]), rc(soff[ncen]);
+		for (int j = 0; j < ncen; j++)
+			for (int shell = 0; shell < nshell_cache[j]; shell++) {
+				const int s = soff[j] + shell;
+				const double sigval = 1.0 / copy_of_input[j].first[shell];
+				isg[s] = sigval, pf[s] = copy_of_input[j].second[shell] * constants::INV_EIGHT_PI * sigval * sigval * sigval;
+				rc[s] = copy_of_input[j].first[shell] * (log(std::abs(pf[s])) + 46.06);
+			}
+		screen_chunks(ck, cb, atom_coords, soff, pf, isg, isg, screen, lst);
 #pragma omp parallel
 		{
-			vec rho0shell(ncen * 6, 0.0), dists(ncen, 0.0), pre(ncen * 6), arg(ncen * 6), ex(ncen * 6);
-			ivec slot(ncen * 6);
-			double tmp = 0.0, density = 0.0, rho0 = 0.0, temp_res = 0.0, r0s = 0.0, sigval, dist_sq, bw, _x, _y, _z, rt, lq = 0.0;
-			int j, shell, nshell, *ECP_els_j;
-			double dx[3], *dist_j, *pop, *si;
-			vec si_local(ncen * 6, 0.0), pop_local(ncen * 6, 0.0);
-			std::pair<vec, vec> *coi;
-			for (int i = 0; i < ncen; i++) {
-				const int end = num_grid_points[i];
-				//5 is the becke weight, 3 the atom weight, 7 the electron density, GridIndex X = 0, Y = 1, Z = 2
-				const double *b_weight = grid[i][becke ? 5 : 3].data(), *dens = grid[i][7].data(), *bk = (grid[i][5].size() ? grid[i][5] : grid[i][3]).data(), *gx = grid[i][0].data(), *gy = grid[i][1].data(), *gz = grid[i][2].data();
-				const int j0 = becke ? 0 : i, j1 = becke ? ncen : i + 1;
-#pragma omp for schedule(static, 16) nowait
-				for (int point = 0; point < end; point++) {
-					rho0 = 0.0;
-					std::fill(dists.begin() + j0, dists.begin() + j1, 0.0);
-					std::fill(rho0shell.begin() + j0 * 6, rho0shell.begin() + j1 * 6, 0.0);
-					bw = b_weight[point];
-					rt = dens[point];
-					int n = 0;
-					_x = gx[point];
-					_y = gy[point];
-					_z = gz[point];
-					for (j = 0; j < ncen; j++) {
-						//This assumes GridIndex enum being X = 0, Y = 1, Z = 2
-						dx[0] = _x - atom_coords[j * 3 + 0];
-						dx[1] = _y - atom_coords[j * 3 + 1];
-						dx[2] = _z - atom_coords[j * 3 + 2];
-						// Check distance squared first to avoid sqrt for far away points
-						dist_sq = dx[0] * dx[0] + dx[1] * dx[1] + dx[2] * dx[2];
-						if (dist_sq > constants::far_away_sq)
-							continue;
-
-						dist_j = &dists[j];
-						*dist_j = std::sqrt(dist_sq);
-						ECP_els_j = &ECP_els[j];
-						if (*ECP_els_j > 0) {
-							rt += ECP_electron_helper[j].get_core_density(*dist_j, *ECP_els_j) + ECP_correction_helper[j].get_radial_density(*dist_j);
+			const int no = becke ? ncen : 1;
+			vec rho(256), d(256), ex(256), scr(256), own(no * 1536), od(no * 256);
+			double density, rho0, r0s, temp_res, *pop, *si;
+#pragma omp for schedule(dynamic, 1)
+			for (int l = 0; l < nl; l++) for (int c = l; c < nck; c += nl) {
+				const int i = ck[2 * c], p0 = ck[2 * c + 1], np = std::min(p0 + 256, num_grid_points[i]) - p0;
+				double *acc = lanes.data() + static_cast<size_t>(l) * lw;
+				//5 is the becke weight, 3 the atom weight, rtot the density with the ECP cores, GridIndex X = 0, Y = 1, Z = 2
+				const double *b_weight = grid[i][becke ? 5 : 3].data() + p0, *dens = rtot[i].data() + p0, *gx = grid[i][0].data() + p0, *gy = grid[i][1].data() + p0, *gz = grid[i][2].data() + p0, *dc = d.data();
+				const int j0 = becke ? 0 : i, j1 = becke ? ncen : i + 1, *ls = lst[c].data(), nls = static_cast<int>(lst[c].size());
+				std::fill(rho.begin(), rho.end(), 0.0);
+				std::fill(own.begin(), own.end(), 0.0);
+				//the chunk's shells in atom order, each over all points at once, so every point still sums its shells in list order
+				for (int k = 0, jl = -1; k < nls; k++) {
+					const int s = ls[k], j = sat[s];
+					const bool mine = j >= j0 && j < j1;
+					if (j != jl) {
+						jl = j;
+						const double ax = atom_coords[j * 3], ay = atom_coords[j * 3 + 1], az = atom_coords[j * 3 + 2];
+						double *dj = mine ? od.data() + (j - j0) * 256 : d.data();
+#pragma omp simd
+						for (int p = 0; p < np; p++) {
+							const double x = gx[p] - ax, y = gy[p] - ay, z = gz[p] - az, dsq = x * x + y * y + z * z;
+							dj[p] = dsq > constants::far_away_sq ? 1e10 : std::sqrt(dsq);
 						}
-
-						nshell = nshell_cache[j];
-						coi = &copy_of_input[j];
-						pop = coi->second.data();
-						si = coi->first.data();
-
-						for (shell = 0; shell < nshell; shell++) {
-							sigval = 1.0 / si[shell];
-							pre[n] = pop[shell] * constants::INV_EIGHT_PI * sigval * sigval * sigval;
-							arg[n] = -*dist_j * sigval;
-							slot[n++] = j * 6 + shell;
-						}
+						dc = dj;
 					}
-					//every exponential of the point in one vector loop, then summed in the order the shells were met
+					const double ps = pf[s], is = isg[s], r = rc[s];
+					double *o = mine ? own.data() + ((j - j0) * 6 + s - soff[j]) * 256 : scr.data();
+					//points beyond rc drop out below, the clamp only keeps their exponential out of the subnormals
+#pragma omp simd
+					for (int p = 0; p < np; p++)
+						ex[p] = std::max(-dc[p] * is, -700.0);
 					if (crt_exp)
-						for (int k = 0; k < n; k++)
-							ex[k] = exp(arg[k]);
+						for (int p = 0; p < np; p++)
+							ex[p] = exp(ex[p]);
 					else
 #pragma omp simd
-						for (int k = 0; k < n; k++)
-							ex[k] = exp_kernel(arg[k]);
-					for (int k = 0; k < n; k++) {
-						tmp = pre[k] * ex[k];
-						if (abs(tmp) < 1e-20)
-							continue;
-						rho0shell[slot[k]] = tmp;
-						rho0 += tmp;
+						for (int p = 0; p < np; p++)
+							ex[p] = exp_kernel(ex[p]);
+#pragma omp simd
+					for (int p = 0; p < np; p++) {
+						const double t = ps * ex[p];
+						o[p] = dc[p] > r || abs(t) < 1e-20 ? 0.0 : t;
+						rho[p] += o[p];
 					}
+				}
+				for (int p = 0; p < np; p++) {
+					rho0 = rho[p];
 					if (rho0 == 0.0)
 						continue; // Avoid division by zero, if rho0 is zero, the point does not contribute to the integral
-					density = bw * rt;
-					lq += bk[point] * rt * log(rho0);
-					for (j = j0; j < j1; j++) {
-						nshell = nshell_cache[j];
-						dist_j = &dists[j];
-						pop = pop_local.data() + j * 6;
-						si = si_local.data() + j * 6;
-						for (shell = 0; shell < nshell; shell++) {
-							r0s = rho0shell[j * 6 + shell];
+					density = b_weight[p] * dens[p];
+					r0s = 0.0;
+					for (int q = 0; q < (j1 - j0) * 6; q++)
+						r0s += own[q * 256 + p];
+					acc[lw - 1] += density * r0s / rho0 * log(rho0);
+					for (int j = j0; j < j1; j++) {
+						si = acc + j * 12;
+						pop = si + 6;
+						for (int shell = 0; shell < nshell_cache[j]; shell++) {
+							r0s = own[((j - j0) * 6 + shell) * 256 + p];
 							if (r0s == 0)
 								continue;
 							temp_res = density * r0s / rho0;
-							si[shell] += temp_res * (*dist_j);
+							si[shell] += temp_res * od[(j - j0) * 256 + p];
 							pop[shell] += temp_res;
 						}
 					}
 				}
 			}
-			si_part[omp_get_thread_num()].swap(si_local);
-			pop_part[omp_get_thread_num()].swap(pop_local);
-			lq_part[omp_get_thread_num()] = lq;
 		}
-		//L = Int rho ln rho0 - N0 at the input, the objective each EM step raises
+		//L = Int rho ln rho0 - N0 at the input, the objective each EM step raises, summed as each atom's share rho0_A / rho0 on that
+		//atom's grid: the quadrature of the moments, so the SQUAREM safeguard and the L-stall test see the step EM takes
 		Lq = 0.0;
-		for (int t = 0; t < nthr; t++) {
-			Lq += lq_part[t];
-			if (si_part[t].empty()) continue;
+		for (int l = 0; l < nl; l++) {
+			const double *acc = lanes.data() + static_cast<size_t>(l) * lw;
+			Lq += acc[lw - 1];
 			for (int j = 0; j < ncen; j++)
 				for (int shell = 0; shell < nshell_cache[j]; shell++) {
-					sig_pop_vector[j].first[shell] += si_part[t][j * 6 + shell];
-					sig_pop_vector[j].second[shell] += pop_part[t][j * 6 + shell];
+					sig_pop_vector[j].first[shell] += acc[j * 12 + shell];
+					sig_pop_vector[j].second[shell] += acc[j * 12 + 6 + shell];
 				}
 		}
 		//the 1D core splits over the atom's own shells only: the other atoms' promolecular density is negligible inside the core
@@ -1370,6 +1656,7 @@ std::vector<std::pair<vec, vec>> make_MBIS_vectors(
 			//the populations hold the ECP core, so Z - N is the charge
 			charges[i] = wavy.get_atom_charge(i) - vec_sum(sig_pop_vector[i].second);
 			varmax = std::max(varmax, std::abs(charges[i] - last_charges[i]));
+			dq = std::max(dq, std::abs(vec_sum(sig_pop_vector[i].second) - vec_sum(copy_of_input[i].second)));
 			err_checkf(std::isfinite(charges[i]), "MBIS diverged: the charge of atom " + std::to_string(i) + " is not finite", file);
 			if (debug)
 				file << "Atom " << std::setw(3) << i << " charge: " << charges[i] << "\n";
@@ -1391,11 +1678,35 @@ std::vector<std::pair<vec, vec>> make_MBIS_vectors(
 		}
 		for (int i = 0; i < ncen; i++)
 			if (l1[i] > res) res = l1[i], ra = i;
+		//two shells of one atom at nearly one width are one shell: the split of their population is a flat direction EM crawls along and
+		//leaves wherever the start sends it. Merge them, population summed and <r> = 3 sigma kept, the freed shell stays empty
+		bool merged = false;
+		for (int j = 0; merge > 0 && j < ncen; j++) {
+			if (l1[j] > 1E-3) continue;
+			vec &si = sig_pop_vector[j].first, &pop = sig_pop_vector[j].second;
+			for (int a = 0; a < nshell_cache[j]; a++)
+				for (int b = a + 1; b < nshell_cache[j]; b++)
+					if (pop[a] > 1E-8 && pop[b] > 1E-8 && std::abs(log(si[a] / si[b])) < merge) {
+						if (tr) *tr << "MBIS: atom " << j << " shells " << si[a] << "/" << pop[a] << " and " << si[b] << "/" << pop[b] << " merged at iteration " << it << ", L: " << std::setprecision(10) << Lq << std::setprecision(6) << "\n";
+						si[a] = (pop[a] * si[a] + pop[b] * si[b]) / (pop[a] + pop[b]);
+						pop[a] += pop[b], pop[b] = 0.0, merged = true;
+					}
+		}
+		if (merged) {
+			best.clear();
+			L_ref = std::numeric_limits<double>::lowest(), it_ref = it, nq = qhold = 0, nw_active = false;
+			copy_of_input = sig_pop_vector;
+			last_charges = charges;
+			sq = squarem();
+			continue;
+		}
 		//ln sigma and population of every shell, the ln sigma rows weighed by the population so an empty shell drops out and keeps its EM step.
 		//Only the pass from an x1 is tested, against e res: res alone stops plain EM early where it crawls. A flat maximum keeps e res up
-		//long after L stopped: res below 10 crit and L up by less than lstall in 100 iterations stop it as well
+		//long after L stopped: res below 10 crit and L up by less than lstall in 100 iterations stop it as well. The charges are what is
+		//used: e dq, the charge change still to come, below crit in two tested passes in a row (one small dq can be a charge turning round)
+		//stops once res is below the merge gate, whatever the core shells still trade
 		vec xo;
-		bool test = mix == 0;
+		bool test = mix == 0, off = false;
 		if (mix > 0) {
 			vec x, f, w;
 			ivec kind;
@@ -1407,9 +1718,58 @@ std::vector<std::pair<vec, vec>> make_MBIS_vectors(
 					w.push_back(p); w.push_back(1.0);
 					kind.push_back(p > 1E-8 ? 0 : 2); kind.push_back(p > 1E-8 ? 1 : 2);
 				}
-			test = sq.step(x, f, w, Lq, kind, xo);
+			nw_stop = false;
+			if (!nw_active) {
+				test = sq.step(x, f, w, Lq, res, kind, xo, ltol);
+				off = sq.rej;
+				//SQUAREM brings the fit near the maximum, Newton finishes it: the gate is a small EM step or ngate passes
+				if (newton && !becke && !nw_dead && !sq.rej && (res < 1E-2 || it >= ngate)) {
+					if (nw_at(x, f)) {
+						L_k = Lq, delta = 1.0, nrej = 0, ratio = 0.0;
+						nw_solve();
+						xo = xn, nw_active = true, test = false;
+					}
+					else nw_dead = true;
+				}
+			}
+			else {
+				//x is the trial x_k + s: kept when the rise of L by the trapezoid rule on the gradient is a tenth of the model's prediction
+				//and the grid sum of L did not fall, or held while the gradient fell
+				const Eigen::VectorXd gv = nw_g(x, f);
+				const double gn = gv.cwiseQuotient(dsc).norm();
+				ratio = pred > 0 ? 0.5 * (g_k + gv).dot(s_nw) / pred : 0.0;
+				if ((pred > 0 && ratio >= 0.1 && Lq >= L_k - ltol) || (Lq >= L_k - ltol && gn < gn_k)) {
+					if (pred > 0 && ratio > 0.75 && sn > 0.9 * delta) delta = std::min(2 * delta, 10.0);
+					else if (pred > 0 && ratio < 0.25) delta = 0.25 * sn;
+					nrej = 0, L_k = Lq;
+					if ((ratio >= 0.5 && nw_up(x, gv)) || nw_at(x, f)) nw_solve(), xo = xn;
+					else xo = x, nw_active = false, nw_dead = true, sq = squarem();
+				}
+				else {
+					nrej++, delta = 0.25 * sn, off = true;
+					if (delta < 1E-6 || nrej >= 4)
+						xo = x_k, nw_active = false, nw_dead = true, sq = squarem();
+					else nw_solve(), xo = xn;
+				}
+				test = false;
+			}
 		}
-		if (or_test ? varmax < crit || varsig < crit : test && (sq.e * res < crit || (res < 10 * crit && it - it_ref >= 100 && Lq - L_ref < lstall))) {
+		//the charges are the result: none moved by more than qtol over the last qwin passes while L rose by less than ltol, in three passes
+		//in a row, stops the fit at any pass. Along a flat valley the charges creep on, which no residual of one pass sees; on a ridge
+		//the charges stand still for tens of passes while L still climbs, before they turn. A pass from a rejected x' is not recorded
+		if (!off) {
+			std::copy(charges.begin(), charges.end(), qh.begin() + (nq % (qwin + 1)) * (ncen + 1));
+			qh[(nq % (qwin + 1)) * (ncen + 1) + ncen] = Lq;
+			const int q0 = ((nq + 1) % (qwin + 1)) * (ncen + 1);
+			double qd = nq < qwin ? 1.0 : 0.0, dl = 0.0;
+			for (int i = 0; nq >= qwin && i < ncen; i++)
+				qd = std::max(qd, std::abs(charges[i] - qh[q0 + i]));
+			for (int k = 0; nq >= qwin && k <= qwin; k++)
+				dl = std::max(dl, std::abs(qh[k * (ncen + 1) + ncen] - qh[q0 + ncen]));
+			qhold = qd < qtol && dl < ltol ? qhold + 1 : 0, nq++;
+		}
+		if (test) qok = qstop && res < 1E-3 && it - it_ref >= 6 && sq.e * dq < crit ? qok + 1 : 0;
+		if (or_test ? varmax < crit || varsig < crit : (qstop && qhold >= 3) || nw_stop || (test && (sq.e * res < crit || qok >= 2 || (res < 10 * crit && it - it_ref >= 100 && Lq - L_ref < lstall)))) {
 			//two shells of one atom at one width keep the ratio of their responsibilities under EM and never part, a lower maximum or a saddle
 			//(SMEM, Ueda et al., Neural Comput. 12, 2109 (2000)): merge them, split the widest shell with the freed one, iterate on, keep the higher L
 			bool split = false;
@@ -1418,7 +1778,7 @@ std::vector<std::pair<vec, vec>> make_MBIS_vectors(
 				for (int i = 0; i < ncen; i++)
 					charges[i] = wavy.get_atom_charge(i) - vec_sum(sig_pop_vector[i].second);
 			}
-			else if (!or_test && reseeds < 3) {
+			else if (!or_test && reseeds < max_reseed) {
 				sp_vec t = sig_pop_vector;
 				for (int j = 0; j < ncen; j++) {
 					vec &si = t[j].first, &pop = t[j].second;
@@ -1438,14 +1798,16 @@ std::vector<std::pair<vec, vec>> make_MBIS_vectors(
 				if (split) {
 					if (tr) *tr << "MBIS: shells of one width merged and the widest split at L: " << std::setprecision(10) << Lq << std::setprecision(6) << std::endl;
 					best = sig_pop_vector, best_L = Lq, reseeds++;
-					L_ref = std::numeric_limits<double>::lowest(), it_ref = it;
+					L_ref = std::numeric_limits<double>::lowest(), it_ref = it, nq = qhold = 0, nw_active = false;
 					copy_of_input = t;
 					last_charges = charges;
 					sq = squarem();
 					continue;
 				}
 			}
-			if (tr) *tr << "MBIS converged after " << it << " iterations\n";
+			if (tr) *tr << "MBIS converged after " << it << " iterations, L: " << std::setprecision(10) << Lq << std::setprecision(6) << "\n";
+			for (int i = 0; tr && i < ncen; i++)
+				*tr << "MBIS charge " << i << ": " << std::setprecision(10) << charges[i] << std::setprecision(6) << "\n";
 			const std::streamsize pr = file.precision();
 			file << "MBIS converged with max charge change: " << std::scientific << varmax << ", max sig change: " << varsig << ", residual: " << res << std::fixed << std::setprecision(7) << " and L: " << Lq << std::setprecision(pr) << std::endl;
 			file << "Promolecular charges:\n";
@@ -1475,6 +1837,8 @@ std::vector<std::pair<vec, vec>> make_MBIS_vectors(
 		sig_pop_vector = best, Lq = best_L;
 	const std::streamsize pr = file.precision();
 	file << "MBIS NOT converged after " << maxit << " iterations with max charge change: " << std::scientific << varmax << ", max sig change: " << varsig << ", residual: " << res << std::fixed << std::setprecision(7) << " and L: " << Lq << std::setprecision(pr) << std::endl << "Returning last iteration results." << std::endl << "BE CAREFUL WITH THESE RESULTS, THEY MIGHT NOT BE RELIABLE!" << std::endl;
+	for (int i = 0; tr && i < ncen; i++)
+		*tr << "MBIS charge " << i << ": " << std::setprecision(10) << charges[i] << std::setprecision(6) << "\n";
 	if (tr)
 		for (int j = 0; j < ncen; j++) {
 			*tr << "Atom " << j << " sigma/pop:";
@@ -1502,17 +1866,19 @@ std::vector<std::pair<vec2, vec>> make_EMBIS_tensors(
 	using sp_vec = std::vector<std::pair<vec2, vec>>;
 	const double crit = tuning_or(tuning("NOS_MBIS_CRIT"), crit0), f0 = tuning_or(tuning("NOS_MBIS_START"), 1.0);
 	const int mix = static_cast<int>(tuning_or(tuning("NOS_MBIS_MIX"), mix0)), maxit = static_cast<int>(tuning_or(tuning("NOS_MBIS_MAXIT"), 2000));
-	const double lstall = tuning_or(tuning("NOS_MBIS_LSTALL"), 1E-7);
-	const bool or_test = tuning("NOS_MBIS_OR") != nullptr;
+	const double lstall = tuning_or(tuning("NOS_MBIS_LSTALL"), 1E-7), ltol = tuning_or(tuning("NOS_MBIS_LTOL"), 1E-4);
+	const bool or_test = tuning("NOS_MBIS_OR") != nullptr, qstop = mix > 0 && tuning("NOS_MBIS_NOQSTOP") == nullptr;
+	const double qtol = tuning_or(tuning("NOS_MBIS_QTOL"), std::min(5E-4, 50 * crit));
+	const int qwin = static_cast<int>(tuning_or(tuning("NOS_MBIS_QWIN"), 10));
 	squarem sq;
 	std::ostream *tr = debug ? &file : trace;
 	auto atoms = wavy.get_atoms();
 	vec charges(atoms.size(), 0.0);
 	vec last_charges(atoms.size(), 0.0);
-	double varmax = 0, varsig = 0, res = 0, Lq = 0.0, L_ref = std::numeric_limits<double>::lowest();
-	int it_ref = 0;
+	double varmax = 0, varsig = 0, res = 0, dq = 0, Lq = 0.0, L_ref = std::numeric_limits<double>::lowest();
+	int it_ref = 0, qok = 0, nq = 0, qhold = 0;
 	int ra = 0;
-	vec rr, rw, l1(atoms.size());
+	vec rr, rw, l1(atoms.size()), qh((qwin + 1) * (atoms.size() + 1));
 	residual_grid(rr, rw);
 	sp_vec sig_pop_vector = start;
 	vec zeros_6(6, 0.0);
@@ -1609,178 +1975,429 @@ std::vector<std::pair<vec2, vec>> make_EMBIS_tensors(
 	//as in make_MBIS_vectors: A's own grid with the atom weights, unless NOS_MBIS_BECKE
 	const bool becke = tuning("NOS_MBIS_BECKE") != nullptr;
 	const bool crt_exp = tuning("NOS_EXP_CRT") != nullptr;
-	for (int it = 0; it < maxit; it++) {
+	//fixed 256-point chunks summed lane by lane and the lanes in order, as in make_MBIS_vectors
+	ivec ck;
+	for (int i = 0; i < ncen; i++)
+		for (int p = 0; p < num_grid_points[i]; p += 256)
+			ck.push_back(i), ck.push_back(p);
+	const int nck = static_cast<int>(ck.size()) / 2, nl = std::max(1, std::min(128, nck)), nw = ncen * 42 + 1;
+	vec lanes(static_cast<size_t>(nl) * nw);
+	//trust-region Newton on the six alpha components and N of the shells holding electrons, as in make_MBIS_vectors. With u = d d^T and m_c = 2 off the diagonal,
+	//v_c = dln rho0_s/dalpha_c = m_c/2 ((alpha^-1)_c - u_c/g): dL/dalpha_c = m_c/2 P (alpha^-1 - alpha_EM^-1)_c, dL/dN = P/N - 1
+	const int newton = static_cast<int>(tuning_or(tuning("NOS_MBIS_NEWTON"), 1)), ngate = static_cast<int>(tuning_or(tuning("NOS_MBIS_NGATE"), 30)), nmax = static_cast<int>(tuning_or(tuning("NOS_MBIS_NMAX"), 3000));
+	const int ci[6] = { 0, 0, 0, 1, 1, 2 }, cj[6] = { 0, 1, 2, 1, 2, 2 }, dg[3] = { 0, 3, 5 }, f9[9] = { 0, 1, 2, 1, 3, 4, 2, 4, 5 };
+	const double mc[6] = { 1, 2, 2, 1, 2, 1 };
+	bool nw_active = false, nw_dead = false, nw_stop = false;
+	int nrej = 0;
+	double delta = 1.0, L_k = 0.0, gn_k = 0.0, mu = 0.0, pred = 0.0, sn = 0.0, ratio = 0.0, best_res = DBL_MAX;
+	sp_vec x_k, xn, best;
+	vec best_q;
+	int it = 0, best_it = 0;
+	ivec act, aat, cmp, soff(ncen + 1, 0);
+	for (int j = 0; j < ncen; j++)
+		soff[j + 1] = soff[j] + nshell_cache[j];
+	const double screen = tuning_or(tuning("NOS_MBIS_SCREEN"), 1E-6), lr = log(tuning_or(tuning("NOS_MBIS_ANISO"), 20.0));
+	const vec cb = chunk_bounds(grid, num_grid_points, ck, atom_coords);
+	ivec sat(soff[ncen]);
+	ivec2 lst;
+	vec det_pop_cache(ncen * 6, 0.0), spf(soff[ncen]), kmin(soff[ncen]), kmax(soff[ncen]);
+	for (int j = 0; j < ncen; j++)
+		for (int s = soff[j]; s < soff[j + 1]; s++) sat[s] = j;
+	Eigen::VectorXd g_k, lam, cc, dsc, s_nw;
+	Eigen::MatrixXd H, V, Hs;
+	auto inv3 =[](const double *a, double *b) {
+		const double D = a[0] * a[3] * a[5] - a[0] * a[4] * a[4] - a[3] * a[2] * a[2] - a[5] * a[1] * a[1] + 2 * a[1] * a[2] * a[4];
+		b[0] = (a[3] * a[5] - a[4] * a[4]) / D, b[1] = (a[2] * a[4] - a[1] * a[5]) / D, b[2] = (a[1] * a[4] - a[2] * a[3]) / D;
+		b[3] = (a[0] * a[5] - a[2] * a[2]) / D, b[4] = (a[2] * a[1] - a[0] * a[4]) / D, b[5] = (a[0] * a[3] - a[1] * a[1]) / D;
+		return D;
+	};
+	auto pd3 = [](const double *a) {
+		return a[0] > 0 && a[0] * a[3] - a[1] * a[1] > 0 && a[0] * a[3] * a[5] - a[0] * a[4] * a[4] - a[3] * a[2] * a[2] - a[5] * a[1] * a[1] + 2 * a[1] * a[2] * a[4] > 0;
+	};
+	auto nw_g = [&](const sp_vec &x, const sp_vec &f) {
+		Eigen::VectorXd g(7 * act.size());
+		for (int k = 0; k < static_cast<int>(act.size()); k++) {
+			const int j = aat[k], s = act[k] - soff[j];
+			const double p = f[j].second[s];
+			double a[6], e[6];
+			inv3(x[j].first[s].data(), a), inv3(f[j].first[s].data(), e);
+			for (int c = 0; c < 6; c++)
+				g(7 * k + c) = 0.5 * mc[c] * p * (a[c] - e[c]);
+			g(7 * k + 6) = x[j].second[s] > 0 ? p / x[j].second[s] - 1 : 0.0;
+		}
+		return g;
+	};
+	//the Hessian is Int rho (d2rho0/rho0 - drho0 drho0/rho0^2), row A on A's grid; d2ln rho0_s/dalpha_c dalpha_e = m_c m_e u_c u_e/(4 g^3) - tr(alpha^-1 E_c alpha^-1 E_e)/2
+	auto nw_at = [&](const sp_vec &x, const sp_vec &f) {
+		act.clear(), aat.clear(), cmp.assign(soff[ncen], -1);
+		for (int j = 0; j < ncen; j++)
+			for (int s = 0; s < nshell_cache[j]; s++)
+				if (x[j].second[s] > 1E-8) cmp[soff[j] + s] = static_cast<int>(act.size()), act.push_back(soff[j] + s), aat.push_back(j);
+		const int n = 7 * static_cast<int>(act.size());
+		if (n > nmax || n == 0) return false;
+		x_k = x, g_k = nw_g(x, f);
+		vec al(6 * soff[ncen]), ai(6 * soff[ncen]), dp(soff[ncen]), nn(soff[ncen]);
+		for (int j = 0; j < ncen; j++)
+			for (int s = 0; s < nshell_cache[j]; s++) {
+				const int t = soff[j] + s;
+				std::copy(x[j].first[s].begin(), x[j].first[s].end(), al.begin() + 6 * t);
+				nn[t] = x[j].second[s], dp[t] = nn[t] * constants::INV_EIGHT_PI * std::sqrt(inv3(al.data() + 6 * t, ai.data() + 6 * t));
+				if (!(std::abs(dp[t]) >= constants::cutoff)) dp[t] = 0.0;
+			}
+		H.setZero(n, n);
+#pragma omp parallel for schedule(dynamic, 1)
+		for (int i = 0; i < ncen; i++) {
+			int k0 = -1, nr = 0;
+			for (int s = soff[i]; s < soff[i + 1]; s++)
+				if (cmp[s] >= 0) nr++, k0 = k0 < 0 ? cmp[s] : k0;
+			if (nr == 0) continue;
+			vec B(static_cast<size_t>(7 * nr) * n, 0.0), fk(soff[ncen]), gk(soff[ncen]), uu(6 * ncen), ev(7 * soff[ncen]), gq(soff[ncen]), ex(soff[ncen]);
+			ivec kk(soff[ncen]), ui(soff[ncen]), ei(soff[ncen]), sl(soff[ncen]), su(soff[ncen]);
+			int m = 0, ns = 0, nu = 0;
+			double rho0 = 0.0;
+			//at collects the shells of atom j within reach of the point, fin takes their exponentials in one vector loop
+			auto at = [&](const int j, const double dx, const double dy, const double dz) {
+				double *u = uu.data() + 6 * nu;
+				u[0] = dx * dx, u[1] = dx * dy, u[2] = dx * dz, u[3] = dy * dy, u[4] = dy * dz, u[5] = dz * dz;
+				for (int s = soff[j]; s < soff[j + 1]; s++) {
+					const double *a = al.data() + 6 * s;
+					const double g2 = a[0] * u[0] + a[3] * u[3] + a[5] * u[5] + 2 * (a[1] * u[1] + a[2] * u[2] + a[4] * u[4]);
+					if (g2 > 1764.0 || dp[s] == 0.0) continue;
+					sl[ns] = s, su[ns] = nu, gq[ns++] = std::sqrt(g2);
+				}
+				nu++;
+			};
+			auto fin = [&]() {
+				if (crt_exp)
+					for (int k = 0; k < ns; k++)
+						ex[k] = exp(-gq[k]);
+				else
+#pragma omp simd
+					for (int k = 0; k < ns; k++)
+						ex[k] = exp_kernel(-gq[k]);
+				rho0 = 0.0, m = 0;
+				for (int k = 0; k < ns; k++) {
+					const int s = sl[k];
+					const double v = dp[s] * ex[k];
+					rho0 += v;
+					if (cmp[s] >= 0) kk[m] = cmp[s], fk[m] = v, gk[m] = gq[k], ui[m++] = su[k];
+				}
+				ns = 0, nu = 0;
+			};
+			auto add = [&](const double W) {
+				int ne = 0;
+				for (int q = 0; q < m; q++) {
+					const double a = fk[q] / rho0;
+					if (a < 1E-6) continue;
+					const int k = kk[q], l = k - k0, t = act[k];
+					const double *u = uu.data() + 6 * ui[q], *A = ai.data() + 6 * t;
+					double v[6];
+					for (int c = 0; c < 6; c++)
+						v[c] = 0.5 * mc[c] * (A[c] - u[c] / gk[q]), ev[7 * ne + c] = a * v[c];
+					ev[7 * ne + 6] = a / nn[t], ei[ne++] = 7 * k;
+					if (l < 0 || l >= nr) continue;
+					double *rb = B.data() + static_cast<size_t>(7 * l) * n + 7 * k;
+					const double g3 = 0.25 / (gk[q] * gk[q] * gk[q]);
+					for (int c = 0; c < 6; c++) {
+						for (int e = 0; e < 6; e++)
+							rb[c * n + e] += W * a * (mc[c] * mc[e] * u[c] * u[e] * g3 + v[c] * v[e]);
+						rb[c * n + 6] += W * a * v[c] / nn[t];
+						rb[6 * n + c] += W * a * v[c] / nn[t];
+					}
+				}
+				for (int q = 0; q < ne; q++) {
+					const int r = ei[q] - 7 * k0;
+					if (r < 0 || r >= 7 * nr) continue;
+					for (int c = 0; c < 7; c++) {
+						double *rb = B.data() + static_cast<size_t>(r + c) * n;
+						const double we = W * ev[7 * q + c];
+						for (int d = 0; d < ne; d++) {
+							double *o = rb + ei[d];
+							const double *e = ev.data() + 7 * d;
+							for (int x = 0; x < 7; x++)
+								o[x] -= we * e[x];
+						}
+					}
+				}
+			};
+			const double *w = grid[i][3].data(), *dn = corrected_dens[i].data(), *gx = grid[i][0].data(), *gy = grid[i][1].data(), *gz = grid[i][2].data();
+			for (int p = 0; p < num_grid_points[i]; p++) {
+				for (int j = 0; j < ncen; j++) {
+					const double dx = gx[p] - atom_coords[3 * j], dy = gy[p] - atom_coords[3 * j + 1], dz = gz[p] - atom_coords[3 * j + 2];
+					if (dx * dx + dy * dy + dz * dz <= constants::far_away_sq) at(j, dx, dy, dz);
+				}
+				fin();
+				if (rho0 > 0.0) add(w[p] * dn[p]);
+			}
+			for (int q = 0; core1d && q < static_cast<int>(core_r[i].size()); q++)
+				for (int l = 0; l < 110; l++) {
+					at(i, core_r[i][q] * lx[l], core_r[i][q] * ly[l], core_r[i][q] * lz[l]);
+					fin();
+					if (rho0 > 0.0) add(core_w[i][q] * lw[l]);
+				}
+			H.middleRows(7 * k0, 7 * nr) = Eigen::Map<const Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>>(B.data(), 7 * nr, n);
+		}
+		for (int k = 0; k < n / 7; k++) {
+			const double *A = ai.data() + 6 * act[k], p = f[aat[k]].second[act[k] - soff[aat[k]]];
+			for (int c = 0; c < 6; c++)
+				for (int e = 0; e < 6; e++) {
+					const int a = ci[c], b = cj[c], r = ci[e], t = cj[e];
+					H(7 * k + c, 7 * k + e) -= 0.5 * mc[e] * p * (A[f9[3 * r + a]] * A[f9[3 * b + t]] + (a != b ? A[f9[3 * r + b]] * A[f9[3 * a + t]] : 0.0));
+				}
+		}
+		H = (0.5 * (H + H.transpose())).eval();
+		dsc.resize(n);
+		for (int k = 0; k < n; k++) {
+			const double *a = al.data() + 6 * act[k / 7];
+			const int c = k % 7;
+			dsc(k) = std::sqrt(std::max(std::abs(H(k, k)), c == 6 ? 1E-3 : 1.0 / (a[dg[ci[c]]] * a[dg[cj[c]]])));
+		}
+		Hs = (H.array() / (dsc * dsc.transpose()).array()).matrix();
+		lam.resize(0);
+		gn_k = g_k.cwiseQuotient(dsc).norm();
+		return true;
+	};
+	//BFGS update of H along the accepted step while the active set holds, H+ s = g(x) - g_k: the Hessian is built once per active set
+	auto nw_up = [&](const sp_vec &x, const Eigen::VectorXd &gv) {
+		for (int j = 0; j < ncen; j++)
+			for (int s = 0; s < nshell_cache[j]; s++)
+				if ((x[j].second[s] > 1E-8) != (cmp[soff[j] + s] >= 0)) return false;
+		const Eigen::VectorXd y = g_k - gv, b = -(H * s_nw);
+		const double ys = y.dot(s_nw), sb = s_nw.dot(b);
+		if (!(ys > 0 && sb > 0)) return false;
+		H += b * b.transpose() / sb - y * y.transpose() / ys;
+		x_k = x, g_k = gv;
+		Hs = (H.array() / (dsc * dsc.transpose()).array()).matrix();
+		lam.resize(0);
+		gn_k = g_k.cwiseQuotient(dsc).norm();
+		return true;
+	};
+	auto nw_solve = [&]() {
+		const int n = static_cast<int>(Hs.rows()), na = n / 7;
+		const Eigen::VectorXd gs = g_k.cwiseQuotient(dsc);
+		//a negative definite Hessian needs no eigenvectors: the Newton step, or the dogleg from the Cauchy point towards it when it leaves the trust region; mu > 0 marks a boundary step
+		const Eigen::LLT<Eigen::MatrixXd> ll(-Hs);
+		mu = 0.0;
+		if (ll.info() == Eigen::Success) {
+			s_nw = ll.solve(gs);
+			if (s_nw.norm() > delta) {
+				const Eigen::VectorXd sc = gs * (gs.squaredNorm() / -gs.dot(Hs * gs)), p = s_nw - sc;
+				if (sc.norm() >= delta) s_nw = gs * (delta / gs.norm());
+				else {
+					const double a = p.squaredNorm(), b = sc.dot(p), c = sc.squaredNorm() - delta * delta;
+					s_nw = sc + p * ((-b + std::sqrt(b * b - a * c)) / a);
+				}
+				mu = 1.0;
+			}
+			s_nw = s_nw.cwiseQuotient(dsc);
+		}
+		else {
+			if (lam.size() != n) {
+				const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(Hs);
+				lam = es.eigenvalues(), V = es.eigenvectors(), cc = V.transpose() * gs;
+			}
+			auto yn = [&](const double m) {
+				double t = 0.0;
+				for (int k = 0; k < n; k++)
+					if (m - lam(k) > 0) t += cc(k) * cc(k) / ((m - lam(k)) * (m - lam(k)));
+				return std::sqrt(t);
+			};
+			if (!(lam(n - 1) < 0 && yn(0.0) <= delta)) {
+				double lo = std::max(lam(n - 1), 0.0), hi = lo + cc.norm() / delta;
+				for (int b = 0; b < 100; b++) {
+					const double m = 0.5 * (lo + hi);
+					if (yn(m) > delta) lo = m;
+					else hi = m;
+				}
+				mu = hi;
+			}
+			Eigen::VectorXd c(n);
+			for (int k = 0; k < n; k++)
+				c(k) = mu - lam(k) > 0 ? cc(k) / (mu - lam(k)) : 0.0;
+			s_nw = (V * c).cwiseQuotient(dsc);
+		}
+		//a small shell the full step empties while EM shrinks it as well sits on its bound N = 0: it is emptied outright and cuts no other step
+		ivec kill(na, 0);
+		int nk = 0;
+		for (int k = 0; k < na; k++) {
+			const double N = x_k[aat[k]].second[act[k] - soff[aat[k]]];
+			if (N < 0.1 && N + s_nw(7 * k + 6) < 0 && g_k(7 * k + 6) < 0)
+				kill[k] = 1, nk++, s_nw.segment(7 * k, 6).setZero(), s_nw(7 * k + 6) = -N;
+		}
+		//each other shell's step is cut on its own: alpha stays within e^-2..e^2 of its start along any direction, N above half
+		const Eigen::VectorXd s0 = s_nw;
+		double t = 1.0;
+		int kt = -1;
+		for (int k = 0; k < na; k++) {
+			if (kill[k]) continue;
+			const int j = aat[k], s = act[k] - soff[j];
+			const double *a = x_k[j].first[s].data();
+			double tk = 1.0;
+			for (int b = 0; b < 60; b++, tk *= 0.5) {
+				double lo[6], hi[6];
+				for (int e = 0; e < 6; e++)
+					lo[e] = (1 - exp(-2.0)) * a[e] + tk * s_nw(7 * k + e), hi[e] = (exp(2.0) - 1) * a[e] - tk * s_nw(7 * k + e);
+				if (pd3(lo) && pd3(hi) && tk * s_nw(7 * k + 6) >= -0.5 * x_k[j].second[s]) break;
+			}
+			s_nw.segment(7 * k, 7) *= tk;
+			if (tk < t) t = tk, kt = k;
+		}
+		pred = g_k.dot(s_nw) + 0.5 * s_nw.dot(H * s_nw);
+		if (!(pred > 0)) s_nw = t * s0, pred = g_k.dot(s_nw) + 0.5 * s_nw.dot(H * s_nw);
+		sn = s_nw.cwiseProduct(dsc).norm();
+		xn = x_k;
+		vec dqa(ncen, 0.0);
+		double dw = 0.0;
+		for (int k = 0; k < na; k++) {
+			const int j = aat[k], s = act[k] - soff[j];
+			const double *a = x_k[j].first[s].data();
+			for (int e = 0; e < 6; e++) {
+				xn[j].first[s][e] += s_nw(7 * k + e);
+				dw = std::max(dw, 0.5 * x_k[j].second[s] * std::abs(s_nw(7 * k + e)) / std::sqrt(a[dg[ci[e]]] * a[dg[cj[e]]]));
+			}
+			xn[j].second[s] += s_nw(7 * k + 6);
+			dqa[j] += s_nw(7 * k + 6);
+		}
+		double dqm = 0.0;
+		for (int j = 0; j < ncen; j++)
+			dqm = std::max(dqm, std::abs(dqa[j]));
+		nw_stop = mu == 0.0 && t == 1.0 && dqm < crit && dw < crit;
+		if (tr) *tr << "EMBIS newton: ratio " << ratio << " pred " << pred << " delta " << delta << " mu " << mu << " gnorm " << gn_k << " dq " << dqm << " t " << t << " n " << n << " emptied " << nk;
+		if (tr && lam.size()) *tr << " lmax " << lam(n - 1);
+		if (tr && kt >= 0) *tr << " cut atom " << aat[kt] << " shell " << act[kt] - soff[aat[kt]] << " N " << x_k[aat[kt]].second[act[kt] - soff[aat[kt]]] << " sN " << s0(7 * kt + 6);
+		if (tr) *tr << "\n";
+	};
+	for (; it < maxit; it++) {
 		if (sweeps) *sweeps = it + 1;
 		for (int j = 0; j < ncen; j++) {
 			std::fill(sig_pop_vector[j].first.begin(), sig_pop_vector[j].first.end(), zeros_6);
 			std::fill(sig_pop_vector[j].second.begin(), sig_pop_vector[j].second.end(), 0.0);
 		}
 		if (it == 0) file << "Starting EMBIS iterations..." << std::endl;
-		else if (tr) *tr << "EMBIS iteration: " << std::setw(4) << it << " max charge/alpha change: " << varmax << "/" << varsig << " residual: " << res << " at atom " << ra << " L: " << std::setprecision(10) << Lq << std::setprecision(6) << std::endl;
-		varmax = 0.0, varsig = 0.0, res = 0.0;
-		//one parallel region per iteration: per-thread partial sums over all grids, merged in thread order after it
-		const int nthr = omp_get_max_threads();
-		vec2 alpha_part(nthr), pop_part(nthr);
-		vec lq_part(nthr, 0.0);
+		else if (tr) *tr << "EMBIS iteration: " << std::setw(4) << it << " max charge/alpha change: " << varmax << "/" << varsig << " residual: " << res << " at atom " << ra << " dq: " << dq << " e: " << sq.e << " L: " << std::setprecision(10) << Lq << std::setprecision(6) << std::endl;
+		varmax = 0.0, varsig = 0.0, res = 0.0, dq = 0.0;
+		std::fill(lanes.begin(), lanes.end(), 0.0);
+		//the determinants do not change per point; e^(-g) lies between e^(-sqrt(l_max) r) and e^(-sqrt(l_min) r), l the eigenvalues of alpha
+		for (int k = 0; k < ncen; k++)
+			for (int shell = 0; shell < nshell_cache[k]; shell++) {
+				const double *a = copy_of_input[k].first[shell].data();
+				const double det = sqrt(a[0] * a[3] * a[5] - a[0] * a[4] * a[4] - a[3] * a[2] * a[2] - a[5] * a[1] * a[1] + 2 * a[1] * a[2] * a[4]);
+				const int s = soff[k] + shell;
+				spf[s] = det_pop_cache[k * 6 + shell] = copy_of_input[k].second[shell] * constants::INV_EIGHT_PI * det;
+				Eigen::Matrix3d m;
+				m << a[0], a[1], a[2], a[1], a[3], a[4], a[2], a[4], a[5];
+				const Eigen::Vector3d l = Eigen::SelfAdjointEigenSolver<Eigen::Matrix3d>(m, Eigen::EigenvaluesOnly).eigenvalues();
+				kmin[s] = std::sqrt(std::max(l(0), 0.0)), kmax[s] = std::sqrt(std::max(l(2), 0.0));
+			}
+		screen_chunks(ck, cb, atom_coords, soff, spf, kmin, kmax, screen, lst);
 #pragma omp parallel
 		{
-			vec rho0shell(ncen * 6, 0.0), pre(ncen * 6), arg(ncen * 6), ex(ncen * 6);
-			ivec slot(ncen * 6);
-			double tmp = 0.0, density = 0.0, rho0 = 0.0, temp_res = 0.0, r0s = 0.0, g, det, lq = 0.0;
-			int j, shell, nshell, ind;
-			double *alpha, *d_local, *pop_p;
-			vec dx(ncen * 3);
-			vec alpha_local(ncen * 36, 0.0);
-			vec pop_local(ncen * 6, 0.0);
-			vec g_cache(6 * ncen, 0.0);
-			double d_cache[6] = { 0.0 };
-			std::pair<vec2, vec> *coi;
-			// Precompute determinants for all atoms and shells - they don't change per point
-			vec det_pop_cache(ncen * 6, 0.0);
-			for (int k = 0; k < ncen; k++) {
-				nshell = nshell_cache[k];
-				coi = &copy_of_input[k];
-				for (shell = 0; shell < nshell; shell++) {
-					alpha = coi->first[shell].data();
-					det = sqrt(alpha[0] * alpha[3] * alpha[5] -
-						alpha[0] * alpha[4] * alpha[4] -
-						alpha[3] * alpha[2] * alpha[2] -
-						alpha[5] * alpha[1] * alpha[1] +
-						2 * alpha[1] * alpha[2] * alpha[4]);
-					det_pop_cache[k * 6 + shell] = coi->second[shell] * constants::INV_EIGHT_PI * det;
-				}
-			}
-			for (int i = 0; i < ncen; i++) {
-				const int end = num_grid_points[i];
+			const int no = becke ? ncen : 1;
+			vec rho(256), ex(256), gs(256), scr(256), c7(1792), own(no * 1536), og(no * 1536), od(no * 768);
+			double density, rho0, r0s, temp_res, dens_rho0_inv, *alpha, *pop_p;
+#pragma omp for schedule(dynamic, 1)
+			for (int l = 0; l < nl; l++) for (int c = l; c < nck; c += nl) {
+				const int i = ck[2 * c], p0 = ck[2 * c + 1], np = std::min(p0 + 256, num_grid_points[i]) - p0;
+				double *acc = lanes.data() + static_cast<size_t>(l) * nw;
 				//5 is the becke weight, 3 the atom weight, corrected_dens the ECP-corrected electron density, GridIndex X = 0, Y = 1, Z = 2
-				const double *b_weight = grid[i][becke ? 5 : 3].data(), *dens = corrected_dens[i].data(), *bk = (grid[i][5].size() ? grid[i][5] : grid[i][3]).data(), *gx = grid[i][0].data(), *gy = grid[i][1].data(), *gz = grid[i][2].data();
-				const int j0 = becke ? 0 : i, j1 = becke ? ncen : i + 1;
-#pragma omp for schedule(static, 16) nowait
-				for (int point = 0; point < end; point++) {
-					rho0 = 0.0;
-					std::fill(rho0shell.begin() + j0 * 6, rho0shell.begin() + j1 * 6, 0.0);
-					const double b_weight_point = b_weight[point];
-					density = b_weight_point * dens[point];
-					int n = 0;
-
-					// Pre-load grid coordinates once instead of accessing multiple times
-					const double gx_pt = gx[point];
-					const double gy_pt = gy[point];
-					const double gz_pt = gz[point];
-
-					for (j = 0; j < ncen; j++) {
-						ind = j * 3;
-						d_local = dx.data() + ind;
-						d_local[0] = gx_pt - atom_coords[ind + 0];
-						d_local[1] = gy_pt - atom_coords[ind + 1];
-						d_local[2] = gz_pt - atom_coords[ind + 2];
-						d_cache[0] = d_local[0] * d_local[0];
-						d_cache[1] = d_local[0] * d_local[1];
-						d_cache[2] = d_local[0] * d_local[2];
-						d_cache[3] = d_local[1] * d_local[1];
-						d_cache[4] = d_local[1] * d_local[2];
-						d_cache[5] = d_local[2] * d_local[2];
-						const double dist_sq = d_cache[0] + d_cache[3] + d_cache[5];
-						// Check distance squared first to avoid sqrt for far away points
-						if (dist_sq > constants::far_away_sq)
-							continue;
-
-						nshell = nshell_cache[j];
-						coi = &copy_of_input[j];
-						ind *= 2;
-						for (shell = 0; shell < nshell; shell++) {
-							alpha = coi->first[shell].data();
-							// Order here is 11, 12, 13, 21, 22, 23, 31, 32, 33
-							const double g_sq = alpha[0] * d_cache[0] +
-								alpha[3] * d_cache[3] +
-								alpha[5] * d_cache[5] +
-								2 * (alpha[1] * d_cache[1] + alpha[2] * d_cache[2] + alpha[4] * d_cache[4]);
-							// Early exit for large g_sq before sqrt
-							if (g_sq > 1764.0) // 42^2 = 1764
-								continue;
-							g = sqrt(g_sq);
-							g_cache[ind + shell] = g;
-							if (g > 42.0) // avoid vanishingly small contributions due to exp(-g) and potential overflow in exp(g)
-								continue;
-							// Cache det_pop value and check before expensive exp()
-							const double det_pop_val = det_pop_cache[ind + shell];
-							if (abs(det_pop_val) < constants::cutoff)
-								continue;
-							pre[n] = det_pop_val;
-							arg[n] = -g;
-							slot[n++] = ind + shell;
+				const double *b_weight = grid[i][becke ? 5 : 3].data() + p0, *dens = corrected_dens[i].data() + p0, *gx = grid[i][0].data() + p0, *gy = grid[i][1].data() + p0, *gz = grid[i][2].data() + p0;
+				const int j0 = becke ? 0 : i, j1 = becke ? ncen : i + 1, *ls = lst[c].data(), nls = static_cast<int>(lst[c].size());
+				std::fill(rho.begin(), rho.end(), 0.0);
+				std::fill(own.begin(), own.end(), 0.0);
+				//the chunk's shells in atom order, each over all points at once; c7 holds xx, xy, xz, yy, yz, zz and |d|^2 of the current atom
+				for (int k = 0, jl = -1; k < nls; k++) {
+					const int s = ls[k], j = sat[s], shell = s - soff[j];
+					const bool mine = j >= j0 && j < j1;
+					if (j != jl) {
+						jl = j;
+						const double ax = atom_coords[j * 3], ay = atom_coords[j * 3 + 1], az = atom_coords[j * 3 + 2];
+#pragma omp simd
+						for (int p = 0; p < np; p++) {
+							const double x = gx[p] - ax, y = gy[p] - ay, z = gz[p] - az;
+							c7[p] = x * x;
+							c7[256 + p] = x * y;
+							c7[512 + p] = x * z;
+							c7[768 + p] = y * y;
+							c7[1024 + p] = y * z;
+							c7[1280 + p] = z * z;
+							c7[1536 + p] = c7[p] + c7[768 + p] + c7[1280 + p];
 						}
+						if (mine)
+							for (int p = 0; p < np; p++) {
+								od[(j - j0) * 768 + p] = gx[p] - ax;
+								od[(j - j0) * 768 + 256 + p] = gy[p] - ay;
+								od[(j - j0) * 768 + 512 + p] = gz[p] - az;
+							}
 					}
-					//every exponential of the point in one vector loop, then summed in the order the shells were met
+					const double dp = det_pop_cache[j * 6 + shell], *a = copy_of_input[j].first[shell].data();
+					if (abs(dp) < constants::cutoff)
+						continue;
+					double *o = mine ? own.data() + ((j - j0) * 6 + shell) * 256 : scr.data(), *g2 = mine ? og.data() + ((j - j0) * 6 + shell) * 256 : gs.data();
+					//order here is 11, 12, 13, 21, 22, 23, 31, 32, 33; g^2 beyond 42^2 drops out below, the clamp only keeps exp(-g) out of the subnormals
+#pragma omp simd
+					for (int p = 0; p < np; p++) {
+						g2[p] = a[0] * c7[p] + a[3] * c7[768 + p] + a[5] * c7[1280 + p] + 2 * (a[1] * c7[256 + p] + a[2] * c7[512 + p] + a[4] * c7[1024 + p]);
+						ex[p] = -sqrt(std::min(g2[p], 1849.0));
+					}
 					if (crt_exp)
-						for (int k = 0; k < n; k++)
-							ex[k] = exp(arg[k]);
+						for (int p = 0; p < np; p++)
+							ex[p] = exp(ex[p]);
 					else
 #pragma omp simd
-						for (int k = 0; k < n; k++)
-							ex[k] = exp_kernel(arg[k]);
-					for (int k = 0; k < n; k++) {
-						tmp = pre[k] * ex[k];
-						rho0shell[slot[k]] = tmp;
-						rho0 += tmp;
-					} //We first need to finish building total rho0 before we can calculate the contributions to the sigmas and populations
+						for (int p = 0; p < np; p++)
+							ex[p] = exp_kernel(ex[p]);
+#pragma omp simd
+					for (int p = 0; p < np; p++) {
+						o[p] = c7[1536 + p] > constants::far_away_sq || g2[p] > 1764.0 ? 0.0 : dp * ex[p];
+						rho[p] += o[p];
+					}
+				}
+				for (int p = 0; p < np; p++) {
+					rho0 = rho[p];
 					if (rho0 == 0.0)
 						continue; // Avoid division by zero, if rho0 is zero, the point does not contribute to the integral
-					lq += bk[point] * dens[point] * log(rho0);
-					const double dens_rho0_inv = density / rho0;
-					for (j = j0; j < j1; j++) {
-						d_local = dx.data() + (j * 3);
-						nshell = nshell_cache[j];
-						// Reuse d_cache values instead of recalculating (they're the same as before)
-						d_cache[0] = d_local[0] * d_local[0];
-						d_cache[1] = d_local[0] * d_local[1];
-						d_cache[2] = d_local[0] * d_local[2];
-						d_cache[3] = d_local[1] * d_local[1];
-						d_cache[4] = d_local[1] * d_local[2];
-						d_cache[5] = d_local[2] * d_local[2];
-						ind = j * 6;
-						const int ind6 = j * 36;
-						pop_p = pop_local.data() + ind;
-						for (shell = 0; shell < nshell; shell++) {
-							r0s = rho0shell[ind + shell];
+					density = b_weight[p] * dens[p];
+					r0s = 0.0;
+					for (int q = 0; q < (j1 - j0) * 6; q++)
+						r0s += own[q * 256 + p];
+					acc[nw - 1] += density * r0s / rho0 * log(rho0);
+					dens_rho0_inv = density / rho0;
+					for (int j = j0; j < j1; j++) {
+						const double *dl = od.data() + (j - j0) * 768 + p;
+						const double dd[6] = { dl[0] * dl[0], dl[0] * dl[256], dl[0] * dl[512], dl[256] * dl[256], dl[256] * dl[512], dl[512] * dl[512] };
+						pop_p = acc + j * 42 + 36;
+						for (int shell = 0; shell < nshell_cache[j]; shell++) {
+							const int q = ((j - j0) * 6 + shell) * 256 + p;
+							r0s = own[q];
 							if (r0s <= constants::cutoff)
 								continue;
-							g = 1.0 / g_cache[ind + shell];
 							temp_res = dens_rho0_inv * r0s;
-							const double temp_res_g = temp_res * g;
-							alpha = alpha_local.data() + (ind6 + shell * 6);
-							alpha[0] += temp_res_g * d_cache[0];
-							alpha[1] += temp_res_g * d_cache[1];
-							alpha[2] += temp_res_g * d_cache[2];
-							alpha[3] += temp_res_g * d_cache[3];
-							alpha[4] += temp_res_g * d_cache[4];
-							alpha[5] += temp_res_g * d_cache[5];
+							const double temp_res_g = temp_res * (1.0 / sqrt(og[q]));
+							alpha = acc + j * 42 + shell * 6;
+							for (int k = 0; k < 6; k++)
+								alpha[k] += temp_res_g * dd[k];
 							pop_p[shell] += temp_res;
 						}
 					}
 				}
 			}
-			alpha_part[omp_get_thread_num()].swap(alpha_local);
-			lq_part[omp_get_thread_num()] = lq;
-			pop_part[omp_get_thread_num()].swap(pop_local);
 		}
 		Lq = 0.0;
-		for (int t = 0; t < nthr; t++) {
-			Lq += lq_part[t];
-			if (alpha_part[t].empty()) continue;
-			const double *alpha_local = alpha_part[t].data(), *pop_local = pop_part[t].data();
+		for (int l = 0; l < nl; l++) {
+			const double *acc = lanes.data() + static_cast<size_t>(l) * nw;
+			Lq += acc[nw - 1];
 			for (int j = 0; j < ncen; j++) {
 				const int nshell = nshell_cache[j];
 				for (int shell = 0; shell < nshell; shell++) {
-					const int alpha_offset = j * 36 + shell * 6;
+					const int alpha_offset = j * 42 + shell * 6;
 					double *sig_alpha = sig_pop_vector[j].first[shell].data();
-					sig_alpha[0] += alpha_local[alpha_offset + 0];
-					sig_alpha[1] += alpha_local[alpha_offset + 1];
-					sig_alpha[2] += alpha_local[alpha_offset + 2];
-					sig_alpha[3] += alpha_local[alpha_offset + 3];
-					sig_alpha[4] += alpha_local[alpha_offset + 4];
-					sig_alpha[5] += alpha_local[alpha_offset + 5];
-					sig_pop_vector[j].second[shell] += pop_local[j * 6 + shell];
+					sig_alpha[0] += acc[alpha_offset + 0];
+					sig_alpha[1] += acc[alpha_offset + 1];
+					sig_alpha[2] += acc[alpha_offset + 2];
+					sig_alpha[3] += acc[alpha_offset + 3];
+					sig_alpha[4] += acc[alpha_offset + 4];
+					sig_alpha[5] += acc[alpha_offset + 5];
+					sig_pop_vector[j].second[shell] += acc[j * 42 + 36 + shell];
 				}
 			}
 		}
@@ -1825,15 +2442,14 @@ std::vector<std::pair<vec2, vec>> make_EMBIS_tensors(
 		//back to the cycle main loop, we updated sig and pop based on information loss :)
 		for (int j = 0; j < ncen; j++)
 			Lq -= vec_sum(copy_of_input[j].second);
-		//alpha = pop adj(M) / det(M); a shell with no population or a singular M keeps its input
+		//alpha = pop adj(M) / det(M), its eigenvalues within NOS_MBIS_ANISO of the middle one: a needle or a disc can sit on the
+		//points of the angular grid and raise L without bound. A shell with no population or a singular M keeps its input
 		for (int i = 0; i < ncen; i++) {
 			for (int shell = 0; shell < constants::MBIS_function[wavy.get_atom_charge(i)]; shell++) {
 				double *s = sig_pop_vector[i].first[shell].data();
 				const double *a_in = copy_of_input[i].first[shell].data(), p = sig_pop_vector[i].second[shell];
 				const double D = s[0] * s[3] * s[5] - s[0] * s[4] * s[4] - s[3] * s[2] * s[2] - s[5] * s[1] * s[1] + 2 * s[1] * s[2] * s[4];
-				if (!(D > 0) || !(p > 0))
-					for (int n = 0; n < 6; n++) s[n] = a_in[n];
-				else {
+				if (D > 0 && p > 0) {
 					const double m[6] = { s[0], s[1], s[2], s[3], s[4], s[5] }, f = p / D;
 					//                0   1   2   X   3   4   X   X   5
 					// Order here is 11, 12, 13, 21, 22, 23, 31, 32, 33
@@ -1844,15 +2460,19 @@ std::vector<std::pair<vec2, vec>> make_EMBIS_tensors(
 					s[4] = (m[2] * m[1] - m[0] * m[4]) * f;
 					s[5] = (m[0] * m[3] - m[1] * m[1]) * f;
 				}
+				if (!(D > 0) || !(p > 0) || !sym3_clip(s, lr))
+					for (int n = 0; n < 6; n++) s[n] = a_in[n];
 				for (int n = 0; n < 6; n++)
 					varsig = std::max(varsig, std::abs(s[n] - a_in[n]));
 			}
 			charges[i] = wavy.get_atom_charge(i) - vec_sum(sig_pop_vector[i].second);
 			varmax = std::max(varmax, std::abs(charges[i] - last_charges[i]));
-			err_checkf(std::isfinite(charges[i]), "EMBIS diverged: the charge of atom " + std::to_string(i) + " is not finite", file);
+			dq = std::max(dq, std::abs(vec_sum(sig_pop_vector[i].second) - vec_sum(copy_of_input[i].second)));
 			if (debug)
 				file << "Atom " << std::setw(3) << i << " charge: " << charges[i] << "\n";
 		}
+		//a shell collapsing to a point (alpha -> inf) can overflow on a coarse angular grid: stop and fall back to the best iterate
+		if (!std::isfinite(vec_sum(charges) + Lq + varsig)) break;
 		//res as in MBIS, on the 110 Lebedev directions times the radial grid: a shell is dp exp(-r q) with q = sqrt(u^T alpha u)
 #pragma omp parallel for schedule(dynamic,1)
 		for (int i = 0; i < ncen; i++) {
@@ -1880,10 +2500,13 @@ std::vector<std::pair<vec2, vec>> make_EMBIS_tensors(
 		}
 		for (int i = 0; i < ncen; i++)
 			if (l1[i] > res) res = l1[i], ra = i;
+		if (!std::isfinite(vec_sum(l1))) break;
+		if (res < best_res) best = sig_pop_vector, best_q = charges, best_res = res, best_it = it;
 		//matrix log of alpha (positive definite after the step) and population of every shell, weighed and tested as in MBIS
 		vec xo;
-		bool test = mix == 0;
-		if (mix > 0) {
+		bool test = mix == 0, off = false, nwx = false;
+		nw_stop = false;
+		if (mix > 0 && !nw_active) {
 			vec x, f, w;
 			ivec kind;
 			double l[6];
@@ -1899,10 +2522,55 @@ std::vector<std::pair<vec2, vec>> make_EMBIS_tensors(
 					kind.insert(kind.end(), 6, p > 1E-8 ? 0 : 2);
 					kind.push_back(p > 1E-8 ? 1 : 2);
 				}
-			test = sq.step(x, f, w, Lq, kind, xo);
+			test = sq.step(x, f, w, Lq, res, kind, xo, ltol);
+			off = sq.rej;
+			if (newton && !becke && !nw_dead && !sq.rej && (res < 1E-2 || it >= ngate)) {
+				if (nw_at(copy_of_input, sig_pop_vector)) {
+					L_k = Lq, delta = 1.0, nrej = 0, ratio = 0.0;
+					nw_solve();
+					nw_active = true, test = false, nwx = true;
+				}
+				else nw_dead = true;
+			}
 		}
-		if (or_test ? varmax < crit || varsig < crit : test && (sq.e * res < crit || (res < 10 * crit && it - it_ref >= 100 && Lq - L_ref < lstall))) {
+		else if (mix > 0) {
+			//the rise of L along the step by the trapezoid rule on the moment gradient, as in make_MBIS_vectors; near the maximum
+			//the grid sum of L is noisier than that, so it only vetoes a step that leaves it 10 ltol below the last accepted point
+			const Eigen::VectorXd gv = nw_g(copy_of_input, sig_pop_vector);
+			const double gn = gv.cwiseQuotient(dsc).norm();
+			ratio = pred > 0 ? 0.5 * (g_k + gv).dot(s_nw) / pred : 0.0;
+			if (Lq >= L_k - 10 * ltol && ((pred > 0 && ratio >= 0.1) || (Lq >= L_k - ltol && gn < gn_k))) {
+				if (pred > 0 && ratio > 0.75 && sn > 0.9 * delta) delta = std::min(2 * delta, 10.0);
+				else if (pred > 0 && ratio < 0.25) delta = 0.25 * sn;
+				nrej = 0, L_k = Lq;
+				if ((ratio >= 0.5 && nw_up(copy_of_input, gv)) || nw_at(copy_of_input, sig_pop_vector)) nw_solve();
+				else xn = copy_of_input, nw_active = false, nw_dead = true, sq = squarem();
+			}
+			else {
+				nrej++, delta = 0.25 * sn, off = true;
+				if (delta < 1E-6 || nrej >= 4)
+					xn = x_k, nw_active = false, nw_dead = true, sq = squarem();
+				else nw_solve();
+			}
+			test = false, nwx = true;
+		}
+		//the charge drift stop of MBIS
+		if (!off) {
+			std::copy(charges.begin(), charges.end(), qh.begin() + (nq % (qwin + 1)) * (ncen + 1));
+			qh[(nq % (qwin + 1)) * (ncen + 1) + ncen] = Lq;
+			const int q0 = ((nq + 1) % (qwin + 1)) * (ncen + 1);
+			double qd = nq < qwin ? 1.0 : 0.0, dl = 0.0;
+			for (int i = 0; nq >= qwin && i < ncen; i++)
+				qd = std::max(qd, std::abs(charges[i] - qh[q0 + i]));
+			for (int k = 0; nq >= qwin && k <= qwin; k++)
+				dl = std::max(dl, std::abs(qh[k * (ncen + 1) + ncen] - qh[q0 + ncen]));
+			qhold = qd < qtol && dl < ltol ? qhold + 1 : 0, nq++;
+		}
+		if (test) qok = qstop && res < 1E-3 && it - it_ref >= 6 && sq.e * dq < crit ? qok + 1 : 0;
+		if (or_test ? varmax < crit || varsig < crit : (qstop && qhold >= 3) || nw_stop || (test && (sq.e * res < crit || qok >= 2 || (res < 10 * crit && it - it_ref >= 100 && Lq - L_ref < lstall)))) {
 			if (tr) *tr << "EMBIS converged after " << it << " iterations\n";
+			for (int i = 0; tr && i < ncen; i++)
+				*tr << "EMBIS charge " << i << ": " << std::setprecision(10) << charges[i] << std::setprecision(6) << "\n";
 			const std::streamsize pr = file.precision();
 			file << "EMBIS converged with max charge change: " << std::scientific << varmax << ", max alpha change: " << varsig << ", residual: " << res << std::fixed << std::setprecision(7) << " and L: " << Lq << std::setprecision(pr) << std::endl;
 			file << "Promolecular charges:\n";
@@ -1913,17 +2581,27 @@ std::vector<std::pair<vec2, vec>> make_EMBIS_tensors(
 		}
 		if (test && it - it_ref >= 100)
 			L_ref = Lq, it_ref = it;
-		copy_of_input = sig_pop_vector;
-		for (int j = 0, t = 0; mix > 0 && j < ncen; j++)
+		copy_of_input = nwx ? xn : sig_pop_vector;
+		for (int j = 0, t = 0; mix > 0 && !nwx && j < ncen; j++)
 			for (int shell = 0; shell < nshell_cache[j]; shell++, t += 7) {
 				sym3_map(xo.data() + t, copy_of_input[j].first[shell].data(), false);
 				copy_of_input[j].second[shell] = xo[t + 6];
 			}
+		for (int j = 0; j < ncen; j++)
+			for (int shell = 0; shell < nshell_cache[j]; shell++)
+				sym3_clip(copy_of_input[j].first[shell].data(), lr);
 		last_charges = charges;
 
 	}
 	const std::streamsize pr = file.precision();
-	file << "EMBIS NOT converged after " << maxit << " iterations with max charge change: " << std::scientific << varmax << ", max alpha change: " << varsig << ", residual: " << res << std::fixed << std::setprecision(7) << " and L: " << Lq << std::setprecision(pr) << std::endl << "Returning last iteration results." << std::endl << "BE CAREFUL WITH THESE RESULTS, THEY MIGHT NOT BE RELIABLE!" << std::endl;
+	file << "EMBIS NOT converged after " << it << " iterations with max charge change: " << std::scientific << varmax << ", max alpha change: " << varsig << ", residual: " << res << std::fixed << std::setprecision(7) << " and L: " << Lq << std::setprecision(pr) << std::endl;
+	if (!best.empty()) {
+		sig_pop_vector = best, charges = best_q;
+		file << "Returning the iterate with the lowest residual: iteration " << best_it << ", residual " << std::scientific << best_res << std::fixed << std::endl;
+	}
+	file << "BE CAREFUL WITH THESE RESULTS, THEY MIGHT NOT BE RELIABLE!" << std::endl;
+	for (int i = 0; tr && i < ncen; i++)
+		*tr << "EMBIS charge " << i << ": " << std::setprecision(10) << charges[i] << std::setprecision(6) << "\n";
 	return sig_pop_vector;
 }
 

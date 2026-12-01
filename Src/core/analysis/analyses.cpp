@@ -137,12 +137,18 @@ static int run_partition(options& opt, const char*, std::ostream&)
 	config.accuracy = opt.accuracy;
 	config.partition_type = opt.partition_type;
 	config.debug = opt.debug;
+	config.balanced = true;
 	GridManager grids(config);
 	ivec atoms(w.get_ncen());
 	iota(atoms.begin(), atoms.end(), 0);
+	vector<_time_point> tp{ get_time() };
+	svec td;
 	grids.setup3DGridsForMolecule(w, atoms);
+	grids.addTimingInfoToVecs(tp, td);
 	const PartitionResults charges = grids.calculatePartitionedCharges(w);
 	const vec2 Q = grids.calculatePartitionedMultipoles(w, 2);
+	tp.push_back(get_time());
+	td.push_back("charges and multipoles");
 	int s = PartitionResults::S_HIRSH;
 	switch (opt.partition_type) {
 	case PartitionType::Becke: s = PartitionResults::S_BECKE; break;
@@ -193,6 +199,7 @@ static int run_partition(options& opt, const char*, std::ostream&)
 		<< ": label, x y z [Angstrom], charge [e], dipole x y z [e bohr], quadrupole xx yy zz xy xz yz [e bohr^2]; molecular dipole "
 		<< fixed << setprecision(6) << D[0] << " " << D[1] << " " << D[2] << " [e bohr], " << Dn * debye << " Debye\n" << rows.str();
 	cout << "wrote " << out.string() << endl;
+	if (!opt.no_date) write_timing_to_file(cout, tp, td);
 	return 0;
 }
 
