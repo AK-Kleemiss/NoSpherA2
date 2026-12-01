@@ -55,6 +55,8 @@ if (-not $env:VSCMD_VER) {
 	cmd /c "`"$vs\VC\Auxiliary\Build\vcvarsall.bat`" $varch >nul && set" | ForEach-Object { if ($_ -match '^([^=]+)=(.*)$') { Set-Item -Path "env:$($matches[1])" -Value $matches[2] } }
 	if (-not $env:VSCMD_VER) { Fail "vcvarsall.bat $varch did not set up the environment" }
 }
+#cargo build scripts (metatensor-sys) look cmake up on PATH
+$env:PATH = "$(Split-Path $cmake);$env:PATH"
 & $cmake -P scripts/BootstrapMicromamba.cmake
 Check 'dependency bootstrap'
 & $cmake --preset $Preset

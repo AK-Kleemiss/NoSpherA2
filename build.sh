@@ -46,6 +46,8 @@ if [ ! -x "$cmake" ]; then
 	"$mm" create -y -p "$root/.mambaenv/tools" -r "$root/.mambaenv/root" -c conda-forge 'cmake>=3.29,<4'
 	[ -x "$cmake" ] || fail "no cmake at $cmake after micromamba create"
 fi
+#cargo build scripts (metatensor-sys) look cmake up on PATH
+export PATH="$root/.mambaenv/tools/bin:$PATH"
 "$cmake" -P scripts/BootstrapMicromamba.cmake
 "$cmake" --preset "$preset"
 "$cmake" --build --preset "$preset"
