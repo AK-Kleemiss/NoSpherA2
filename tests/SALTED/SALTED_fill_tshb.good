@@ -90,8 +90,8 @@ Reading:                                  "Co110.cif" done!
 !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
 !!! WARNING: 7 atom(s) are NOT described by the SALTED model but by spherical (Thakkar) densities
 !!! their form factors are IAM quality; use a model that covers these elements and environments
-!!! atoms (charge): Co(+0.634) F21(+0.000) F22(+0.000) F23(+0.000) F11(+0.000) F12(+0.000)
-!!!       F13(+0.000)
+!!! atoms (charge): Co(+0.634) F21(-0.206) F22(-0.154) F23(-0.199) F11(-0.187) F12(-0.153)
+!!!       F13(-0.144)
 !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
 Wrote experimental.tshb: 49 atom(s), 7 of them spherical
 Writing tsc file...  ... done!

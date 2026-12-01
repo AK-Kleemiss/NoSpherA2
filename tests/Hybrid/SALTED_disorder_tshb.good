@@ -73,7 +73,7 @@ Reading:                                    "ZP2.cif" done!
 !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
 !!! WARNING: 2 atom(s) are NOT described by the SALTED model but by spherical (Thakkar) densities
 !!! their form factors are IAM quality; use a model that covers these elements and environments
-!!! atoms (charge): F11(+0.000) F12(+0.000)
+!!! atoms (charge): F11(-0.210) F12(-0.215)
 !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
 WARNING: Not all species in the structure are known to the model. The following species are not known: F
 Using "model.salted" for the prediction
@@ -133,7 +133,7 @@ Reading:                                    "ZP2.cif" done!
 !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
 !!! WARNING: 2 atom(s) are NOT described by the SALTED model but by spherical (Thakkar) densities
 !!! their form factors are IAM quality; use a model that covers these elements and environments
-!!! atoms (charge): F21(+0.000) F22(+0.000)
+!!! atoms (charge): F21(-0.211) F22(-0.224)
 !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
 Wrote experimental.tshb: 50 atom(s), 4 of them spherical
 Writing tsc file...  ... done!
