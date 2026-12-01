@@ -129,6 +129,7 @@ WFN::WFN(const occ::qm::Wavefunction &occ_WF, bool from_file) : WFN()
 	basis_set_name = occ_WF.basis.name();
 	has_ECPs = occ_WF.basis.have_ecps();
 	charge = occ_WF.charge();
+	total_energy = occ_WF.energy.total;
 	const occ::Mat3N atom_positions = occ_WF.positions();
 	//OCC's nuclear charge is Z minus the ECP core: the atom keeps Z and the core goes to its ECP count, as in the fchk reader
 	for (long i = 0; i < occ_WF.atoms.size(); i++) {
