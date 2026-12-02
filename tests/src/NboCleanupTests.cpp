@@ -4,17 +4,28 @@
 #include "core/base/constants.h"
 #include "core/wfn/wfn_class.h"
 
-#include <Eigen/Dense>
 #include <bit>
 #include <cstring>
 #include <random>
 
-//to_eigen / to_dmatrix as nao_eigen.h had them (the NBO code no longer copies to Eigen, so the header is gone and the
+//to_eigen / to_dmatrix as nao_eigen.h had them (the NBO code no longer copies to a second matrix type, so the header is gone and the
 //pair lives on here) against frozen copies of the anonymous-namespace helpers they replaced (master d624d8c4: nbo.cpp,
 //nrt.cpp's to_eigen is the same text, and nao.cpp), compared bit for bit.
 
 namespace {
-	using Eigen::MatrixXd;
+	//plain column-major matrix standing in for the Eigen one these helpers were written against
+	struct MatrixXd {
+		int r = 0, c = 0;
+		std::vector<double> v;
+		MatrixXd(const int rows, const int cols) : r(rows), c(cols), v(static_cast<size_t>(rows) * cols) {}
+		int rows() const { return r; }
+		int cols() const { return c; }
+		size_t size() const { return v.size(); }
+		double* data() { return v.data(); }
+		const double* data() const { return v.data(); }
+		double& operator()(const int i, const int j) { return v[static_cast<size_t>(j) * r + i]; }
+		double operator()(const int i, const int j) const { return v[static_cast<size_t>(j) * r + i]; }
+	};
 	MatrixXd to_eigen(const dMatrix2& m)
 	{
 		const int r = static_cast<int>(m.extent(0)), c = static_cast<int>(m.extent(1));

@@ -11,6 +11,7 @@
 #include "core/properties/cube.h"
 #include "core/base/npy.h"
 #include "core/base/nos_math.h"
+#include "core/base/dense_la.h"
 #include "core/NoSpherA2.h"
 #include "core/wfn/wfn_dusk.h"
 #include <nlohmann/json.hpp>
@@ -2518,7 +2519,6 @@ TEST(SaltedFchkPredictorTests, KernelNoveltySplitIsTheLinearResidualAtZeta1)
 {
 	equicomb_set_gpu(false);
 	const auto root = nos_test_repo_root() / "tests", model = root / "SALTED" / "Model" / "model.salted";
-	using rmat = Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>;
 	for (const auto& ref : novelty_refs)
 	{
 		const auto rows = novelty_of(root / ref.xyz, model);
@@ -2528,14 +2528,16 @@ TEST(SaltedFchkPredictorTests, KernelNoveltySplitIsTheLinearResidualAtZeta1)
 		for (int a = 0; a < (int)rows.size(); a++)
 		{
 			const dMatrix2& F = d.F.at(rows[a].element);
-			const Eigen::Map<const rmat> Fm(F.data(), F.extent(0), F.extent(1));
-			const Eigen::VectorXd p = Eigen::Map<const rmat>(d.p.data(), d.p.extent(0), nf).row(a).transpose();
-			const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(Fm * Fm.transpose());
-			Eigen::VectorXd y = es.eigenvectors().transpose() * (Fm * p);
-			for (int j = 0; j < (int)y.size(); j++) y[j] = es.eigenvalues()[j] > 1e-10 ? y[j] / es.eigenvalues()[j] : 0.0;
-			const Eigen::VectorXd r = p - Fm.transpose() * (es.eigenvectors() * y);
+			const vec p = la::col(la::transposed(la::block(d.p, a, 0, 1, nf)), 0);
+			vec w;
+			dMatrix2 V;
+			ASSERT_TRUE(la::sym_eig(la::mm(F, F, false, true), w, V));
+			vec y = la::mv(V, la::mv(F, p), true);
+			for (int j = 0; j < (int)y.size(); j++) y[j] = w[j] > 1e-10 ? y[j] / w[j] : 0.0;
+			const vec r = la::axpby(1.0, p, -1.0, la::mv(F, la::mv(V, y), true));
+			const double pp = la::norm2(p);
 			std::map<std::string, double> rc;
-			for (int f = 0; f < nf; f++) rc[d.channel[f]] += r[f] * r[f] / p.squaredNorm();
+			for (int f = 0; f < nf; f++) rc[d.channel[f]] += r[f] * r[f] / pp;
 			EXPECT_EQ(rows[a].split.size(), rc.size());
 			for (const auto& [c, v] : rows[a].split) EXPECT_NEAR(v.second, rc[c], 1e-10) << ref.xyz << " atom " << a << " " << c;
 		}
