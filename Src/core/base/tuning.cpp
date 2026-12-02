@@ -83,7 +83,7 @@ static const std::vector<std::pair<std::string, std::string>> documented_knobs =
 	{"NOS_MBIS_CRIT=<c>", "1e-5"},
 	{"NOS_MBIS_MIX=<m>", "1"},
 	{"NOS_MBIS_LTOL=<l>", "1e-4"},
-	{"NOS_MBIS_MAXIT=<n>", "2000"},
+	{"NOS_MBIS_MAXIT=<n>", "500"},
 	{"NOS_MBIS_LSTALL=<l>", "1e-7"},
 	{"NOS_MBIS_START=<f>", "1"},
 	{"NOS_MBIS_OR", "off"},

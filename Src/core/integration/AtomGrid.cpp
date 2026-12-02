@@ -1268,7 +1268,7 @@ std::vector<std::pair<vec, vec>> make_MBIS_vectors(
 {
 	using sp_vec = std::vector<std::pair<vec, vec>>;
 	const double crit = tuning_or(tuning("NOS_MBIS_CRIT"), crit0), f0 = tuning_or(tuning("NOS_MBIS_START"), 1.0);
-	const int mix = static_cast<int>(tuning_or(tuning("NOS_MBIS_MIX"), mix0)), maxit = static_cast<int>(tuning_or(tuning("NOS_MBIS_MAXIT"), 2000));
+	const int mix = static_cast<int>(tuning_or(tuning("NOS_MBIS_MIX"), mix0)), maxit = static_cast<int>(tuning_or(tuning("NOS_MBIS_MAXIT"), 500));
 	const double lstall = tuning_or(tuning("NOS_MBIS_LSTALL"), 1E-7), ltol = tuning_or(tuning("NOS_MBIS_LTOL"), 1E-4);
 	const int max_reseed = static_cast<int>(tuning_or(tuning("NOS_MBIS_RESEED"), 0));
 	const double merge = tuning_or(tuning("NOS_MBIS_MERGE"), 0.3), qtol = tuning_or(tuning("NOS_MBIS_QTOL"), std::min(5E-4, 50 * crit));
@@ -1891,7 +1891,7 @@ std::vector<std::pair<vec2, vec>> make_EMBIS_tensors(
 {
 	using sp_vec = std::vector<std::pair<vec2, vec>>;
 	const double crit = tuning_or(tuning("NOS_MBIS_CRIT"), crit0), f0 = tuning_or(tuning("NOS_MBIS_START"), 1.0);
-	const int mix = static_cast<int>(tuning_or(tuning("NOS_MBIS_MIX"), mix0)), maxit = static_cast<int>(tuning_or(tuning("NOS_MBIS_MAXIT"), 2000));
+	const int mix = static_cast<int>(tuning_or(tuning("NOS_MBIS_MIX"), mix0)), maxit = static_cast<int>(tuning_or(tuning("NOS_MBIS_MAXIT"), 500));
 	const double lstall = tuning_or(tuning("NOS_MBIS_LSTALL"), 1E-7), ltol = tuning_or(tuning("NOS_MBIS_LTOL"), 1E-4);
 	const bool or_test = tuning("NOS_MBIS_OR") != nullptr, qstop = mix > 0 && tuning("NOS_MBIS_NOQSTOP") == nullptr;
 	const double qtol = tuning_or(tuning("NOS_MBIS_QTOL"), std::min(5E-4, 50 * crit));
