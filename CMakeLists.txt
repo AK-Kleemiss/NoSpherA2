@@ -791,6 +791,14 @@ install(
     USE_SOURCE_PERMISSIONS
     COMPONENT Runtime
 )
+#DUSK's basis sets next to the executable: -eqc_basis finds them there (eqc::use_packaged_basis_dir)
+install(
+    DIRECTORY
+        "${DUSK_BASIS_DIR}/"
+    DESTINATION
+        "${CMAKE_INSTALL_BINDIR}/basis"
+    COMPONENT Runtime
+)
 
 
 #the shared library carries the code; app/ is its launcher (Android: one static exe)

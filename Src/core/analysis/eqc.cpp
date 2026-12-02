@@ -12,6 +12,17 @@
 
 namespace eqc
 {
+	bool use_packaged_basis_dir(const std::filesystem::path &exe_dir)
+	{
+		const char *env = std::getenv("DUSK_BASIS_DIR");
+		if (env && *env) return false;
+		std::error_code ec;
+		const std::filesystem::path dir = exe_dir / "basis";
+		if (!std::filesystem::is_directory(dir, ec)) return false;
+		dusk::set_basis_directory(dir);
+		return true;
+	}
+
 	double covalency(const double x, const double v)
 	{
 		if (x < 0.0) return 100.0 * std::abs(x) / (std::abs(v) + std::abs(x));

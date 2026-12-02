@@ -41,3 +41,11 @@ TEST(Eqc, NuclearRepulsionSumsPairs)
 	const double V = eqc::nuclear_repulsion({ 6, 1, 2 }, { {0, 0, 0}, {3, 0, 0}, {0, 4, 0} });
 	EXPECT_NEAR(V, 6.0 / 3.0 + 12.0 / 4.0 + 2.0 / 5.0, 1e-14);
 }
+
+//A packaged build keeps DUSK's basis sets in <exe_dir>/basis; the source tree's dusk/data has the same layout
+TEST(Eqc, PackagedBasisDirIsUsedOnlyWhenPresentAndUnconfigured)
+{
+	EXPECT_FALSE(eqc::use_packaged_basis_dir(std::filesystem::temp_directory_path() / "nos_no_such_exe_dir"));
+	const bool env_set = std::getenv("DUSK_BASIS_DIR") != nullptr && *std::getenv("DUSK_BASIS_DIR") != 0;
+	EXPECT_EQ(eqc::use_packaged_basis_dir(nos_test_repo_root() / "dusk" / "data"), !env_set);
+}

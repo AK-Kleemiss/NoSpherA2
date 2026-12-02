@@ -26,6 +26,13 @@
 #include "ccsd_density.h"
 #include "tshb_block.h"
 #include <future>
+#ifdef _WIN32
+#include <windows.h>
+#elif defined(__APPLE__)
+#include <mach-o/dyld.h>
+#else
+#include <unistd.h>
+#endif
 #ifdef NOSPHERA2_USE_GPU
 #include "grid_gpu.h"
 #include "aux_density_gpu.h"
@@ -123,6 +130,26 @@ static double process_age_s()
 #endif
 }
 
+//Directory of the running executable, empty when the OS does not say
+static std::filesystem::path executable_dir()
+{
+	std::error_code ec;
+#ifdef _WIN32
+	std::wstring buf(32768, L'\0');
+	buf.resize(GetModuleFileNameW(nullptr, buf.data(), static_cast<DWORD>(buf.size())));
+	if (buf.empty()) return {};
+	return std::filesystem::path(buf).parent_path();
+#elif defined(__APPLE__)
+	uint32_t n = 0;
+	_NSGetExecutablePath(nullptr, &n);
+	std::string buf(n, '\0');
+	if (_NSGetExecutablePath(buf.data(), &n) != 0) return {};
+	return std::filesystem::weakly_canonical(buf.c_str(), ec).parent_path();
+#else
+	return std::filesystem::read_symlink("/proc/self/exe", ec).parent_path();
+#endif
+}
+
 //Wrapper so an exception from deep inside a file parser reports instead of fail-fast
 int run_app(int argc, char **argv)
 {
@@ -139,6 +166,8 @@ int run_app(int argc, char **argv)
 	};
 	try
 	{
+		const std::filesystem::path exe_dir = executable_dir();
+		if (!exe_dir.empty()) eqc::use_packaged_basis_dir(exe_dir);
 		return run_app_impl(argc, argv);
 	}
 	//exit() inside the DLL; the message is already in the log
