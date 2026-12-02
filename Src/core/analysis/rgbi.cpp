@@ -673,6 +673,10 @@ namespace {
 			if (capped_iterations > 0)
 				o.max_iterations = capped_iterations;
 		}
+#if !defined(__APPLE__) && !defined(NSA2_OPENBLAS)
+		//The pin covers MKL too: threaded gemms round differently from the sequential ones MKL runs inside the warm pass.
+		struct mkl_pin { int before; ~mkl_pin() { if (before >= 0) mkl_set_num_threads_local(before); } } pin{ free_atom_pinning_disabled() ? -1 : mkl_set_num_threads_local(1) };
+#endif
 		dusk::Molecule mol;
 		mol.atoms.push_back({ effective_atomic_number, { 0.0, 0.0, 0.0 } });
 		mol.multiplicity = multiplicity;
