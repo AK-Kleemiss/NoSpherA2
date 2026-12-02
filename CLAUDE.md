@@ -8,7 +8,7 @@ NoSpherA2 is a C++ CLI tool that generates `.tsc` non-spherical scattering-facto
 
 ## Current Build System
 
-The active build system is CMake/Ninja with presets. The top-level CMake project owns dependency configuration for `bite`, `dusk`, `mdspan`, `featomic`, the fetched Eigen, nlohmann_json and libxc, Intel MKL or Apple Accelerate/OpenMP, the basis-set converter, the core library, the CLI app, and optional tests/DLL targets.
+The active build system is CMake/Ninja with presets. The top-level CMake project owns dependency configuration for `bite`, `dusk`, `mdspan`, `featomic`, the fetched nlohmann_json and libxc, Intel MKL or Apple Accelerate/OpenMP, the basis-set converter, the core library, the CLI app, and optional tests/DLL targets.
 
 Bootstrap the local micromamba toolchain before configuring a fresh checkout:
 
@@ -237,7 +237,7 @@ code outside the target writes `core/<folder>/<file>`. The root keeps the CLI fr
 ## Dependency and Linking Notes
 
 - The top-level project consumes the submodules (`bite`, `dusk`, `mdspan`, `featomic`) with `add_subdirectory` and fetches
-  Eigen 3.4.0 (5.0.1 for MSVC ARM64), nlohmann_json 3.11.3 and libxc 6.2.2 with `FetchContent`. oneTBB, spdlog and toml++
+  nlohmann_json 3.11.3 and libxc 6.2.2 with `FetchContent`. oneTBB, spdlog and toml++
   are gone; the `-occ` input is read by a small TOML subset reader in `ccsd_density.cpp`.
 - DUSK is the quantum-chemistry dependency and BITE its integral library. Check whether they already provide the needed
   functionality before implementing new logic in `Src/core`; what NoSpherA2 refuses "until DUSK has it" (ccsd(t), MP3/MP4,
@@ -685,9 +685,9 @@ kept only as history.
 Known fixed areas from June 2026:
 
 1. `alanine_integrated_occ` passes in-process in Release and Debug.
-2. `IntegralEngineDF::~IntegralEngineDF()` clears Eigen buffers before libcint engines are destroyed.
+2. `IntegralEngineDF::~IntegralEngineDF()` clears its buffers before libcint engines are destroyed.
 3. oneTBB is deployed shared; `tbbmalloc_proxy` is not linked.
-4. MSBuild instruction-set selection follows `NOS_AVX` to keep Eigen ABI consistent.
+4. MSBuild instruction-set selection follows `NOS_AVX` to keep the ABI consistent.
 5. Parallel three-center libcint scratch buffers avoid heap corruption under vstest.
 6. `fchk_conversion` writes and compares `log.fchk` and handles restricted/beta coefficients, CMO bounds, virtual orbitals, and G shells.
 7. `Hybrid_mode` Debug vstest passes after the restricted `read_gbw` coefficient-span fix and Debug CRT dialog suppression.

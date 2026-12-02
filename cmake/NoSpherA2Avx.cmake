@@ -2,7 +2,7 @@
 include_guard(GLOBAL)
 
 # Vector instruction policy. bite, dusk and NoSpherA2 MUST be built with the same
-# setting: Eigen object layouts differ between AVX and non-AVX builds.
+# setting: object layouts and ABI-visible alignment differ between AVX and non-AVX builds.
 #   NOS_AVX=ON   build with AVX
 #   NOS_AVX=OFF  SSE4.2 only — the compatibility build, used by CI and for binaries handed out
 #   unset        honor the NOS_AVX environment variable, else detect the host (AVX, then AVX2 + FMA)
