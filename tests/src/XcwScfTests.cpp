@@ -214,8 +214,8 @@ namespace {
 		fit_quality cryst_crit() const override {
 			return { sf.criterion(false), sf.quality_criteria.GooF2, sf.quality_criteria.R1, sf.criterion(true), sf.quality_criteria.R1_all, sf.quality_criteria.wR2, sf.quality_criteria.wR2_all };
 		}
-		void perturbation_matrix(Mat& perturb, const bool unrestricted, const double, const bool) override { sf.perturbation(perturb, unrestricted, log); }
-		Mat perturbation_matrix_response(const dMatrix2& dD_eff, const double lambda) override { return sf.perturbation_response(dD_eff, lambda); }
+		void perturbation_matrix(dMatrix2& perturb, const bool unrestricted, const double, const bool) override { sf.perturbation(perturb, unrestricted, log); }
+		dMatrix2 perturbation_matrix_response(const dMatrix2& dD_eff, const double lambda) override { return sf.perturbation_response(dD_eff, lambda); }
 		void save_F_calc() override { sf.save_F_calc(); }
 		void restore_F_calc() override { sf.restore_F_calc(); }
 	};

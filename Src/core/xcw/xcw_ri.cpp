@@ -9,24 +9,29 @@
 //XCW's per-atom form factors from an RI fit of rho(D) instead of the grid weights, see structure_factors::xcw_ri
 namespace {
 	//real spherical harmonics as bite's spherical functions carry them, the convention of its integrals: a raw
-	//one-primitive shell e^(-r^2) at the origin on the unit sphere, times e; rows m, columns the directions
-	Mat bite_ylm(const int l, const Mat3N& dirs)
+	//one-primitive shell e^(-r^2) at the origin on the unit sphere, times e; dirs x, y, z per direction, rows the
+	//directions, columns m (row-major, as bite writes the values)
+	dMatrix2 bite_ylm(const int l, const vec& dirs)
 	{
 		const bite::Basis b({ bite::Shell{ l, { 0.0, 0.0, 0.0 }, { 1.0 }, { 1.0 } } }, bite::Angular::Spherical, bite::Normalization::Raw);
-		Mat Y(2 * l + 1, dirs.cols());
-		bite::ao_values(b, dirs.cols(), dirs.data(), 0, Y.data());
-		return Y * std::exp(1.0);
+		const size_t nd = dirs.size() / 3;
+		dMatrix2 Y(nd, 2 * l + 1);
+		bite::ao_values(b, nd, dirs.data(), 0, Y.data());
+		la::scale(Y, std::exp(1.0));
+		return Y;
 	}
 
-	Mat3N unit(const vec& x, const vec& y, const vec& z, vec& r)
+	//the unit vectors of the points, x, y, z per point; r their lengths
+	vec unit(const vec& x, const vec& y, const vec& z, vec& r)
 	{
 		const int n = static_cast<int>(x.size());
-		Mat3N d(3, n);
+		vec d(3 * static_cast<size_t>(n));
 		r.resize(n);
 		for (int p = 0; p < n; p++) {
+			double* dp = d.data() + 3 * static_cast<size_t>(p);
 			r[p] = std::sqrt(x[p] * x[p] + y[p] * y[p] + z[p] * z[p]);
-			if (r[p] > 0.0) { d(0, p) = x[p] / r[p]; d(1, p) = y[p] / r[p]; d(2, p) = z[p] / r[p]; }
-			else { d(0, p) = 0.0; d(1, p) = 0.0; d(2, p) = 1.0; }
+			if (r[p] > 0.0) { dp[0] = x[p] / r[p]; dp[1] = y[p] / r[p]; dp[2] = z[p] / r[p]; }
+			else { dp[0] = 0.0; dp[1] = 0.0; dp[2] = 1.0; }
 		}
 		return d;
 	}
@@ -78,29 +83,37 @@ void structure_factors::setup_ri(const bite::Basis& ao, const bite::Basis& aux, 
 	//(mu nu|P) = (nu mu|P): bite's store keeps mu >= nu only, (P, mu (mu + 1) / 2 + nu) read column-major, half the
 	//square; NOSPHERA2_XCW_RI_FULL keeps the square, (P, mu n + nu)
 	XR.packed = tuning("NOSPHERA2_XCW_RI_FULL") == nullptr;
-	XR.B.resize(na, XR.packed ? static_cast<size_t>(n) * (n + 1) / 2 : static_cast<size_t>(n) * n);
+	const size_t npair = XR.packed ? static_cast<size_t>(n) * (n + 1) / 2 : static_cast<size_t>(n) * n;
+	XR.B = dMatrix2(npair, na);
 	if (XR.packed) bite::coulomb_3c_packed(ao, aux, XR.B.data());
 	else bite::coulomb_3c(ao, aux, XR.B.data());
 	//NOSPHERA2_XCW_RI_PACK_CHECK: 2 B D of the square and of the packed store at a random symmetric D
 	if (XR.packed && tuning("NOSPHERA2_XCW_RI_PACK_CHECK")) {
-		Mat Q(na, static_cast<size_t>(n) * n);
+		vec Q(static_cast<size_t>(na) * n * n);
 		bite::coulomb_3c(ao, aux, Q.data());
 		std::mt19937 gen(11);
 		std::uniform_real_distribution<double> u(-1.0, 1.0);
-		Mat D(n, n);
+		dMatrix2 D(n, n);
 		for (int i = 0; i < n; i++)
 			for (int j = i; j < n; j++) D(i, j) = D(j, i) = u(gen);
-		Vec Df(static_cast<size_t>(n) * n), Dp(XR.B.cols());
+		vec Df(static_cast<size_t>(n) * n), Dp(npair);
 		for (int i = 0, k = 0; i < n; i++)
 			for (int j = 0; j < n; j++) {
-				Df(static_cast<size_t>(i) * n + j) = D(i, j);
-				if (j <= i) Dp(k++) = j == i ? D(i, j) : D(i, j) + D(j, i);
+				Df[static_cast<size_t>(i) * n + j] = D(i, j);
+				if (j <= i) Dp[k++] = j == i ? D(i, j) : D(i, j) + D(j, i);
 			}
-		const Vec a = 2.0 * (Q * Df), b = 2.0 * (XR.B * Dp);
+		vec a(na), b(na);
+		cblas_dgemv(CblasColMajor, CblasNoTrans, na, n * n, 2.0, Q.data(), na, Df.data(), 1, 0.0, a.data(), 1);
+		cblas_dgemv(CblasColMajor, CblasNoTrans, na, (int)npair, 2.0, XR.B.data(), na, Dp.data(), 1, 0.0, b.data(), 1);
+		double d_max = 0.0, a_max = 0.0;
+		for (int P = 0; P < na; P++) {
+			d_max = std::max(d_max, std::abs(a[P] - b[P]));
+			a_max = std::max(a_max, std::abs(a[P]));
+		}
 		std::cout << "XCW RI packed store check: max |dg| / max |g| " << std::scientific << std::setprecision(3)
-			<< (a - b).cwiseAbs().maxCoeff() / a.cwiseAbs().maxCoeff() << std::defaultfloat << std::endl;
+			<< d_max / a_max << std::defaultfloat << std::endl;
 	}
-	Mat H(na, na);
+	vec H(static_cast<size_t>(na) * na);
 	bite::coulomb_2c(aux, H.data());
 	//the aux functions by atom: a basis lists its shells atom by atom
 	ivec bf_atom(na);
@@ -122,7 +135,7 @@ void structure_factors::setup_ri(const bite::Basis& ao, const bite::Basis& aux, 
 		kx[c] = k_pt[0][idx]; ky[c] = k_pt[1][idx]; kz[c] = k_pt[2][idx];
 	}
 	ri_kernels(kx, ky, kz, XR.F, -1);
-	if (lmax >= 0) XR.R = Mat::Zero(static_cast<size_t>(ng) * XR.n_mom, na);
+	if (lmax >= 0) XR.R = dMatrix2(static_cast<size_t>(ng) * XR.n_mom, na);
 	XR.s2.assign(static_cast<size_t>(ng) * XR.n_mom, 0.0);
 	for (int g = 0; g < ng; g++) {
 		const double r_cov = constants::ang2bohr(constants::covalent_radii[asym_atoms[g].type]);
@@ -147,38 +160,40 @@ void structure_factors::setup_ri(const bite::Basis& ao, const bite::Basis& aux, 
 		std::normal_distribution<double> nd;
 		vec x(64), y(64), z(64), r;
 		for (int i = 0; i < 64; i++) { x[i] = nd(gen); y[i] = nd(gen); z[i] = nd(gen); }
-		const Mat3N dirs = unit(x, y, z, r);
-		XR.A.assign(lmax + 1, Mat());
+		const vec dirs = unit(x, y, z, r);
+		XR.A.assign(lmax + 1, dMatrix2());
 		for (int l = 0; l <= lmax; l++) {
-			Mat Yn(2 * l + 1, 64);
+			//A^T = the least-squares solution of Yn^T A^T = Y_bite^T over the 64 directions; rows the directions
+			dMatrix2 YnT(64, 2 * l + 1);
 			for (int i = 0; i < 64; i++) {
-				const double d[3] = { dirs(0, i), dirs(1, i), dirs(2, i) };
-				for (int m = -l; m <= l; m++) Yn(l + m, i) = constants::spherical_harmonic(l, m, d);
+				const double* d = dirs.data() + 3 * static_cast<size_t>(i);
+				for (int m = -l; m <= l; m++) YnT(i, l + m) = constants::spherical_harmonic(l, m, d);
 			}
-			XR.A[l] = Yn.transpose().colPivHouseholderQr().solve(bite_ylm(l, dirs).transpose()).transpose();
+			XR.A[l] = la::transposed(la::lstsq(YnT, bite_ylm(l, dirs)));
 		}
 		XR.M.assign(ng, vec());
 		for (int g = 0; g < ng; g++) {
 			vec r;
-			const Mat3N d = unit(XG.d1[g], XG.d2[g], XG.d3[g], r);
+			const vec d = unit(XG.d1[g], XG.d2[g], XG.d3[g], r);
 			const int np = static_cast<int>(r.size());
 			XR.M[g].assign(static_cast<size_t>(XR.n_mom) * np, 0.0);
 			for (int l = 0; l <= lmax; l++) {
-				const Mat Y = bite_ylm(l, d);
+				const dMatrix2 Y = bite_ylm(l, d);
 				for (int m = 0; m <= 2 * l; m++)
 					for (int p = 0; p < np; p++)
-						XR.M[g][static_cast<size_t>(l * l + m) * np + p] = std::pow(r[p], l) * Y(m, p);
+						XR.M[g][static_cast<size_t>(l * l + m) * np + p] = std::pow(r[p], l) * Y(p, m);
 			}
 		}
-		Vec s2 = Eigen::Map<const Vec>(XR.s2.data(), XR.s2.size());
-		H += XR.R.transpose() * s2.asDiagonal() * XR.R;
+		//H += R^T diag(s2) R
+		const dMatrix2 RtSR = la::mm(la::scale_rows(XR.R, XR.s2), XR.R, true);
+		for (size_t i = 0; i < H.size(); i++) H[i] += RtSR.data()[i];
 	}
-	XR.H.compute(H);
-	err_checkf(XR.H.info() == Eigen::Success, "-xcw_partition ri: the fit metric is not positive definite", std::cout);
+	err_checkf(cholesky_factor(H, na) == 0, "-xcw_partition ri: the fit metric is not positive definite", std::cout);
+	XR.H = std::move(H);
 	XR.on = true;
 	XR.mulliken = lmax == 0 && scheme == MultipoleScheme::MULLIKEN;
 	if (XR.mulliken) {
-		XR.S.resize(n, n);
+		XR.S = dMatrix2(n, n);
 		bite::overlap(ao, XR.S.data());
 		XR.bf_atom.assign(n, 0);
 		for (int s = 0; s < static_cast<int>(ao.nshell()); s++) {
@@ -206,8 +221,8 @@ void structure_factors::ri_kernels(const vec& kx, const vec& ky, const vec& kz, 
 	const bite::Basis& aux = *XR.aux;
 	const int ng = model_data.ncen, nk = static_cast<int>(kx.size()), lmax_aux = aux.max_l();
 	vec k;
-	const Mat3N kd = unit(kx, ky, kz, k);
-	std::vector<Mat> Yk(lmax_aux + 1);
+	const vec kd = unit(kx, ky, kz, k);
+	std::vector<dMatrix2> Yk(lmax_aux + 1);
 	for (int l = 0; l <= lmax_aux; l++) Yk[l] = bite_ylm(l, kd);
 	F.assign(ng, cvec());
 	//an atom with sym_fact 0 has no weight in F and no table
@@ -226,7 +241,7 @@ void structure_factors::ri_kernels(const vec& kx, const vec& ky, const vec& kz, 
 				rad += sh.coefs[p] * constants::PI3_2 * std::pow(0.5 * k[c], l) * std::exp(-k[c] * k[c] / (4.0 * a)) / std::pow(a, l + 1.5);
 			}
 			for (int m = 0; m <= 2 * l; m++)
-				F[g][static_cast<size_t>(j0 + m) * nk + c] = il[l % 4] * (rad * Yk[l](m, c));
+				F[g][static_cast<size_t>(j0 + m) * nk + c] = il[l % 4] * (rad * Yk[l](c, m));
 		}
 	}
 }
@@ -234,40 +249,47 @@ void structure_factors::ri_kernels(const vec& kx, const vec& ky, const vec& kz, 
 cvec structure_factors::ri_sfc(const dMatrix2& D)
 {
 	const int ng = model_data.ncen, nc = static_cast<int>(XG.inversion_link.size()), n = XR.nbf;
-	Vec Dv(XR.B.cols());
+	const int npair = static_cast<int>(XR.B.extent(0));
+	vec Dv(npair);
 	for (int i = 0, k = 0; i < n; i++)
-		for (int j = 0; j < (XR.packed ? i + 1 : n); j++) Dv(XR.packed ? k++ : static_cast<size_t>(i) * n + j) = XR.packed && j != i ? D(i, j) + D(j, i) : D(i, j);
-	Vec g(XR.naux);
-	cblas_dgemv(CblasColMajor, CblasNoTrans, XR.naux, (int)XR.B.cols(), 2.0, XR.B.data(), XR.naux, Dv.data(), 1, 0.0, g.data(), 1);
+		for (int j = 0; j < (XR.packed ? i + 1 : n); j++) Dv[XR.packed ? k++ : static_cast<size_t>(i) * n + j] = XR.packed && j != i ? D(i, j) + D(j, i) : D(i, j);
+	vec g(XR.naux);
+	cblas_dgemv(CblasColMajor, CblasNoTrans, XR.naux, npair, 2.0, XR.B.data(), XR.naux, Dv.data(), 1, 0.0, g.data(), 1);
+	//g += R^T T
+	const int nrow = static_cast<int>(XR.R.extent(0));
+	auto add_Rt = [&](const vec& T) {
+		cblas_dgemv(CblasRowMajor, CblasTrans, nrow, XR.naux, 1.0, XR.R.data(), XR.naux, T.data(), 1, 1.0, g.data(), 1);
+	};
 	//the fixed targets are F's constant part, left out of a response to dD as the anomalous part is
 	if (XR.lmax >= 0 && XR.frozen) {
-		if (!XR.response) g += XR.R.transpose() * Eigen::Map<const Vec>(XR.t0.data(), XR.t0.size());
+		if (!XR.response) add_Rt(XR.t0);
 	}
 	else if (XR.lmax >= 0 && XR.mulliken) {
 		//2 Sum_{mu on a} (D S)_mumu with Y_00 in bite's convention
 		const double y = XR.A[0](0, 0) / std::sqrt(constants::FOUR_PI);
-		Vec T = Vec::Zero(XR.R.rows());
+		vec T(nrow, 0.0);
 		for (int i = 0; i < n; i++)
-			for (int j = 0; j < n; j++) T(XR.bf_atom[i]) += 2.0 * y * D(i, j) * XR.S(j, i);
-		for (int a = 0; a < ng; a++) T(a) *= XR.s2[a];
-		g += XR.R.transpose() * T;
+			for (int j = 0; j < n; j++) T[XR.bf_atom[i]] += 2.0 * y * D(i, j) * XR.S(j, i);
+		for (int a = 0; a < ng; a++) T[a] *= XR.s2[a];
+		add_Rt(T);
 	}
 	else if (XR.lmax >= 0) {
 		const vec2& rho = grid_rho(D);
-		Vec T = Vec::Zero(XR.R.rows());
+		vec T(nrow, 0.0);
 		for (int a = 0; a < ng; a++) {
 			const int np = static_cast<int>(rho[a].size());
 			for (int k = 0; k < XR.n_mom; k++) {
 				const double* m = XR.M[a].data() + static_cast<size_t>(k) * np;
 				double t = 0;
 				for (int p = 0; p < np; p++) t += m[p] * rho[a][p];
-				T(static_cast<size_t>(a) * XR.n_mom + k) = XR.s2[static_cast<size_t>(a) * XR.n_mom + k] * t;
+				T[static_cast<size_t>(a) * XR.n_mom + k] = XR.s2[static_cast<size_t>(a) * XR.n_mom + k] * t;
 			}
 		}
-		g += XR.R.transpose() * T;
+		add_Rt(T);
 	}
-	const Vec c = XR.H.solve(g);
-	XR.c.assign(c.data(), c.data() + c.size());
+	cholesky_solve(XR.H, XR.naux, g);
+	XR.c = std::move(g);
+	const vec& c = XR.c;
 	cvec sfc(static_cast<size_t>(ng) * nc);
 #pragma omp parallel for schedule(dynamic)
 	for (int a = 0; a < ng; a++) {
@@ -275,45 +297,47 @@ cvec structure_factors::ri_sfc(const dMatrix2& D)
 		if (XR.F[a].empty()) continue;
 		for (int e = 0; e < nc; e++) {
 			cdouble s = 0;
-			for (int j = 0; j < np; j++) s += XR.F[a][static_cast<size_t>(j) * nc + e] * c(p0 + j);
+			for (int j = 0; j < np; j++) s += XR.F[a][static_cast<size_t>(j) * nc + e] * c[p0 + j];
 			sfc[static_cast<size_t>(a) * nc + e] = s;
 		}
 	}
 	return sfc;
 }
 
-void structure_factors::ri_contract(const cvec& H, Mat& out)
+void structure_factors::ri_contract(const cvec& H, dMatrix2& out)
 {
 	const int ng = model_data.ncen, nc = static_cast<int>(XG.inversion_link.size()), n = XR.nbf;
 	//u_P = Re Sum_c H(g, c) F_P(c), the transpose of ri_sfc's last step, then back through H^-1 and B
-	Vec u(XR.naux);
+	vec u(XR.naux);
 #pragma omp parallel for schedule(dynamic)
 	for (int a = 0; a < ng; a++) {
 		const int p0 = XR.atom_start[a], np = XR.atom_start[a + 1] - p0;
 		for (int j = 0; j < np; j++) {
 			double s = 0;
 			for (int e = 0; e < (XR.F[a].empty() ? 0 : nc); e++) s += std::real(H[static_cast<size_t>(a) * nc + e] * XR.F[a][static_cast<size_t>(j) * nc + e]);
-			u(p0 + j) = s;
+			u[p0 + j] = s;
 		}
 	}
-	const Vec w = XR.H.solve(u);
-	Vec o(XR.B.cols());
-	cblas_dgemv(CblasColMajor, CblasTrans, XR.naux, (int)XR.B.cols(), 1.0, XR.B.data(), XR.naux, w.data(), 1, 0.0, o.data(), 1);
-	out.resize(n, n);
+	cholesky_solve(XR.H, XR.naux, u);
+	const vec& w = u;
+	const int npair = static_cast<int>(XR.B.extent(0));
+	vec o(npair);
+	cblas_dgemv(CblasColMajor, CblasTrans, XR.naux, npair, 1.0, XR.B.data(), XR.naux, w.data(), 1, 0.0, o.data(), 1);
+	la::set_zero(out, n, n);
 	for (int i = 0, k = 0; i < n; i++)
 		for (int j = 0; j < (XR.packed ? i + 1 : n); j++) {
-			out(i, j) = o(XR.packed ? k++ : static_cast<size_t>(i) * n + j);
+			out(i, j) = o[XR.packed ? k++ : static_cast<size_t>(i) * n + j];
 			if (XR.packed) out(j, i) = out(i, j);
 		}
 	if (XR.lmax < 0 || XR.frozen)
 		return;
-	const Vec z = XR.R * w;
+	const vec z = la::mv(XR.R, w);
 	if (XR.mulliken) {
 		//T's transpose, y s2_a z_a S over the rows of atom a, made symmetric
 		const double y = XR.A[0](0, 0) / std::sqrt(constants::FOUR_PI);
 		for (int i = 0; i < n; i++)
 			for (int j = 0; j < n; j++)
-				out(i, j) += 0.5 * y * (XR.s2[XR.bf_atom[i]] * z(XR.bf_atom[i]) + XR.s2[XR.bf_atom[j]] * z(XR.bf_atom[j])) * XR.S(i, j);
+				out(i, j) += 0.5 * y * (XR.s2[XR.bf_atom[i]] * z[XR.bf_atom[i]] + XR.s2[XR.bf_atom[j]] * z[XR.bf_atom[j]]) * XR.S(i, j);
 		return;
 	}
 	//the restraint targets' share: V_p = w_p Sum_k z_k r^l Y_k, z = S^2 R w, through the grid blocks
@@ -322,16 +346,16 @@ void structure_factors::ri_contract(const cvec& H, Mat& out)
 		const int np = static_cast<int>(XG.w[a].size());
 		V[a].assign(np, 0.0);
 		for (int k = 0; k < XR.n_mom; k++) {
-			const double zk = XR.s2[static_cast<size_t>(a) * XR.n_mom + k] * z(static_cast<size_t>(a) * XR.n_mom + k);
+			const double zk = XR.s2[static_cast<size_t>(a) * XR.n_mom + k] * z[static_cast<size_t>(a) * XR.n_mom + k];
 			if (zk == 0.0) continue;
 			const double* m = XR.M[a].data() + static_cast<size_t>(k) * np;
 			for (int p = 0; p < np; p++) V[a][p] += zk * m[p];
 		}
 		for (int p = 0; p < np; p++) V[a][p] *= XG.w[a][p];
 	}
-	Mat t = Mat::Zero(n, n);
+	dMatrix2 t(n, n);
 	grid_apply_V(V, t);
-	out += t;
+	la::add_to(out, t);
 }
 
 void structure_factors::set_ri_targets(const vec2& moments)

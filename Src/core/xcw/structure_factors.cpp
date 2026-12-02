@@ -492,7 +492,7 @@ void structure_factors::update_extinction() {
 //with the scale held where solve_scale put it. Accepted only if it lowers that residual and
 //leaves x_r >= 0 everywhere, since a negative coefficient is not extinction.
 bool structure_factors::refine_extinction_step() {
-	const Eigen::Index np = static_cast<Eigen::Index>(ext_p_.size());
+	const int np = static_cast<int>(ext_p_.size());
 	const bool against_F2 = quality_criteria.refine_against == 2, weighted = quality_criteria.goof_type == 2;
 	const double k = scatter_data.scale, s = k * k;
 	auto residual_sum = [&]() {
@@ -510,8 +510,7 @@ bool structure_factors::refine_extinction_step() {
 		return sum;
 		};
 
-	Mat JtJ = Mat::Zero(np, np);
-	Vec JtR = Vec::Zero(np), J(np);
+	vec JtJ(static_cast<size_t>(np) * np, 0.0), JtR(np, 0.0), J(np);
 	double chi2 = 0.0;
 	for (int r = 0; r < model_data.nr; r++) {
 		if (!scatter_data.hkl_mask[r]) continue;
@@ -528,18 +527,29 @@ bool structure_factors::refine_extinction_step() {
 		}
 		chi2 += w * resid * resid;
 		if (dmodel == 0.0) continue;
-		for (Eigen::Index p = 0; p < np; p++) J(p) = dmodel * ext_a(r, static_cast<size_t>(p));
-		JtJ += w * J * J.transpose();
-		JtR += w * resid * J;
+		for (int p = 0; p < np; p++) J[p] = dmodel * ext_a(r, static_cast<size_t>(p));
+		for (int p = 0; p < np; p++) {
+			for (int q = 0; q < np; q++) JtJ[static_cast<size_t>(p) * np + q] += w * J[p] * J[q];
+			JtR[p] += w * resid * J[p];
+		}
 	}
 	//Levenberg damping, so a direction the data barely sees does not throw the step
-	for (Eigen::Index p = 0; p < np; p++) JtJ(p, p) *= 1.001;
-	const Vec step = JtJ.ldlt().solve(-JtR);
-	if (!step.allFinite() || step.norm() == 0.0) return false;
+	for (int p = 0; p < np; p++) JtJ[static_cast<size_t>(p) * np + p] *= 1.001;
+	//the damped normal matrix is positive definite unless J is degenerate: Cholesky, LU otherwise
+	vec step(np);
+	for (int p = 0; p < np; p++) step[p] = -JtR[p];
+	if (cholesky_factor(JtJ, np) == 0) cholesky_solve(JtJ, np, step);
+	else if (solve_linear_system(JtJ, np, step) != 0) return false;
+	double step_norm = 0.0;
+	for (int p = 0; p < np; p++) {
+		if (!std::isfinite(step[p])) return false;
+		step_norm += step[p] * step[p];
+	}
+	if (step_norm == 0.0) return false;
 	const vec start = ext_p_;
 	for (int half = 0; half < 8; half++) {
 		const double f = std::pow(0.5, half);
-		for (Eigen::Index p = 0; p < np; p++) ext_p_[p] = start[p] + f * step(p);
+		for (int p = 0; p < np; p++) ext_p_[p] = start[p] + f * step[p];
 		if (residual_sum() < chi2) return true;
 	}
 	ext_p_ = start;
@@ -706,18 +716,16 @@ double chebyshev_weight(const double t, const vec& A) {
 }
 
 vec fit_chebyshev(const vec& t, const vec& d2, const int n) {
-	Eigen::MatrixXd M(static_cast<Eigen::Index>(t.size()), n);
-	Eigen::VectorXd b(static_cast<Eigen::Index>(t.size()));
-	for (Eigen::Index i = 0; i < M.rows(); i++) {
+	const size_t m = t.size();
+	vec M(m * n); //row-major m x n
+	for (size_t i = 0; i < m; i++) {
 		double T0 = 1.0, T1 = t[i];
 		for (int r = 0; r < n; r++) {
-			M(i, r) = r == 0 ? T0 : T1;
+			M[i * n + r] = r == 0 ? T0 : T1;
 			if (r > 0) { const double T2 = 2.0 * t[i] * T1 - T0; T0 = T1; T1 = T2; }
 		}
-		b(i) = d2[i];
 	}
-	const Eigen::VectorXd A = M.colPivHouseholderQr().solve(b);
-	return vec(A.data(), A.data() + A.size());
+	return solve_least_squares_min_norm(M, m, n, d2);
 }
 
 vec tukey_biweight(const vec& z, const ivec& in_scale, const double c) {
@@ -1495,7 +1503,7 @@ void structure_factors::calc_F_calc(std::vector<WFN>& wavefunctions, GridManager
 	calc_F_calc(tsc_table(wavefunctions, grids, log));
 }
 
-void structure_factors::perturbation(Mat& perturb, const bool unrestricted, std::ostream& log, const double tol) {
+void structure_factors::perturbation(dMatrix2& perturb, const bool unrestricted, std::ostream& log, const double tol) {
 	ensure_inv_H2_weights();
 	ensure_cryst_weights();
 
@@ -1531,15 +1539,19 @@ void structure_factors::perturbation(Mat& perturb, const bool unrestricted, std:
 		pre[r] = precompute;
 	}
 	grid_contract(perturb, pre, tol > 0.0 && prefactor != 0.0 ? tol / std::abs(prefactor) : 0.0);
-	perturb *= prefactor;
+	la::scale(perturb, prefactor);
 	if (unrestricted) {
-		perturb.conservativeResize(2 * model_data.nmo, Eigen::NoChange);
-		perturb.bottomRows(model_data.nmo) = perturb.topRows(model_data.nmo);
+		//both spin blocks stacked, 2 nmo x nmo
+		const size_t nn = static_cast<size_t>(model_data.nmo) * model_data.nmo;
+		dMatrix2 both(2 * model_data.nmo, model_data.nmo);
+		std::copy(perturb.data(), perturb.data() + nn, both.data());
+		std::copy(perturb.data(), perturb.data() + nn, both.data() + nn);
+		perturb = std::move(both);
 	}
 	//closing function
 }
 
-Mat structure_factors::perturbation_response(const dMatrix2& dD_eff, const double lambda) {
+dMatrix2 structure_factors::perturbation_response(const dMatrix2& dD_eff, const double lambda) {
 	//dF_r = dF_r/dD dD_eff: calc_F_calc with the fixed part zeroed
 	const cvec F0 = scatter_data.F_calc, fixed = scatter_data.anom_correction;
 	std::fill(scatter_data.anom_correction.begin(), scatter_data.anom_correction.end(), cdouble(0.0, 0.0));
@@ -1619,16 +1631,30 @@ Mat structure_factors::perturbation_response(const dMatrix2& dD_eff, const doubl
 			}
 		}
 	}
-	Mat M = Mat::Zero(nt, nt);
-	Vec b = Vec::Zero(nt);
+	vec M(static_cast<size_t>(nt) * nt, 0.0), b(nt, 0.0);
 	for (int ch = 0; ch < nchunk; ch++)
 		for (int i = 0; i < nt; i++) {
-			for (int j = 0; j < nt; j++) M(i, j) += part[static_cast<size_t>(ch) * nm + i * nt + j];
-			b(i) += part[static_cast<size_t>(ch) * nm + nt * nt + i];
+			for (int j = 0; j < nt; j++) M[static_cast<size_t>(i) * nt + j] += part[static_cast<size_t>(ch) * nm + i * nt + j];
+			b[i] += part[static_cast<size_t>(ch) * nm + nt * nt + i];
 		}
-	Vec dth = Vec::Zero(nt);
-	if (M.allFinite() && M.norm() > 0) dth = -M.fullPivLu().solve(b);
-	if (!dth.allFinite()) dth.setZero();
+	vec dth(nt, 0.0);
+	bool finite = true;
+	double M2 = 0.0;
+	for (const double x : M) {
+		finite = finite && std::isfinite(x);
+		M2 += x * x;
+	}
+	if (finite && M2 > 0) {
+		//dth = -M^-1 b by LU; a singular M takes the minimum-norm solution
+		vec A = M;
+		for (int i = 0; i < nt; i++) dth[i] = -b[i];
+		if (solve_linear_system(A, nt, dth) != 0) {
+			for (int i = 0; i < nt; i++) b[i] = -b[i];
+			dth = solve_least_squares_min_norm(M, nt, nt, b);
+		}
+	}
+	for (const double x : dth)
+		if (!std::isfinite(x)) { std::fill(dth.begin(), dth.end(), 0.0); break; }
 	//dq_r of q_r = w e e_z c_F, the scalar perturbation contracts with prefactor's scale power folded in:
 	//d(q) = w (de e_z c_F + e de_z c_F + e e_z dc_F), de = e_z dz + J.dtheta, de_z = e_zz dz + Jz.dtheta
 	cvec dq(model_data.nr);
@@ -1638,14 +1664,14 @@ Mat structure_factors::perturbation_response(const dMatrix2& dD_eff, const doubl
 		if (!scatter_data.hkl_mask[r] || !at(r, T)) continue;
 		double de = T.ez * T.dz, dez = T.ezz * T.dz;
 		for (int i = 0; i < nt; i++) {
-			de += T.J[i] * dth(i);
-			dez += T.Jz[i] * dth(i);
+			de += T.J[i] * dth[i];
+			dez += T.Jz[i] * dth[i];
 		}
 		dq[r] = T.wi * ((de * T.ez + T.e * dez) * T.cF + T.e * T.ez * T.dcF);
 	}
-	Mat dP;
+	dMatrix2 dP;
 	grid_contract(dP, dq);
-	dP *= (against_F2 ? 4.0 : 2.0) / (model_data.nr_fit - n_params()) * lambda;
+	la::scale(dP, (against_F2 ? 4.0 : 2.0) / (model_data.nr_fit - n_params()) * lambda);
 	return dP;
 }
 
@@ -1653,7 +1679,7 @@ Mat structure_factors::perturbation_response(const dMatrix2& dD_eff, const doubl
 //partition: its per-atom transform at D is the table, so after the first step, whose tsc-route table
 //gives the layout, no second grid, no WFN pass and no tsc machinery run per lambda.
 //NOSPHERA2_XCW_GRID_TSCB_OLD keeps the tsc route on every step
-itsc_block structure_factors::result_table(const Mat& D_wfn, std::vector<WFN>& wavefunctions, std::ostream& log, const bool refit_shares) {
+itsc_block structure_factors::result_table(const dMatrix2& D_wfn, std::vector<WFN>& wavefunctions, std::ostream& log, const bool refit_shares) {
 	itsc_block result;
 	const bool grid_tscb = !opt->electron_diffraction && !tuning("NOSPHERA2_XCW_GRID_TSCB_OLD");
 	cvec sfc, sft;
@@ -1666,8 +1692,8 @@ itsc_block structure_factors::result_table(const Mat& D_wfn, std::vector<WFN>& w
 	};
 	if (grid_tscb) {
 		//the spin blocks summed, as the SCF evaluates the structure factors
-		const int n = static_cast<int>(D_wfn.cols());
-		const bool unrestricted = D_wfn.rows() == 2 * D_wfn.cols();
+		const int n = static_cast<int>(D_wfn.extent(1));
+		const bool unrestricted = D_wfn.extent(0) == 2 * D_wfn.extent(1);
 		dMatrix2 D(n, n);
 		for (int i = 0; i < n; i++)
 			for (int j = 0; j < n; j++) D(i, j) = D_wfn(i, j) + (unrestricted ? D_wfn(i + n, j) : 0.0);

@@ -1,18 +1,23 @@
 #include "pch.h"
 #include "dusk_scf.h"
+#include "dense_la.h"
 
-dusk::Matrix to_dusk(const Mat& A) {
-	dusk::Matrix M(A.rows(), A.cols());
-	Eigen::Map<Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>>(M.data(), A.rows(), A.cols()) = A;
+dusk::Matrix to_dusk(const dMatrix2& A) {
+	dusk::Matrix M(A.extent(0), A.extent(1));
+	std::copy(A.data(), A.data() + A.size(), M.data());
 	return M;
 }
 
-Mat half_density(const dusk::Wavefunction& w) {
-	const Eigen::Index n = static_cast<Eigen::Index>(w.nbf);
-	Mat D = Mat::Zero(n, n);
+dMatrix2 half_density(const dusk::Wavefunction& w) {
+	const int n = static_cast<int>(w.nbf);
+	dMatrix2 D(n, n);
 	for (int s = 0; s < (w.unrestricted ? 2 : 1); s++) {
-		const Mat C = eigen_view(w.C[s]).leftCols(s == 0 ? w.nalpha : w.nbeta);
-		D += (w.unrestricted ? 0.5 : 1.0) * C * C.transpose();
+		//D += f C_occ C_occ^T, C_occ the leading columns of the row-major nbf x nmo C
+		const dusk::Matrix& C = w.C[s];
+		const int nocc = s == 0 ? w.nalpha : w.nbeta;
+		if (n == 0 || nocc == 0) continue;
+		cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, n, n, nocc, w.unrestricted ? 0.5 : 1.0,
+			C.data(), static_cast<int>(C.cols), C.data(), static_cast<int>(C.cols), 1.0, D.data(), n);
 	}
 	return D;
 }
@@ -58,7 +63,7 @@ double xcw_perturbation::evaluate(const dusk::Matrix& D, dusk::Matrix& F) {
 	fit = coupling_->cryst_crit();
 	evaluations++;
 	if (lambda != 0) {
-		Mat P;
+		dMatrix2 P;
 		coupling_->perturbation_matrix(P, false, lambda, incremental);
 		F = to_dusk(P);
 	}
@@ -114,8 +119,9 @@ bool dusk_solver::run(const double lambda, dusk::Wavefunction& wfn, const bool u
 }
 
 void dusk_solver::fd_check(const dusk::Wavefunction& wfn, std::ostream& out) {
-	const Eigen::Index n = static_cast<Eigen::Index>(wfn.nbf);
-	const Mat Dt = 2.0 * half_density(wfn);
+	const int n = static_cast<int>(wfn.nbf);
+	dMatrix2 Dt = half_density(wfn);
+	la::scale(Dt, 2.0);
 	const dusk::Matrix D = to_dusk(Dt);
 	const double keep = xcw->lambda, h = 1e-4;
 	xcw->incremental = false;
@@ -124,18 +130,25 @@ void dusk_solver::fd_check(const dusk::Wavefunction& wfn, std::ostream& out) {
 	std::normal_distribution<double> nd;
 	out << std::scientific << std::setprecision(3);
 	for (int k = 0; k < 4; k++) {
-		Mat X(n, n);
-		for (Eigen::Index i = 0; i < n; i++)
-			for (Eigen::Index j = 0; j <= i; j++) X(i, j) = X(j, i) = nd(gen);
-		X /= X.cwiseAbs().maxCoeff();
+		dMatrix2 X(n, n);
+		for (int i = 0; i < n; i++)
+			for (int j = 0; j <= i; j++) X(i, j) = X(j, i) = nd(gen);
+		la::scale(X, 1.0 / la::max_abs(X));
 		dusk::Matrix F0(n, n), F1(n, n), Fp(n, n), Fm(n, n);
 		xcw->evaluate(D, F0);
 		xcw->response(D, to_dusk(X), F1);
-		const double Ep = xcw->evaluate(to_dusk(Dt + h * X), Fp), Em = xcw->evaluate(to_dusk(Dt - h * X), Fm);
-		const double fd = (Ep - Em) / (2 * h), an = (eigen_view(F0).array() * X.array()).sum();
-		const Mat dF = (eigen_view(Fp) - eigen_view(Fm)) / (2 * h);
+		const double Ep = xcw->evaluate(to_dusk(la::add(Dt, X, h)), Fp), Em = xcw->evaluate(to_dusk(la::add(Dt, X, -h)), Fm);
+		double an = 0.0, dF_max = 0.0, err_max = 0.0;
+		for (int i = 0; i < n; i++)
+			for (int j = 0; j < n; j++) {
+				const double dF = (Fp(i, j) - Fm(i, j)) / (2 * h);
+				an += F0(i, j) * X(i, j);
+				dF_max = std::max(dF_max, std::abs(dF));
+				err_max = std::max(err_max, std::abs(F1(i, j) - dF));
+			}
+		const double fd = (Ep - Em) / (2 * h);
 		out << "dusk FD check " << k << ": dE_p/dD.X " << an << " central difference " << fd << " rel " << std::abs(an - fd) / std::abs(fd)
-			<< "; response max|F1 - dF| / max|dF| " << (eigen_view(F1) - dF).cwiseAbs().maxCoeff() / dF.cwiseAbs().maxCoeff() << std::endl;
+			<< "; response max|F1 - dF| / max|dF| " << err_max / dF_max << std::endl;
 	}
 	dusk::Matrix F(n, n);
 	xcw->evaluate(D, F);

@@ -9,6 +9,7 @@
 #include "SALTED_utilities.h"
 #include "bondwise_analysis.h"
 #include "tuning.h"
+#include "dense_la.h"
 #include <bite/drivers.hpp>
 #include <bite/grid.hpp>
 #include <limits>
@@ -243,29 +244,38 @@ static std::string lambda_tag(const double lambda) {
 //to them from the step before. In the last step's MO frame the previous occupied projector has
 //the occupied-virtual block P(a,i) ~ kappa(a,i) of that rotation, so C exp(-t kappa) by the
 //Cayley transform, per spin. dusk takes the orbitals as its guess, the density follows from them
-static void extrapolate_orbitals(dusk::Wavefunction& w, const dusk::Wavefunction& prev, const Mat& S, const double t) {
-	const Eigen::Index m = static_cast<Eigen::Index>(w.nmo);
+static void extrapolate_orbitals(dusk::Wavefunction& w, const dusk::Wavefunction& prev, const dMatrix2& S, const double t) {
+	const int m = static_cast<int>(w.nmo), n = static_cast<int>(w.nbf);
 	for (int b = 0; b < (w.unrestricted ? 2 : 1); b++) {
-		const Eigen::Index nocc = b == 0 ? w.nalpha : w.nbeta;
-		const Mat Cb = eigen_view(w.C[b]);
-		const Mat X = Cb.transpose() * S * eigen_view(prev.C[b]).leftCols(nocc);
-		const Mat Pvo = X.bottomRows(m - nocc) * X.topRows(nocc).transpose();
-		Mat K = Mat::Zero(m, m);
-		K.bottomLeftCorner(m - nocc, nocc) = -0.5 * t * Pvo;
-		K.topRightCorner(nocc, m - nocc) = 0.5 * t * Pvo.transpose();
-		const Mat I = Mat::Identity(m, m);
-		w.C[b] = to_dusk(Cb * (I - K).partialPivLu().solve(I + K));
+		const int nocc = b == 0 ? w.nalpha : w.nbeta, nv = m - nocc;
+		//C and prev C row-major nbf x nmo: X = C^T S C_prev,occ (nmo x nocc)
+		const dusk::Matrix& Cb = w.C[b];
+		vec SC(static_cast<size_t>(n) * nocc), X(static_cast<size_t>(m) * nocc);
+		cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, n, nocc, n, 1.0, S.data(), n, prev.C[b].data(), static_cast<int>(prev.C[b].cols), 0.0, SC.data(), nocc);
+		cblas_dgemm(CblasRowMajor, CblasTrans, CblasNoTrans, m, nocc, n, 1.0, Cb.data(), static_cast<int>(Cb.cols), SC.data(), nocc, 0.0, X.data(), nocc);
+		//Pvo = X_v X_o^T, K its antisymmetric embedding, C (I - K)^-1 (I + K)
+		vec Pvo(static_cast<size_t>(nv) * nocc);
+		cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, nv, nocc, nocc, 1.0, X.data() + static_cast<size_t>(nocc) * nocc, nocc, X.data(), nocc, 0.0, Pvo.data(), nocc);
+		vec A(static_cast<size_t>(m) * m, 0.0), B(static_cast<size_t>(m) * m, 0.0);
+		for (int i = 0; i < m; i++) A[static_cast<size_t>(i) * m + i] = B[static_cast<size_t>(i) * m + i] = 1.0;
+		for (int a = 0; a < nv; a++)
+			for (int i = 0; i < nocc; i++) {
+				const double k = 0.5 * t * Pvo[static_cast<size_t>(a) * nocc + i];
+				const size_t ai = static_cast<size_t>(nocc + a) * m + i, ia = static_cast<size_t>(i) * m + nocc + a;
+				//K(a, i) = -k, K(i, a) = k
+				A[ai] = k; A[ia] = -k;
+				B[ai] = -k; B[ia] = k;
+			}
+		err_checkf(solve_linear_systems(A, m, B, m) == 0, "extrapolate_orbitals: I - K is singular", std::cout);
+		dusk::Matrix Cn(Cb.rows, Cb.cols);
+		cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, n, m, m, 1.0, Cb.data(), static_cast<int>(Cb.cols), B.data(), m, 0.0, Cn.data(), static_cast<int>(Cn.cols));
+		w.C[b] = std::move(Cn);
 	}
 }
 
 //Half the total density of w as the structure factors take it
 static dMatrix2 spin_summed(const dusk::Wavefunction& w) {
-	const Mat Dh = half_density(w);
-	const int n = static_cast<int>(Dh.cols());
-	dMatrix2 D(n, n);
-	for (int i = 0; i < n; i++)
-		for (int j = 0; j < n; j++) D(i, j) = Dh(i, j);
-	return D;
+	return half_density(w);
 }
 
 void XCW_wrapper::evaluate_cryst_crit(const dMatrix2& dm_eff, const bool incremental) {
@@ -298,13 +308,13 @@ void XCW_wrapper::evaluate_cryst_crit(const dMatrix2& dm_eff, const bool increme
 //NOSPHERA2_XCW_GRID_PTOL: bound on the entries of lambda P the blocks kept from the last iteration may leave out, 0 (off) by default.
 
 //WIP, see XG in structure_factors.h
-void XCW_wrapper::perturbation_matrix(Mat& perturb, const bool unrestricted, const double lambda, const bool incremental) {
+void XCW_wrapper::perturbation_matrix(dMatrix2& perturb, const bool unrestricted, const double lambda, const bool incremental) {
 	const char* pt = tuning("NOSPHERA2_XCW_GRID_PTOL");
 	const double ptol = pt && incremental && lambda != 0.0 ? std::atof(pt) / std::abs(lambda) : 0.0;
 	sf.perturbation(perturb, unrestricted, writer.log, ptol);
 }
 
-Mat XCW_wrapper::perturbation_matrix_response(const dMatrix2& dD_eff, const double lambda) {
+dMatrix2 XCW_wrapper::perturbation_matrix_response(const dMatrix2& dD_eff, const double lambda) {
 	return sf.perturbation_response(dD_eff, lambda);
 }
 
@@ -336,22 +346,22 @@ vec XCW_wrapper::ri_tshb_coefficients() {
 			//points where the shell is not negligible: the spread of its most diffuse primitive
 			double amin = sh.exps[0];
 			for (int q = 1; q < sh.nprim; q++) amin = std::min(amin, sh.exps[q]);
-			Mat3N p(3, np);
+			vec p(3 * static_cast<size_t>(np)); //x, y, z of each point
 			for (int i = 0; i < np; i++)
-				for (int d = 0; d < 3; d++) p(d, i) = sh.center[d] + nd(gen) / std::sqrt(2.0 * amin);
-			Mat N(np, m);
+				for (int d = 0; d < 3; d++) p[3 * static_cast<size_t>(i) + d] = sh.center[d] + nd(gen) / std::sqrt(2.0 * amin);
+			dMatrix2 N(np, m);
 			for (int k = 0; k < m; k++) {
 				unit[o + k] = 1.0;
-				for (int i = 0; i < np; i++) N(i, k) = t(p(0, i), p(1, i), p(2, i), unit.data());
+				for (int i = 0; i < np; i++) N(i, k) = t(p[3 * static_cast<size_t>(i)], p[3 * static_cast<size_t>(i) + 1], p[3 * static_cast<size_t>(i) + 2], unit.data());
 				unit[o + k] = 0.0;
 			}
 			const size_t only = s;
-			Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor> O(np, m);
+			dMatrix2 O(np, m); //row-major, as bite writes it
 			bite::ao_values(A, std::span<const size_t>(&only, 1), np, p.data(), 0, O.data());
 			//phi_bite = phi_nos X, so rho = phi_bite c = phi_nos (X c)
-			const Mat X = N.colPivHouseholderQr().solve(O);
-			if ((N * X - O).cwiseAbs().maxCoeff() > 1e-9 * O.cwiseAbs().maxCoeff()) { tshb_map_.clear(); return vec(); }
-			tshb_map_.push_back(X);
+			dMatrix2 X = la::lstsq(N, O);
+			if (la::max_abs(la::add(la::mm(N, X), O, -1.0)) > 1e-9 * la::max_abs(O)) { tshb_map_.clear(); return vec(); }
+			tshb_map_.push_back(std::move(X));
 		}
 	}
 	const aux_density_table t(*tshb_aux_.get_atoms_ptr());
@@ -460,7 +470,9 @@ void XCW_wrapper::write_step_results(const dusk::Wavefunction& wfn, const double
 		sf.write_F_calc(base + "_Fcalc.txt");
 	//Gaussian's phases are bite's: no f(+-3), g(+-3), g(+-4) sign flips here
 	err_checkf(wfn.nmo == wfn.nbf, "XCW: " + base + ".fchk would need all " + std::to_string(wfn.nbf) + " orbitals, the basis is linearly dependent (" + std::to_string(wfn.nmo) + " kept)", writer.log);
-	write_pure_fchk(base + ".fchk", dusk_->in, wfn, to_dusk(2.0 * half_density(wfn)), writer.v.E_total);
+	dMatrix2 D_total = half_density(wfn);
+	la::scale(D_total, 2.0);
+	write_pure_fchk(base + ".fchk", dusk_->in, wfn, to_dusk(D_total), writer.v.E_total);
 	if (opt->xcw_settings.nbo_output)
 		sf_wave_vec[0].write_nbo(base + ".47", opt->debug, &writer.log);
 	//Neither file written above can carry this analysis - a .wfn has bare primitives and
@@ -808,7 +820,7 @@ void XCW_wrapper::run() {
 	}
 	dusk::Wavefunction last_wfn, prev_wfn;
 	bool has_guess = read_start_guess(last_wfn, ao);
-	Mat S_ao(ao.nbf(), ao.nbf());
+	dMatrix2 S_ao(ao.nbf(), ao.nbf());
 	bite::overlap(ao, S_ao.data());
 	std::cout << "More detailed output in SCF.log file..." << std::endl;
 	if (opt->xcw_settings.XWR_type == 2) {

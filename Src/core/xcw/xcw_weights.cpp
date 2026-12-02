@@ -65,16 +65,18 @@ void structure_factors::update_grid_weights(const vec2& rho, const dMatrix2& D)
 	if (W.part == PartitionType::TFVC) {
 		//chi from the line densities of D itself, rho = 2 chi^T D chi as grid_rho has it
 		const int n = static_cast<int>(D.extent(0));
-		Mat Dm(n, n);
-		for (int i = 0; i < n; i++)
-			for (int j = 0; j < n; j++) Dm(i, j) = D(i, j);
 		const DensityBatch line = [&](const int m, const double* x, const double* y, const double* z, double* out) {
-			Mat3N p(3, m);
-			for (int i = 0; i < m; i++) { p(0, i) = x[i]; p(1, i) = y[i]; p(2, i) = z[i]; }
-			Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor> phi(m, n);
+			vec p(3 * static_cast<size_t>(m)), phi(static_cast<size_t>(m) * n), t(static_cast<size_t>(m) * n);
+			for (int i = 0; i < m; i++) { p[3 * static_cast<size_t>(i)] = x[i]; p[3 * static_cast<size_t>(i) + 1] = y[i]; p[3 * static_cast<size_t>(i) + 2] = z[i]; }
+			//phi row-major m x n as bite writes it, t = phi D
 			bite::ao_values(W.ao, m, p.data(), 0, phi.data());
-			const Mat t = phi * Dm;
-			for (int i = 0; i < m; i++) out[i] = 2.0 * t.row(i).dot(phi.row(i));
+			if (m > 0 && n > 0)
+				cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, m, n, n, 1.0, phi.data(), n, D.data(), n, 0.0, t.data(), n);
+			for (int i = 0; i < m; i++) {
+				double s = 0.0;
+				for (int j = 0; j < n; j++) s += t[static_cast<size_t>(i) * n + j] * phi[static_cast<size_t>(i) * n + j];
+				out[i] = 2.0 * s;
+			}
 		};
 		//make_chi's warnings once each, not at every fit
 		std::stringstream said;

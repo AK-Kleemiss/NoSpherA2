@@ -54,8 +54,8 @@ private:
 	// SCF_coupling: what the SCF asks of the structure factors, see dusk_scf.h
 	void evaluate_cryst_crit(const dMatrix2& dm_eff, const bool incremental) override;
 	fit_quality cryst_crit() const override;
-	void perturbation_matrix(Mat& perturb, const bool unrestricted, const double lambda, const bool incremental) override;
-	Mat perturbation_matrix_response(const dMatrix2& dD_eff, const double lambda) override;
+	void perturbation_matrix(dMatrix2& perturb, const bool unrestricted, const double lambda, const bool incremental) override;
+	dMatrix2 perturbation_matrix_response(const dMatrix2& dD_eff, const double lambda) override;
 	void save_F_calc() override;
 	void restore_F_calc() override;
 
@@ -74,7 +74,7 @@ private:
 	// NoSpherA2's (fitted once on points about the shell, kept for the run, the aux basis being fixed); empty when the
 	// two bases do not line up shell for shell, and write_tshb fits the density instead
 	vec ri_tshb_coefficients();
-	std::vector<Mat> tshb_map_;
+	std::vector<dMatrix2> tshb_map_;
 	// The aux wavefunction of that fit, the restraints' partition grid and the table's atoms, made at the
 	// first step and kept, since every step has the same atoms and basis
 	WFN tshb_aux_{ e_origin::NOT_YET_DEFINED };

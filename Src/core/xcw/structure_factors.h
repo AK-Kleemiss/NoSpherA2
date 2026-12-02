@@ -1,11 +1,11 @@
 #pragma once
 #include "convenience.h"
+#include "dense_la.h"
 #include "cell.h"
 #include "extinction.h"
 #include "scattering_factors.h"
 #include "wfn_class.h"
 #include "GridManager.h"
-#include "eigen_types.h"
 #include <bite/basis.hpp>
 #include <optional>
 
@@ -89,7 +89,7 @@ public:
 		//block's part of P_last while Sum_p |V_p - V_app,p| m2_p, m2 = max_mu chi_mu^2, fits in its tolerance, V_app being
 		//the potential that part was built from. Every NOSPHERA2_XCW_GRID_FULL calls both are built in full.
 		//WIP, off by default: no significant speed-up yet (the grid is ~5% of a P1 def2-TZVP scan, ~0.1% of a UF6 iteration)
-		Mat D_last, P_last;
+		dMatrix2 D_last, P_last;
 		vec2 rho_last, V_app, m2;
 		vec drift;
 		std::vector<std::vector<float>> absS;
@@ -128,11 +128,11 @@ public:
 	//out = Sum_r Re(pre_r dF_r/dD(mu, nu)) over the fit set, the transpose of grid_F: the walk the perturbation and its
 	//response share; nmo x nmo, symmetric, without any prefactor
 	//tol > 0: incremental against the last such call, an atom's part left out while it can move out by less than tol
-	void grid_contract(Mat& out, const cvec& pre, const double tol = 0.0);
+	void grid_contract(dMatrix2& out, const cvec& pre, const double tol = 0.0);
 	//the weighted density 2 w_p rho(p) of every atom grid, grid_sfc's first half
 	vec2& grid_rho(const dMatrix2& D);
 	//out += Sum_p chi_mu V_p chi_nu over the blocks in todo (indexed as grid_rho lists them, all when null), the transpose of grid_rho for V_p = w_p v_p
-	void grid_apply_V(const vec2& V, Mat& out, const std::vector<char>* todo = nullptr);
+	void grid_apply_V(const vec2& V, dMatrix2& out, const std::vector<char>* todo = nullptr);
 
 	//The atoms' shares of rho as an RI fit (-xcw_partition ri) instead of the grid weights: c = H^-1 (2 B D + R^T S^2 T(D)),
 	//B = (mu nu|P) packed over mu >= nu from bite, H = J + R^T S^2 R, R the analytic multipoles of the aux functions about
@@ -143,15 +143,17 @@ public:
 	struct xcw_ri {
 		bool on = false, frozen = false, response = false, mulliken = false, packed = false;
 		int nbf = 0, naux = 0, lmax = -1, n_mom = 0;
-		Mat B; //(mu nu|P) at (P, mu (mu + 1) / 2 + nu), mu >= nu, bite's packed store read column-major; (P, mu n + nu) unpacked
-		Eigen::LLT<Mat> H;
-		Mat R, S;
+		//(mu nu|P) at (mu (mu + 1) / 2 + nu, P), mu >= nu, bite's packed store; (mu n + nu, P) unpacked. Row-major, so P runs
+		//fastest: the column-major naux x pairs matrix the BLAS calls take
+		dMatrix2 B;
+		vec H; //Cholesky factor (cholesky_factor) of the fit metric
+		dMatrix2 R, S;
 		vec s2;
 		ivec atom_start, bf_atom;
 		std::vector<cvec> F;
 		vec2 M;
 		vec c, t0;
-		std::vector<Mat> A;
+		std::vector<dMatrix2> A;
 		std::optional<bite::Basis> aux; //the fit's basis, spherical and unit-normalised: XR.c's
 		std::shared_ptr<BasisSet> aux_set; //the same basis as BasisSet, for a .tshb on it
 	} XR;
@@ -166,7 +168,7 @@ public:
 	cvec ri_sfc(const dMatrix2& D);
 	//F_P at the points k of the aux functions on atom only (every atom for -1), [atom][j nk + i]
 	void ri_kernels(const vec& kx, const vec& ky, const vec& kz, std::vector<cvec>& F, const int only) const;
-	void ri_contract(const cvec& H, Mat& out);
+	void ri_contract(const cvec& H, dMatrix2& out);
 
 	//The entries of a rank-N symmetric tensor stored packed in the order i <= j <= k (<= l): the powers of x, y
 	//and z each one multiplies and how often its index tuple occurs among all 3^N
@@ -332,10 +334,10 @@ public:
 
 	// The perturbation matrix: the derivative of the fit criterion with respect to the density matrix, nmo rows per spin block;
 	// tol > 0 builds it incrementally, each atom's part kept while its entries can move by less than tol
-	void perturbation(Mat& perturb, const bool unrestricted, std::ostream& log, const double tol = 0.0);
+	void perturbation(dMatrix2& perturb, const bool unrestricted, std::ostream& log, const double tol = 0.0);
 	// lambda times the change of the perturbation matrix for a change dD_eff of the density, the scale
 	// moving along; leaves F_calc and the scale as they were
-	Mat perturbation_response(const dMatrix2& dD_eff, const double lambda);
+	dMatrix2 perturbation_response(const dMatrix2& dD_eff, const double lambda);
 	// The F_calc table of the current density, one reflection per line
 	void write_F_calc(const std::string& path);
 	// F_calc and scale as they are now, and back
@@ -346,7 +348,7 @@ public:
 
 	// The tsc table of a converged density for the tscb output, see result_table in structure_factors.cpp;
 	// refit_shares fits density-following shares to it first
-	itsc_block result_table(const Mat& D_wfn, std::vector<WFN>& wavefunctions, std::ostream& log, const bool refit_shares);
+	itsc_block result_table(const dMatrix2& D_wfn, std::vector<WFN>& wavefunctions, std::ostream& log, const bool refit_shares);
 	// What result_table keeps between steps: the integration grids of the tsc route and, on the grid route,
 	// the layout of the first table: its scatterers, hkl rows, the asym atom of each scatterer and the
 	// hkl_tsc entry of each row
