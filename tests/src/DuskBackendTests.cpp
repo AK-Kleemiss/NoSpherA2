@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 
 #include "core/xcw/dusk_scf.h"
+#include "core/xcw/eri_jk.h"
 #include "core/wfn/wfn_dusk.h"
 #include "core/wfn/basis_set.h"
 #include <bite/drivers.hpp>
@@ -147,6 +148,65 @@ TEST(DuskBackendTests, SecondOrderSolverMatchesDiis)
 		EXPECT_FALSE(std::isnan(trah.lowest_hessian_eigenvalue)) << c.basis << " " << c.method;
 		EXPECT_NEAR(trah.energy, diis.energy, c.tol) << c.basis << " " << c.method;
 	}
+}
+
+//dusk's J/K hook driven by the host contraction of the packed integrals the device path uploads (the same layout and
+//scaling as eri_gpu_JK): the restricted (one spin density) and unrestricted (two) SCF energies equal dusk's own
+//builder's, the hook was called, and a J-only call (K null) gives the same J
+TEST(DuskBackendTests, HostJkCallbackMatchesDusksBuilder)
+{
+	for (const molecule& m : { water, methyl }) {
+		const dusk::Input in = input(m, "def2-svp");
+		const dusk::Result own = dusk::make_scf(in).run();
+		ASSERT_TRUE(own.converged);
+		const bite::Basis ao = dusk_bite_basis(in);
+		packed_eri E;
+		E.screen(ao, in.options.integral_threshold);
+		E.fill(ao, in.options.integral_threshold);
+		ASSERT_EQ(E.n, static_cast<int>(ao.nbf()));
+		ASSERT_GT(E.npairs(), 0);
+		int calls = 0;
+		dusk::SCF scf = dusk::make_scf(in);
+		scf.set_jk_builder(jk_callback([&](const double* D, double* J, double* K) { calls++; E.jk(D, J, K); }, E.n));
+		const dusk::Result hooked = scf.run();
+		ASSERT_TRUE(hooked.converged);
+		EXPECT_GT(calls, 0);
+		EXPECT_NEAR(hooked.energy, own.energy, 1e-9) << m.mult;
+		//J only: the callback hands the single build scratch for K
+		const size_t n = ao.nbf();
+		const dusk::Matrix D = to_dusk(half_density(hooked.wfn));
+		dusk::Matrix J(n, n), J2(n, n), K(n, n);
+		jk_callback([&](const double* d, double* j, double* k) { E.jk(d, j, k); }, E.n)(&D, 1, &J, &K);
+		jk_callback([&](const double* d, double* j, double* k) { ASSERT_NE(k, nullptr); E.jk(d, j, k); }, E.n)(&D, 1, &J2, nullptr);
+		EXPECT_EQ(Mat(eigen_view(J)), Mat(eigen_view(J2)));
+		EXPECT_LT((eigen_view(K) - eigen_view(K).transpose()).cwiseAbs().maxCoeff(), 1e-12);
+	}
+}
+
+//Which J/K builder the XCW SCF runs is logged: dusk's when the device is switched off and for density fitting, which
+//dusk's hook refuses, whether or not this build has a device
+TEST(DuskBackendTests, DeviceJkStaysWithDusksBuilderWhereItMust)
+{
+	mock_coupling c;
+	const auto path = std::filesystem::temp_directory_path() / "nosphera2_dusk_device_jk_SCF.log";
+	{
+		XCW_log_writer writer(path.string());
+		dusk::Input in = input(water, "def2-svp");
+		const bite::Basis ao = dusk_bite_basis(in);
+		dusk_solver off(in, writer, c);
+		off.use_device_jk(ao, false, false);
+		EXPECT_FALSE(off.device_jk());
+		in.options.jk = dusk::JKMethod::RI;
+		dusk_solver ri(in, writer, c);
+		ri.use_device_jk(ao, true, false);
+		EXPECT_FALSE(ri.device_jk());
+	}
+	std::ifstream f(path);
+	const std::string log((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+	f.close();
+	std::filesystem::remove(path);
+	EXPECT_NE(log.find("XCW J/K builder: dusk (the device is switched off)"), std::string::npos);
+	EXPECT_NE(log.find("XCW J/K builder: dusk (density fitting)"), std::string::npos);
 }
 
 //A settings file as NoSpherA2 reads it arrives in dusk's options: presets, the ladder switches and the stabilisers

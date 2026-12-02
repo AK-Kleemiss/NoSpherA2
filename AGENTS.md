@@ -239,7 +239,7 @@ code outside the target writes `core/<folder>/<file>`. The root keeps the CLI fr
   products) belongs in DUSK.
 - Most dependencies are linked statically. The runtime files beside packaged executables are the OpenMP runtime
   (`libiomp5md.dll` with MKL on Windows, which BITE shares) and the GPU libraries; there is no TBB to ship.
-- DUSK has no GPU Fock build yet: the XCW Fock build runs on the CPU, `-gpu_itensor` covers the grid products only.
+- DUSK has no GPU Fock build of its own. In GPU builds the XCW SCF hands DUSK a J/K builder (`SCF::set_jk_builder`, `dusk_solver::use_device_jk` in `Src/core/xcw/dusk_scf.cpp`) that contracts the four-centre integrals the device holds (`eri_gpu_*`, packed by `packed_eri` in `Src/core/xcw/eri_jk.cpp`) for conventional Hartree-Fock; density fitting, other methods, `-no_gpu`, `-no_gpu_itensor`, `-tune NOSPHERA2_XCW_GPU_JK=0`, no device or integrals over `memory_mb`/device memory keep DUSK's own builder. SCF.log names the builder that ran (`XCW J/K builder:`).
 
 ## GPU and CPU Must Agree Numerically
 

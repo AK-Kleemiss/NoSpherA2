@@ -83,6 +83,16 @@ public:
 	// NOSPHERA2_DUSK_FD_CHECK: at the density of wfn, dE_p/dD and the response of the perturbation against central
 	// differences along random symmetric directions, as relative errors to out
 	void fd_check(const dusk::Wavefunction& wfn, std::ostream& out);
+	// The J/K builder of every Fock build of the scan: the device's from integrals it holds when allowed (-no_gpu,
+	// -no_gpu_itensor and -tune NOSPHERA2_XCW_GPU_JK=0 say no), the run is four-centre Hartree-Fock (dusk refuses its
+	// hook for density fitting and range-separated exchange), a device is present and the integrals fit dusk's
+	// memory_mb and the device; dusk's own builder otherwise. Writes which one runs to the log, and to the console
+	// when console. ao is dusk's basis of in
+	void use_device_jk(const bite::Basis& ao, bool allowed, bool console);
+	// Gives the device's integrals back and restores dusk's builder
+	void release_device_jk();
+	bool device_jk() const { return device_jk_; }
+	~dusk_solver();
 	std::shared_ptr<xcw_perturbation> xcw;
 	// The input without the criterion: atoms, charge, multiplicity and basis of the WFN outputs
 	const dusk::Input in;
@@ -92,4 +102,5 @@ private:
 
 	XCW_log_writer* writer_;
 	size_t index_ = 0;
+	bool device_jk_ = false;
 };

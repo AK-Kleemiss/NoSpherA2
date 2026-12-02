@@ -534,6 +534,9 @@ bite::Basis XCW_wrapper::setup_system() {
 	writer.log << std::endl;
 	const bite::Basis ao = dusk_bite_basis(in);
 	dusk_ = std::make_unique<dusk_solver>(std::move(in), writer, static_cast<SCF_coupling&>(*this));
+	//GPU: J and K from the integrals the device holds when there is one; -tune NOSPHERA2_XCW_GPU_JK=0 keeps dusk's builder
+	const char* gpu_jk = tuning("NOSPHERA2_XCW_GPU_JK");
+	dusk_->use_device_jk(ao, opt->use_gpu && opt->gpu_itensor && !(gpu_jk && std::string(gpu_jk) == "0"), !opt->no_date);
 	return ao;
 }
 
@@ -871,6 +874,8 @@ void XCW_wrapper::run() {
 	xcw_grid_gpu_release();
 	sf.XG.on_device = false;
 #endif
+	//the device's integrals go back with the scan
+	dusk_->release_device_jk();
 	//the model summary of the last converged step; the (all) values only where the fit set leaves reflections out
 	{
 		const XCW_log_writer::values& v = last_row_;
