@@ -788,6 +788,38 @@ void make_Eigenvalues(vec& A, vec& W) {
 	err_checkf(try_make_Eigenvalues(A, W), "The algorithm failed to compute eigenvalues.", std::cout);
 }
 
+bool try_make_generalized_Eigenvalues(vec& A, vec& B, vec& W) {
+	const int n = static_cast<int>(W.size());
+	err_checkf(A.size() == W.size() * W.size() && B.size() == A.size(), "Inconsistent size of arrays in try_make_generalized_Eigenvalues", std::cout);
+	if (n == 0)
+		return true;
+#ifdef __APPLE__
+	int itype = 1, info = 0, lwork = -1, liwork = -1, iwork_query = 0;
+	double work_query = 0.0;
+	dsygvd_(&itype, (char*)"V", (char*)"U", (int*)&n, A.data(), (int*)&n, B.data(), (int*)&n, W.data(),
+		&work_query, &lwork, &iwork_query, &liwork, &info);
+	if (info != 0)
+		return false;
+	lwork = static_cast<int>(work_query);
+	liwork = iwork_query;
+	vec work(std::max(1, lwork));
+	std::vector<int> iwork(std::max(1, liwork));
+	dsygvd_(&itype, (char*)"V", (char*)"U", (int*)&n, A.data(), (int*)&n, B.data(), (int*)&n, W.data(),
+		work.data(), &lwork, iwork.data(), &liwork, &info);
+	if (info != 0)
+		return false;
+	// Column-major eigenvectors from the Fortran interface, row-major for the callers as in try_make_Eigenvalues
+	vec A_row_major(static_cast<size_t>(n) * n);
+	for (int row = 0; row < n; ++row)
+		for (int col = 0; col < n; ++col)
+			A_row_major[row * n + col] = A[col * n + row];
+	A.swap(A_row_major);
+	return true;
+#else
+	return LAPACKE_dsygvd(LAPACK_ROW_MAJOR, 1, 'V', 'U', n, A.data(), n, B.data(), n, W.data()) == 0;
+#endif
+}
+
 vec mat_sqrt(vec& A, vec& W, const double cutoff, PinvRank* rank_out) {
 	const int n = static_cast<int>(W.size());
 	vec Temp(static_cast<size_t>(n) * n, 0.0);

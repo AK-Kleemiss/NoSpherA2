@@ -355,6 +355,169 @@ namespace NoSpherA2UnitTests
 	}
 
 	// -----------------------------------------------------------------------
+	// LAPACK wrappers replacing Eigen's decompositions
+
+	namespace lapack_wrapper_helpers {
+		//Deterministic fill in [-1, 1]
+		inline vec pseudo_random(const size_t count, unsigned seed)
+		{
+			vec v(count);
+			for (double& x : v) {
+				seed = seed * 1103515245u + 12345u;
+				x = static_cast<double>((seed >> 8) & 0xFFFF) / 32767.5 - 1.0;
+			}
+			return v;
+		}
+		//Row-major (m x k) * (k x n)
+		inline vec matmul(const vec& a, const vec& b, const size_t m, const size_t k, const size_t n)
+		{
+			vec c(m * n, 0.0);
+			for (size_t i = 0; i < m; i++)
+				for (size_t l = 0; l < k; l++)
+					for (size_t j = 0; j < n; j++) c[i * n + j] += a[i * k + l] * b[l * n + j];
+			return c;
+		}
+		inline vec transposed(const vec& a, const size_t m, const size_t n)
+		{
+			vec t(m * n);
+			for (size_t i = 0; i < m; i++)
+				for (size_t j = 0; j < n; j++) t[j * m + i] = a[i * n + j];
+			return t;
+		}
+	}
+
+	TEST(NumericTests, GeneralizedEigenAnalytic)
+	{
+		//diag(2, 3) x = lambda diag(4, 1) x: lambda = 0.5 and 3, x = e1 / 2 and e2
+		vec A{ 2.0, 0.0, 0.0, 3.0 }, B{ 4.0, 0.0, 0.0, 1.0 }, W(2);
+		ASSERT_TRUE(try_make_generalized_Eigenvalues(A, B, W));
+		EXPECT_NEAR(W[0], 0.5, 1e-14);
+		EXPECT_NEAR(W[1], 3.0, 1e-14);
+		EXPECT_NEAR(std::abs(A[0]), 0.5, 1e-14);
+		EXPECT_NEAR(A[2], 0.0, 1e-14);
+		EXPECT_NEAR(A[1], 0.0, 1e-14);
+		EXPECT_NEAR(std::abs(A[3]), 1.0, 1e-14);
+		//B not positive definite
+		vec A2{ 1.0, 0.0, 0.0, 1.0 }, B2{ 1.0, 0.0, 0.0, -1.0 }, W2(2);
+		EXPECT_FALSE(try_make_generalized_Eigenvalues(A2, B2, W2));
+	}
+
+	TEST(NumericTests, GeneralizedEigenMatchesCholeskyTransformedProblem)
+	{
+		using namespace lapack_wrapper_helpers;
+		const size_t n = 7;
+		vec M = pseudo_random(n * n, 11), R = pseudo_random(n * n, 29);
+		vec A(n * n), B = matmul(R, transposed(R, n, n), n, n, n);
+		for (size_t i = 0; i < n; i++) {
+			B[i * n + i] += 1.0;
+			for (size_t j = 0; j < n; j++) A[i * n + j] = M[i * n + j] + M[j * n + i];
+		}
+		vec X = A, Bf = B, W(n);
+		ASSERT_TRUE(try_make_generalized_Eigenvalues(X, Bf, W));
+		//Reference: B = L L^T, eigenvalues of L^-1 A L^-T, with L by plain Cholesky
+		vec L(n * n, 0.0);
+		for (size_t j = 0; j < n; j++) {
+			double d = B[j * n + j];
+			for (size_t k = 0; k < j; k++) d -= L[j * n + k] * L[j * n + k];
+			L[j * n + j] = std::sqrt(d);
+			for (size_t i = j + 1; i < n; i++) {
+				double s = B[i * n + j];
+				for (size_t k = 0; k < j; k++) s -= L[i * n + k] * L[j * n + k];
+				L[i * n + j] = s / L[j * n + j];
+			}
+		}
+		//Linv by forward substitution
+		vec Linv(n * n, 0.0);
+		for (size_t c = 0; c < n; c++)
+			for (size_t i = 0; i < n; i++) {
+				double s = (i == c) ? 1.0 : 0.0;
+				for (size_t k = 0; k < i; k++) s -= L[i * n + k] * Linv[k * n + c];
+				Linv[i * n + c] = s / L[i * n + i];
+			}
+		vec C = matmul(matmul(Linv, A, n, n, n), transposed(Linv, n, n), n, n, n), Wref(n);
+		make_Eigenvalues(C, Wref);
+		for (size_t i = 0; i < n; i++)
+			EXPECT_NEAR(W[i], Wref[i], 1e-12 * std::max(1.0, std::abs(Wref[i])));
+		for (size_t i = 1; i < n; i++)
+			EXPECT_LE(W[i - 1], W[i]);
+		//A X = B X diag(W) and X^T B X = 1, eigenvectors as columns of the row-major X
+		const vec AX = matmul(A, X, n, n, n), BX = matmul(B, X, n, n, n), XtBX = matmul(transposed(X, n, n), BX, n, n, n);
+		for (size_t i = 0; i < n; i++)
+			for (size_t j = 0; j < n; j++) {
+				EXPECT_NEAR(AX[i * n + j], W[j] * BX[i * n + j], 1e-11);
+				EXPECT_NEAR(XtBX[i * n + j], i == j ? 1.0 : 0.0, 1e-12);
+			}
+	}
+
+	TEST(NumericTests, LeastSquaresMinNormAnalytic)
+	{
+		int rank = -1;
+		//Rank 1, 3 x 2 of ones: the best fit to (1, 2, 3) is x1 + x2 = 2, of minimal norm at (1, 1)
+		const vec ones(6, 1.0);
+		vec x = solve_least_squares_min_norm(ones, 3, 2, vec{ 1.0, 2.0, 3.0 }, 1, -1.0, &rank);
+		EXPECT_EQ(rank, 1);
+		ASSERT_EQ(x.size(), 2u);
+		EXPECT_NEAR(x[0], 1.0, 1e-13);
+		EXPECT_NEAR(x[1], 1.0, 1e-13);
+		//Underdetermined 1 x 3: x = a b / |a|^2
+		x = solve_least_squares_min_norm(vec{ 1.0, 2.0, 3.0 }, 1, 3, vec{ 14.0 }, 1, -1.0, &rank);
+		EXPECT_EQ(rank, 1);
+		ASSERT_EQ(x.size(), 3u);
+		for (int i = 0; i < 3; i++)
+			EXPECT_NEAR(x[i], i + 1.0, 1e-13);
+		//Full-rank overdetermined line fit to (0, 1), (1, 3), (2, 5), (3, 8): slope 2.3, intercept 0.8
+		x = solve_least_squares_min_norm(vec{ 1, 0, 1, 1, 1, 2, 1, 3 }, 4, 2, vec{ 1, 3, 5, 8 }, 1, -1.0, &rank);
+		EXPECT_EQ(rank, 2);
+		EXPECT_NEAR(x[0], 0.8, 1e-13);
+		EXPECT_NEAR(x[1], 2.3, 1e-13);
+	}
+
+	TEST(NumericTests, LeastSquaresMinNormMatchesPseudoInverse)
+	{
+		using namespace lapack_wrapper_helpers;
+		//8 x 5 of rank 3, three right-hand sides at once
+		const size_t m = 8, n = 5, r = 3, nrhs = 3;
+		const vec A = matmul(pseudo_random(m * r, 3), pseudo_random(r * n, 5), m, r, n), b = pseudo_random(m * nrhs, 7);
+		int rank = -1;
+		const vec x = solve_least_squares_min_norm(A, m, n, b, nrhs, 1e-10, &rank);
+		EXPECT_EQ(rank, static_cast<int>(r));
+		dMatrix2 Ad(m, n);
+		for (size_t i = 0; i < m; i++)
+			for (size_t j = 0; j < n; j++) Ad(i, j) = A[i * n + j];
+		const dMatrix2 P = LAPACKE_invert(Ad, 1e-8);
+		ASSERT_EQ(P.extent(0), n);
+		ASSERT_EQ(P.extent(1), m);
+		for (size_t i = 0; i < n; i++)
+			for (size_t c = 0; c < nrhs; c++) {
+				double ref = 0.0;
+				for (size_t k = 0; k < m; k++) ref += P(i, k) * b[k * nrhs + c];
+				EXPECT_NEAR(x[i * nrhs + c], ref, 1e-11);
+			}
+		//rcond decides the rank relative to the largest singular value
+		const vec d{ 1.0, 0.0, 0.0, 0.0, 1e-9, 0.0, 0.0, 0.0, 0.5 };
+		const vec y = solve_least_squares_min_norm(d, 3, 3, vec{ 1.0, 1.0, 1.0 }, 1, 1e-6, &rank);
+		EXPECT_EQ(rank, 2);
+		EXPECT_NEAR(y[0], 1.0, 1e-14);
+		EXPECT_NEAR(y[1], 0.0, 1e-14);
+		EXPECT_NEAR(y[2], 2.0, 1e-14);
+	}
+
+	TEST(NumericTests, SolveLinearSystemsMultipleRhs)
+	{
+		using namespace lapack_wrapper_helpers;
+		const size_t n = 6, nrhs = 4;
+		vec A = pseudo_random(n * n, 13);
+		for (size_t i = 0; i < n; i++) A[i * n + i] += 3.0;
+		const vec X = pseudo_random(n * nrhs, 17);
+		vec B = matmul(A, X, n, n, nrhs), Af = A;
+		ASSERT_EQ(solve_linear_systems(Af, n, B, nrhs), 0);
+		for (size_t i = 0; i < n * nrhs; i++)
+			EXPECT_NEAR(B[i], X[i], 1e-12);
+		vec S{ 1.0, 2.0, 2.0, 4.0 }, b{ 1.0, 1.0 };
+		EXPECT_GT(solve_linear_systems(S, 2, b, 1), 0);
+	}
+
+	// -----------------------------------------------------------------------
 
 	TEST(ConstantsTests, ConstAbs_Positive) { EXPECT_EQ(5, constants::const_abs(5)); }
 	TEST(ConstantsTests, ConstAbs_Negative) { EXPECT_EQ(5, constants::const_abs(-5)); }

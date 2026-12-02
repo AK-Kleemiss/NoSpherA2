@@ -235,6 +235,67 @@ int solve_linear_system(vec& A, const unsigned long long& rows_A, const unsigned
 	return info;
 }
 
+int solve_linear_systems(vec& A, const size_t& n, vec& B, const size_t& nrhs)
+{
+	err_checkf(A.size() == n * n && B.size() == n * nrhs, "Inconsistent size of arrays in solve_linear_systems", std::cout);
+	if (n == 0 || nrhs == 0)
+		return 0;
+	std::vector<lapack_int> ipiv(n, 0);
+	lapack_int info = 0;
+#if defined(__APPLE__)
+	// Accelerate takes column-major: A^T X^T = B^T would need no copy, but then ipiv is of A^T, so transpose both
+	vec A_cm(n * n), B_cm(n * nrhs);
+	for (size_t i = 0; i < n; i++) {
+		for (size_t j = 0; j < n; j++) A_cm[j * n + i] = A[i * n + j];
+		for (size_t r = 0; r < nrhs; r++) B_cm[r * n + i] = B[i * nrhs + r];
+	}
+	int n_ = (int)n, nrhs_ = (int)nrhs;
+	dgesv_(&n_, &nrhs_, A_cm.data(), &n_, ipiv.data(), B_cm.data(), &n_, &info);
+	for (size_t i = 0; i < n; i++)
+		for (size_t r = 0; r < nrhs; r++) B[i * nrhs + r] = B_cm[r * n + i];
+#else
+	info = LAPACKE_dgesv(LAPACK_ROW_MAJOR, (lapack_int)n, (lapack_int)nrhs, A.data(), (lapack_int)n, ipiv.data(), B.data(), (lapack_int)nrhs);
+#endif
+	return info;
+}
+
+vec solve_least_squares_min_norm(const vec& A, const size_t& m, const size_t& n, const vec& b, const size_t& nrhs, const double rcond, int* rank_out)
+{
+	err_checkf(A.size() == m * n && b.size() == m * nrhs, "Inconsistent size of arrays in solve_least_squares_min_norm", std::cout);
+	const size_t ldb = std::max<size_t>({ m, n, 1 });
+	//Column-major copies: dgelsd destroys A, and B must hold the n x nrhs solution as well as the m x nrhs right-hand side
+	vec A_cm(m * n), B_cm(ldb * nrhs, 0.0), S(std::min(m, n));
+	for (size_t i = 0; i < m; i++) {
+		for (size_t j = 0; j < n; j++) A_cm[j * m + i] = A[i * n + j];
+		for (size_t r = 0; r < nrhs; r++) B_cm[r * ldb + i] = b[i * nrhs + r];
+	}
+	lapack_int info = 0, rank = 0;
+	if (m > 0 && n > 0 && nrhs > 0) {
+		const lapack_int lda = (lapack_int)std::max<size_t>(m, 1);
+#if defined(__APPLE__)
+		int m_ = (int)m, n_ = (int)n, nrhs_ = (int)nrhs, lda_ = lda, ldb_ = (int)ldb, lwork = -1, iwork_query = 0;
+		double rcond_ = rcond, work_query = 0.0;
+		dgelsd_(&m_, &n_, &nrhs_, A_cm.data(), &lda_, B_cm.data(), &ldb_, S.data(), &rcond_, &rank, &work_query, &lwork, &iwork_query, &info);
+		if (info == 0) {
+			lwork = static_cast<int>(work_query);
+			vec work(std::max(1, lwork));
+			std::vector<int> iwork(std::max(1, iwork_query));
+			dgelsd_(&m_, &n_, &nrhs_, A_cm.data(), &lda_, B_cm.data(), &ldb_, S.data(), &rcond_, &rank, work.data(), &lwork, iwork.data(), &info);
+		}
+#else
+		info = LAPACKE_dgelsd(LAPACK_COL_MAJOR, (lapack_int)m, (lapack_int)n, (lapack_int)nrhs, A_cm.data(), lda,
+			B_cm.data(), (lapack_int)ldb, S.data(), rcond, &rank);
+#endif
+	}
+	err_checkf(info == 0, "solve_least_squares_min_norm: dgelsd returned " + std::to_string(info), std::cout);
+	if (rank_out != nullptr)
+		*rank_out = (int)rank;
+	vec x(n * nrhs);
+	for (size_t i = 0; i < n; i++)
+		for (size_t r = 0; r < nrhs; r++) x[i * nrhs + r] = B_cm[r * ldb + i];
+	return x;
+}
+
 //#include <linalg.hpp>
 //void _test_lahva() {
 //    lahva::cpu::Vector<double> p(5, 2.0);

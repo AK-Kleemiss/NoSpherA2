@@ -179,6 +179,11 @@ void make_Eigenvalues(vec& A, vec& W);
 //Zeroing eigenvalues below the cutoff is a rank decision like the pseudo-inverse's (RGBI's pair overlap spectra reach
 //1e-8), so it is reported the same way.
 vec mat_sqrt(vec& A, vec& W, const double cutoff = 1E-5, PinvRank* rank_out = nullptr);
+// Generalized symmetric-definite eigenproblem A x = lambda B x (dsygvd), A symmetric and B symmetric positive definite,
+// both n x n with n = W.size(), either storage order. As for try_make_Eigenvalues, W holds the ascending eigenvalues and
+// A the eigenvectors as columns, row-major; they are B-orthonormal (X^T B X = 1). B is overwritten by its Cholesky
+// factor. Returns false (A/W unspecified) if B is not positive definite or the iteration does not converge.
+bool try_make_generalized_Eigenvalues(vec& A, vec& B, vec& W);
 
 template <typename T>
 void swap_rows_cols_symm(T& mat, const int i, const int j);
@@ -205,6 +210,15 @@ void cholesky_solve(const vec& L, const size_t& n, vec& b, const size_t& nrhs = 
 void cholesky_unfactor(vec& A, const size_t& n, const vec& diag);
 //Half the flops of LU for a positive definite A, which then holds L; otherwise A is restored and LU solves it.
 int solve_spd_system(vec& A, const size_t& n, vec& b);
+//n x n A (row-major) solved by LU (dgesv) for nrhs right-hand sides at once: B is n x nrhs, row-major, and is
+//overwritten with the solution, A with its factors. Returns the LAPACK info (0 = success, > 0 singular).
+int solve_linear_systems(vec& A, const size_t& n, vec& B, const size_t& nrhs);
+//Minimum-norm least squares min ||A x - b||_2 for an m x n A (row-major) of any shape and rank, by SVD (dgelsd), i.e.
+//x = pinv(A) b: the solver for rank-deficient or ill-conditioned systems. b is m x nrhs, row-major; the returned x is
+//n x nrhs, row-major. Singular values <= rcond times the largest count as zero (rcond < 0: machine precision);
+//rank_out gets the effective rank. Aborts if the SVD does not converge.
+vec solve_least_squares_min_norm(const vec& A, const size_t& m, const size_t& n, const vec& b, const size_t& nrhs = 1,
+	const double rcond = -1.0, int* rank_out = nullptr);
 //The order of n points along a Morton curve over their bounding box (21 bits per axis): consecutive points are neighbours
 //in space, so a block of them touches few basis functions
 ivec morton_order(const int n, const double* x, const double* y, const double* z);
