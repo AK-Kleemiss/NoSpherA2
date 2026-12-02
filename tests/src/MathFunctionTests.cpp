@@ -8,6 +8,8 @@
 #include "core/salted/SALTED_utilities.h"
 #include "core/tsc/scattering_factors.h"
 #include "core/base/nos_math.h"
+#include "core/base/dense_la.h"
+#include <random>
 #include "core/integration/GridManager.h"
 #include "core/wfn/atoms.h"
 #include "core/tsc/tsc_block.h"
@@ -1387,3 +1389,52 @@ namespace NoSpherA2UnitTests
 	}
 
 } // namespace NoSpherA2UnitTests
+
+//la::fix_column_signs: the largest-|c| component of each column positive, ties to the lowest index, so the
+//eigenvectors of la::sym_eig do not depend on the signs the LAPACK build returns
+TEST(MathFunctions, EigenvectorSignConvention)
+{
+	const int n = 7;
+	std::mt19937 rng(20261202);
+	std::uniform_real_distribution<double> u(-1.0, 1.0);
+	dMatrix2 A(n, n);
+	for (int i = 0; i < n; i++)
+		for (int j = 0; j <= i; j++) A(i, j) = A(j, i) = u(rng);
+	vec w;
+	dMatrix2 V;
+	ASSERT_TRUE(la::sym_eig(A, w, V));
+	for (int k = 0; k < n; k++) {
+		int big = 0;
+		for (int i = 1; i < n; i++)
+			if (std::abs(V(i, k)) > std::abs(V(big, k))) big = i;
+		EXPECT_GT(V(big, k), 0.0) << "column " << k;
+	}
+	//negating any subset of columns is undone exactly
+	dMatrix2 Vn = V;
+	for (int k = 0; k < n; k += 2)
+		for (int i = 0; i < n; i++) Vn(i, k) = -Vn(i, k);
+	la::fix_column_signs(Vn);
+	for (int i = 0; i < n; i++)
+		for (int k = 0; k < n; k++) EXPECT_EQ(Vn(i, k), V(i, k));
+	//still an eigendecomposition
+	const dMatrix2 R = la::mm(la::scale_cols(V, w), V, false, true);
+	for (int i = 0; i < n; i++)
+		for (int j = 0; j < n; j++) EXPECT_NEAR(R(i, j), A(i, j), 1e-12);
+
+	//ties within 1e-12 relative go to the lowest index, whichever sign it starts with
+	const double s = 1.0 / std::sqrt(2.0);
+	dMatrix2 T(2, 3);
+	T(0, 0) = -s, T(1, 0) = s;                       //exact tie, first negative: flipped
+	T(0, 1) = s * (1.0 - 1e-14), T(1, 1) = -s;       //tie within tolerance, first positive: kept
+	T(0, 2) = 0.5, T(1, 2) = -0.8;                   //no tie: the larger one decides
+	la::fix_column_signs(T);
+	EXPECT_EQ(T(0, 0), s);
+	EXPECT_EQ(T(1, 0), -s);
+	EXPECT_GT(T(0, 1), 0.0);
+	EXPECT_LT(T(1, 1), 0.0);
+	EXPECT_EQ(T(0, 2), -0.5);
+	EXPECT_EQ(T(1, 2), 0.8);
+	vec z(3, 0.0);
+	la::fix_sign(z);  //a zero vector stays as it is
+	EXPECT_EQ(z, vec(3, 0.0));
+}

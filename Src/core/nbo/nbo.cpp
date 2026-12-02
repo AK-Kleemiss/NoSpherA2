@@ -1017,6 +1017,8 @@ NboLewis nbo_search(const NAOResult& nao, const dMatrix2& gamma, const bvec2& bo
 #pragma omp parallel for schedule(static) num_threads(nthreads)
 	for (int j = 0; j < n_orb; j++) {
 		NboFunction& f = res.orbitals[j];
+		//the output phase: largest NAO coefficient positive (la::fix_sign), whatever the construction left
+		fix_sign(vectors[j]);
 		f.occupancy = quad(vectors[j], G0);
 		f.coefficients.assign(vectors[j].data(), vectors[j].data() + n);
 		for (const int a : f.centers) {

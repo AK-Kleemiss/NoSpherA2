@@ -195,14 +195,43 @@ namespace la
 		return info;
 	}
 
-	//Symmetric eigendecomposition (dsyev): w ascending, eigenvector k in column k of v. a is read, not changed.
-	//Returns false if dsyev did not converge.
+	//Sign convention for eigenvectors and orbital coefficient sets, so phases do not depend on the LAPACK build:
+	//the component of largest |c| is made positive; components equal to it in |c| within 1e-12 relative are a
+	//tie, which the lowest index wins. Column vector c[0], c[stride], ..., c[(n-1)*stride].
+	inline void fix_sign(double *c, const size_t n, const size_t stride = 1)
+	{
+		double big = 0.0;
+		for (size_t i = 0; i < n; i++) big = std::max(big, std::abs(c[i * stride]));
+		if (big == 0.0) return;
+		const double cut = big * (1.0 - 1e-12);
+		for (size_t i = 0; i < n; i++)
+			if (std::abs(c[i * stride]) >= cut) {
+				if (c[i * stride] < 0.0)
+					for (size_t j = 0; j < n; j++) c[j * stride] = -c[j * stride];
+				return;
+			}
+	}
+
+	inline void fix_sign(vec &v) { fix_sign(v.data(), v.size()); }
+
+	//fix_sign on every column of v
+	inline void fix_column_signs(dMatrix2 &v)
+	{
+		const size_t r = v.extent(0), c = v.extent(1);
+		for (size_t j = 0; j < c; j++) fix_sign(v.data() + j, r, c);
+	}
+
+	//Symmetric eigendecomposition (dsyev): w ascending, eigenvector k in column k of v, signed by fix_column_signs.
+	//a is read, not changed. Returns false if dsyev did not converge.
 	inline bool sym_eig(const dMatrix2 &a, vec &w, dMatrix2 &v)
 	{
 		const int n = nrows(a);
 		w.assign(n, 0.0);
 		v = a;
-		return n == 0 || dsyev_row_major(true, n, v.data(), w.data()) == 0;
+		if (n == 0) return true;
+		if (dsyev_row_major(true, n, v.data(), w.data()) != 0) return false;
+		fix_column_signs(v);
+		return true;
 	}
 
 	//The spectrum alone, ascending
