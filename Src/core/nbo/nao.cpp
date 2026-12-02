@@ -1,7 +1,7 @@
 #include "pch.h"
 #include "tuning.h"
 #include "nao.h"
-#include "nbo_linalg.h"
+#include "dense_la.h"
 #include "wfn_class.h"
 #include "integration_params.h"
 #include "gto_integrals.h"
@@ -10,7 +10,7 @@
 #include "citations.h"
 #include "convenience.h"
 
-using namespace nbo_la;
+using namespace la;
 
 namespace
 {

@@ -6,9 +6,9 @@
 #include "basis_set.h"
 #include "constants.h"
 #include "citations.h"
-#include "nbo_linalg.h"
+#include "dense_la.h"
 
-using namespace nbo_la;
+using namespace la;
 
 namespace
 {

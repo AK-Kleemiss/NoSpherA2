@@ -1,6 +1,6 @@
 #include "pch.h"
 #include "nbo.h"
-#include "nbo_linalg.h"
+#include "dense_la.h"
 #include "constants.h"
 #include "wfn_class.h"
 
@@ -12,7 +12,7 @@
 #include <set>
 #include <sstream>
 
-using namespace nbo_la;
+using namespace la;
 
 //NRT minimizes ||Gamma - sum_a w_a Gamma_a||_F over simplex weights w.
 
@@ -1036,7 +1036,7 @@ namespace
 				owner[col] = { sl.a, sl.b };
 				if (t < given) {
 					taken[t] = true;
-					v[col] = nbo_la::col(c.M, t);
+					v[col] = la::col(c.M, t);
 					const double nrm = norm(v[col]);
 					for (double& e : v[col]) e /= nrm;
 					occ[col] = block_quad(G0, idx, v[col]);

@@ -5,9 +5,9 @@
 #include <algorithm>
 #include <cmath>
 
-//Dense helpers on the row-major dMatrix2 for the NBO module, on top of the BLAS/LAPACK wrappers in nos_math.
+//Dense helpers on the row-major dMatrix2 for the NBO and XCW code, on top of the BLAS/LAPACK wrappers in nos_math.
 //Matrices are small (basis size), so the helpers return by value; hot loops call cblas directly.
-namespace nbo_la
+namespace la
 {
 	inline int nrows(const dMatrix2 &a) { return static_cast<int>(a.extent(0)); }
 	inline int ncols(const dMatrix2 &a) { return static_cast<int>(a.extent(1)); }
@@ -17,7 +17,7 @@ namespace nbo_la
 	{
 		const int m = ta ? ncols(a) : nrows(a), k = ta ? nrows(a) : ncols(a);
 		const int n = tb ? nrows(b) : ncols(b);
-		err_checkf(k == (tb ? ncols(b) : nrows(b)), "nbo_la::mm: inner dimensions differ", std::cout);
+		err_checkf(k == (tb ? ncols(b) : nrows(b)), "la::mm: inner dimensions differ", std::cout);
 		dMatrix2 c(m, n);
 		if (m == 0 || n == 0 || k == 0) return c;
 		cblas_dgemm(CblasRowMajor, ta ? CblasTrans : CblasNoTrans, tb ? CblasTrans : CblasNoTrans, m, n, k, 1.0,
@@ -33,7 +33,7 @@ namespace nbo_la
 	{
 		const int m = nrows(a), n = ncols(a);
 		vec y(ta ? n : m, 0.0);
-		err_checkf(static_cast<int>(x.size()) == (ta ? m : n), "nbo_la::mv: dimensions differ", std::cout);
+		err_checkf(static_cast<int>(x.size()) == (ta ? m : n), "la::mv: dimensions differ", std::cout);
 		if (m == 0 || n == 0) return y;
 		cblas_dgemv(CblasRowMajor, ta ? CblasTrans : CblasNoTrans, m, n, 1.0, a.data(), n, x.data(), 1, 0.0, y.data(), 1);
 		return y;
@@ -86,6 +86,24 @@ namespace nbo_la
 	{
 		for (size_t i = 0; i < a.size(); i++) a.data()[i] += f * b.data()[i];
 		return a;
+	}
+
+	//a += f b, elementwise, in place
+	inline void add_to(dMatrix2 &a, const dMatrix2 &b, const double f = 1.0)
+	{
+		for (size_t i = 0; i < a.size(); i++) a.data()[i] += f * b.data()[i];
+	}
+
+	//a as an r x c zero matrix, reusing its storage when the shape matches
+	inline void set_zero(dMatrix2 &a, const int r, const int c)
+	{
+		if (nrows(a) == r && ncols(a) == c) std::fill(a.data(), a.data() + a.size(), 0.0);
+		else a = dMatrix2(r, c);
+	}
+
+	inline void scale(dMatrix2 &a, const double f)
+	{
+		for (size_t i = 0; i < a.size(); i++) a.data()[i] *= f;
 	}
 
 	inline double max_abs(const dMatrix2 &a)
@@ -195,7 +213,7 @@ namespace nbo_la
 		if (n == 0) return w;
 		dMatrix2 A = a;
 		const int info = dsyev_row_major(false, n, A.data(), w.data());
-		err_checkf(info == 0, "nbo_la::sym_eigvals: dsyev returned " + std::to_string(info), std::cout);
+		err_checkf(info == 0, "la::sym_eigvals: dsyev returned " + std::to_string(info), std::cout);
 		return w;
 	}
 

@@ -1,7 +1,7 @@
 #include "pch.h"
 #include "tuning.h"
 #include "nbo.h"
-#include "nbo_linalg.h"
+#include "dense_la.h"
 #include "wfn_class.h"
 #include "constants.h"
 #include "convenience.h"
@@ -10,7 +10,7 @@
 #include <fstream>
 #include <nlohmann/json.hpp>
 
-using namespace nbo_la;
+using namespace la;
 
 namespace
 {
