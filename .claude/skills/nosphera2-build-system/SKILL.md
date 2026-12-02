@@ -35,7 +35,7 @@ Use `cmake --list-presets=all` for a complete view. A plain `cmake --list-preset
 
 The top-level CMake project configures dependencies and then builds project targets:
 
-- The submodules `bite` (BITE integrals), `dusk` (DUSK SCF, MP2, CCSD), `mdspan` and `featomic/featomic` are consumed with `add_subdirectory`; Eigen 3.4.0 (5.0.1 for MSVC ARM64), nlohmann_json 3.11.3 and libxc 6.2.2 are fetched with `FetchContent` in the top-level `CMakeLists.txt`. There is no oneTBB, spdlog or toml++ any more.
+- The submodules `bite` (BITE integrals), `dusk` (DUSK SCF, MP2, CCSD), `mdspan` and `featomic/featomic` are consumed with `add_subdirectory`; nlohmann_json 3.11.3 and libxc 6.2.2 are fetched with `FetchContent` in the top-level `CMakeLists.txt`. There is no oneTBB, spdlog or toml++ any more.
 - `BasisSetGenerator` builds `BasisSetConverter`, which generates `Src/basis_data.cpp`.
 - `Src/core` builds the static `NoSpherA2Core` target and alias `NoSpherA2::Core`. Its sources sit in subsystem folders (`base`, `wfn`, `integration`, `tsc`, `xcw`, `salted`, `nbo`, `analysis`, `properties`, `gpu`), all on the PUBLIC include path (`NOSPHERA2_CORE_INCLUDE_DIRS`, also handed to the MSVC-host HIP compile), so a new folder goes into that list; the sources are ordered by file name, as in the flat folder.
 - `Src/dll` builds the shared library (`NoSpherA2.dll`, `libNoSpherA2.so`, `libNoSpherA2.dylib`) into `bin`; it carries all the code.

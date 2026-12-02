@@ -8,7 +8,7 @@
 #include "constants.h"
 #include "wfn_class.h"
 #include "spherical_density.h"
-#include <Eigen/Dense>
+#include "nos_math.h"
 
 // Helper to describe extrema along a line between two atoms
 struct DensityExtremum
@@ -1027,18 +1027,20 @@ struct anderson_mix {
 		if (static_cast<int>(x.size()) > m + 1) { x.erase(x.begin()); g.erase(g.begin()); }
 		const int k = static_cast<int>(x.size()) - 1, n = static_cast<int>(xi.size());
 		if (k < 1) return false;
-		Eigen::MatrixXd dF(n, k), dG(n, k);
-		Eigen::VectorXd f(n);
+		//dF and dG row-major n x k
+		vec dF(static_cast<size_t>(n) * k), dG(static_cast<size_t>(n) * k), f(n);
 		for (int i = 0; i < n; i++) {
-			f(i) = g[k][i] - x[k][i];
+			f[i] = g[k][i] - x[k][i];
 			for (int j = 0; j < k; j++) {
-				dG(i, j) = g[j + 1][i] - g[j][i];
-				dF(i, j) = dG(i, j) - (x[j + 1][i] - x[j][i]);
+				dG[i * k + j] = g[j + 1][i] - g[j][i];
+				dF[i * k + j] = dG[i * k + j] - (x[j + 1][i] - x[j][i]);
 			}
 		}
-		const Eigen::VectorXd c = dF.completeOrthogonalDecomposition().solve(f);
-		const Eigen::VectorXd o = Eigen::Map<const Eigen::VectorXd>(gi.data(), n) - dG * c;
-		out.assign(o.data(), o.data() + n);
+		//minimum-norm least squares, rank revealing like the complete orthogonal decomposition it replaces
+		const vec c = solve_least_squares_min_norm(dF, n, k, f, 1, std::numeric_limits<double>::epsilon() * std::min(n, k));
+		out.assign(gi.begin(), gi.end());
+		for (int i = 0; i < n; i++)
+			for (int j = 0; j < k; j++) out[i] -= dG[i * k + j] * c[j];
 		return true;
 	}
 	void reset() { x.clear(); g.clear(); }

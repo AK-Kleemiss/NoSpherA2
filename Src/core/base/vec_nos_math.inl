@@ -193,7 +193,7 @@ std::vector<T> dot(const std::vector<std::vector<T>> &mat, const std::vector<T> 
 template vec dot(const vec2 &mat, const vec &vec, bool transp);
 template cvec dot(const cvec2 &mat, const cvec &vec, bool transp);
 
-// mat x Vec
+// mat x vec
 template <typename T>
 std::vector<T> dot_BLAS(const std::vector<T> &flatMat, const std::vector<T> &vec, const int &m, const int &n, bool transp)
 {

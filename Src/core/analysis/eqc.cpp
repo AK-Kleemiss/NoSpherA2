@@ -4,7 +4,7 @@
 #include "wfn_class.h"
 #include "section_log.h"
 #include "citations.h"
-#include "eigen_types.h"
+#include "nos_math.h"
 #include <dusk/scf.hpp>
 #include <dusk/ecp.hpp>
 #include <bite/drivers.hpp>
@@ -80,13 +80,6 @@ namespace eqc
 
 	namespace
 	{
-		using RMat = Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>;
-
-		Eigen::Map<const RMat> view(const dusk::Matrix &m)
-		{
-			return Eigen::Map<const RMat>(m.data(), m.rows, m.cols);
-		}
-
 		//One wavefunction of the analysis: its terms and where they came from
 		struct entry
 		{
@@ -111,10 +104,12 @@ namespace eqc
 		}
 
 		//Half the spin-summed density, the one matrix a closed-shell Fock build takes
-		Mat half_density(const dusk::Wavefunction &w)
+		dusk::Matrix half_density(const dusk::Wavefunction &w)
 		{
-			if (!w.unrestricted) return view(w.D[0]);
-			return 0.5 * (view(w.D[0]) + view(w.D[1]));
+			if (!w.unrestricted) return w.D[0];
+			dusk::Matrix D = w.D[0];
+			for (size_t i = 0; i < D.size(); i++) D.a[i] = 0.5 * (D.a[i] + w.D[1].a[i]);
+			return D;
 		}
 
 		terms dusk_terms(const dusk::Result &r, const dusk::Molecule &mol)
@@ -151,25 +146,29 @@ namespace eqc
 
 		//Guess from a given density: H + 2J[D_half] - K[D_half] (the HF two-electron part, also for DFT),
 		//diagonalised; a restricted guess, so both spins of an unrestricted run take the same orbitals
-		dusk::Wavefunction seed_density(const dusk::SCF &scf, const Mat &D_half, const int threads)
+		dusk::Wavefunction seed_density(const dusk::SCF &scf, const dusk::Matrix &D_half, const int threads)
 		{
-			const int n = static_cast<int>(D_half.rows());
+			const int n = static_cast<int>(D_half.rows);
 			bite::ExecOptions e;
 			e.nthreads = threads;
 			const bite::JKResult jk = bite::build_jk(scf.basis(), std::span<const double>(D_half.data(), n * n), true, true, e);
-			const Mat F = view(scf.core_hamiltonian()) + 2.0 * Eigen::Map<const Mat>(jk.J.data(), n, n) - Eigen::Map<const Mat>(jk.K.data(), n, n);
-			const Eigen::GeneralizedSelfAdjointEigenSolver<Mat> es(F, Mat(view(scf.overlap())));
+			//H, J, K and S are symmetric, so their storage order does not matter
+			const dusk::Matrix &H = scf.core_hamiltonian();
+			vec F(static_cast<size_t>(n) * n), S(scf.overlap().a), eps(n);
+			for (size_t i = 0; i < F.size(); i++) F[i] = H.a[i] + 2.0 * jk.J[i] - jk.K[i];
+			if (!try_make_generalized_Eigenvalues(F, S, eps))
+				throw std::runtime_error("EQC: the seed Fock matrix could not be diagonalised");
 			dusk::Wavefunction w;
 			w.nbf = w.nmo = n;
 			w.C[0] = dusk::Matrix(n, n);
-			Eigen::Map<RMat>(w.C[0].data(), n, n) = es.eigenvectors();
-			w.eps[0].assign(es.eigenvalues().data(), es.eigenvalues().data() + n);
+			w.C[0].a = std::move(F); //eigenvectors as columns, row-major, as dusk stores C
+			w.eps[0] = std::move(eps);
 			return w;
 		}
 
 		//Seeds from orbitals, a density block or DUSK's own guess. e_first is iteration 1, i.e. E of the seed itself.
 		dusk::Result converge(const dusk::Molecule &mol, const bite::Basis &basis, const std::vector<bite::EcpCenter> &ecp,
-			const dusk::Options &o, const dusk::Wavefunction *orbitals, const Mat *D_half, double *e_first = nullptr)
+			const dusk::Options &o, const dusk::Wavefunction *orbitals, const dusk::Matrix *D_half, double *e_first = nullptr)
 		{
 			dusk::SCF scf(mol, basis, o);
 			scf.set_ecp(ecp);
@@ -283,15 +282,22 @@ namespace eqc
 		}
 
 		//max |C_occ^T S C_occ - 1| over both spins: zero when the coefficients belong to this basis
-		double orthonormality_error(const dusk::Wavefunction &mo, const Mat &S)
+		double orthonormality_error(const dusk::Wavefunction &mo, const vec &S, const int nbf)
 		{
 			double err = 0.0;
+			dMatrix2 Sm(nbf, nbf);
+			std::copy(S.begin(), S.end(), Sm.data());
 			for (int s = 0; s < (mo.unrestricted ? 2 : 1); s++)
 			{
 				const int n = s == 0 ? mo.nalpha : mo.nbeta;
 				if (n == 0) continue;
-				const Mat C = view(mo.C[s]).leftCols(n);
-				err = std::max(err, (C.transpose() * S * C - Mat::Identity(n, n)).cwiseAbs().maxCoeff());
+				const dusk::Matrix &Cs = mo.C[s];
+				dMatrix2 C(Cs.rows, n);
+				for (size_t p = 0; p < Cs.rows; p++)
+					for (int k = 0; k < n; k++) C(p, k) = Cs(p, k);
+				const dMatrix2 CtSC = dot<dMatrix2>(C, dot<dMatrix2>(Sm, C), true, false);
+				for (int i = 0; i < n; i++)
+					for (int j = 0; j < n; j++) err = std::max(err, std::abs(CtSC(i, j) - (i == j ? 1.0 : 0.0)));
 			}
 			return err;
 		}
@@ -343,7 +349,7 @@ namespace eqc
 			const auto ecp = [&](const dusk::Molecule &m) { return opt.eqc_basis.empty() ? std::vector<bite::EcpCenter>() : dusk::load_ecp(m, opt.eqc_basis); };
 			const int nbf = static_cast<int>(basis.nbf());
 			const vec S = bite::overlap(basis);
-			out.ortho = orthonormality_error(gbw_mo, Eigen::Map<const Mat>(S.data(), nbf, nbf));
+			out.ortho = orthonormality_error(gbw_mo, S, nbf);
 			const bool usable = out.ortho < 1e-6;
 			if (!usable)
 				std::cout << "The gbw orbitals are not orthonormal in the rebuilt basis (max |C^T S C - 1| = "
@@ -360,12 +366,12 @@ namespace eqc
 			if (opt.eqc_cold)
 				p.cold_iterations = converge(mol, basis, ecp(mol), o, nullptr, nullptr).iterations;
 			out.rows.push_back(p);
-			const Mat D_parent = half_density(parent.wfn);
+			const dusk::Matrix D_parent = half_density(parent.wfn);
 			for (size_t i = 0; i < opt.eqc_frags.size(); i++)
 			{
 				const auto &fr = opt.eqc_frags[i];
 				const fragment f = cut(mol, basis, fr.atoms, fr.charge, fr.mult);
-				Mat D(f.ao.size(), f.ao.size());
+				dusk::Matrix D(f.ao.size(), f.ao.size());
 				for (size_t r = 0; r < f.ao.size(); r++)
 					for (size_t c = 0; c < f.ao.size(); c++)
 						D(r, c) = D_parent(f.ao[r], f.ao[c]);

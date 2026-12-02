@@ -14,7 +14,6 @@
 #include <cctype>
 #include <chrono>
 #include <mutex>
-#include "eigen_types.h"
 #include <dusk/scf.hpp>
 #include <bite/drivers.hpp>
 #include <bite/relativistic.hpp>
@@ -290,7 +289,7 @@ namespace {
 	//basis, X from the electronic solutions, renormalise with R, contract back; p.Vp from bite).
 	//Primitives carry coefficient 1 in the contracted basis' convention, so the contraction matrix is the
 	//coefficient table; S, T and V are rebuilt from it and must reproduce the contracted ones to 1e-8.
-	Mat sfx2c1e_core_correction(const bite::Basis &basis, const int Z) {
+	dMatrix2 sfx2c1e_core_correction(const bite::Basis &basis, const int Z) {
 		constexpr double c = 137.03599967994;
 		const std::vector<bite::PointCharge> nucleus{ { static_cast<double>(Z), { 0.0, 0.0, 0.0 } } };
 		const auto shells = basis.input_shells();
@@ -320,80 +319,130 @@ namespace {
 
 		const bite::Basis pb(prims, basis.angular(), bite::Normalization::Raw);
 		const int n = static_cast<int>(pb.nbf()), nbf = static_cast<int>(basis.nbf());
-		const auto mat = [](const vec &m, const int dim) { return Mat(Eigen::Map<const Mat>(m.data(), dim, dim)); };
-		Mat s = mat(bite::overlap(pb), n);
-		Mat t = mat(bite::kinetic(pb), n);
-		Mat v = mat(bite::nuclear(pb, nucleus), n);
-		Mat w = mat(bite::pnucp(pb, nucleus), n);
+		//bite's square matrices are symmetric, so either storage order reads them
+		const auto mat = [](const vec &m, const int dim) {
+			dMatrix2 r(dim, dim);
+			std::copy(m.begin(), m.begin() + static_cast<size_t>(dim) * dim, r.data());
+			return r;
+		};
+		const auto mul = [](const dMatrix2 &a, const dMatrix2 &b, const bool ta = false, const bool tb = false) { return dot<dMatrix2>(a, b, ta, tb); };
+		//a + f b, elementwise
+		const auto axpy = [](dMatrix2 a, const dMatrix2 &b, const double f) {
+			for (size_t i = 0; i < a.size(); i++) a.data()[i] += f * b.data()[i];
+			return a;
+		};
+		dMatrix2 s = mat(bite::overlap(pb), n);
+		dMatrix2 t = mat(bite::kinetic(pb), n);
+		dMatrix2 v = mat(bite::nuclear(pb, nucleus), n);
+		dMatrix2 w = mat(bite::pnucp(pb, nucleus), n);
 
 		//Normalise the primitives, for the conditioning of the eigenproblem below; K absorbs the scale.
-		const Vec norm = s.diagonal().cwiseSqrt();
-		const Vec inv = norm.cwiseInverse();
-		s = inv.asDiagonal() * s * inv.asDiagonal();
-		t = inv.asDiagonal() * t * inv.asDiagonal();
-		v = inv.asDiagonal() * v * inv.asDiagonal();
-		w = inv.asDiagonal() * w * inv.asDiagonal();
-		Mat K = Mat::Zero(n, nbf);
+		vec norm(n), inv(n);
+		for (int i = 0; i < n; i++) {
+			norm[i] = std::sqrt(s(i, i));
+			inv[i] = 1.0 / norm[i];
+		}
+		for (dMatrix2 *m : { &s, &t, &v, &w })
+			for (int i = 0; i < n; i++)
+				for (int j = 0; j < n; j++) (*m)(i, j) *= inv[i] * inv[j];
+		dMatrix2 K(n, nbf);
 		for (size_t k = 0; k < shells.size(); k++) {
 			const int first = static_cast<int>(basis.offset(k));
 			const int width = basis.shell(k).nfunc;
 			for (size_t p = 0; p < shells[k].exponents.size(); p++) {
 				const int o = static_cast<int>(pb.offset(prim_of[k][p]));
 				for (int m = 0; m < width; m++)
-					K(o + m, first + m) += shells[k].coefficients[p] * norm(o + m);
+					K(o + m, first + m) += shells[k].coefficients[p] * norm[o + m];
 			}
 		}
-		auto rel_dev = [](const Mat &a, const Mat &b) {
-			return (a - b).cwiseAbs().maxCoeff() / std::max(1.0, b.cwiseAbs().maxCoeff());
+		//K^T a K
+		const auto contract = [&](const dMatrix2 &a) { return mul(K, mul(a, K), true); };
+		auto rel_dev = [](const dMatrix2 &a, const dMatrix2 &b) {
+			double d = 0.0, bmax = 0.0;
+			for (size_t i = 0; i < a.size(); i++) {
+				d = std::max(d, std::abs(a.data()[i] - b.data()[i]));
+				bmax = std::max(bmax, std::abs(b.data()[i]));
+			}
+			return d / std::max(1.0, bmax);
 		};
-		const double dev = std::max({ rel_dev(K.transpose() * s * K, mat(bite::overlap(basis), nbf)),
-			rel_dev(K.transpose() * t * K, mat(bite::kinetic(basis), nbf)), rel_dev(K.transpose() * v * K, mat(bite::nuclear(basis, nucleus), nbf)) });
+		const double dev = std::max({ rel_dev(contract(s), mat(bite::overlap(basis), nbf)),
+			rel_dev(contract(t), mat(bite::kinetic(basis), nbf)), rel_dev(contract(v), mat(bite::nuclear(basis, nucleus), nbf)) });
 		if (!(dev < 1e-8))
 			throw std::runtime_error("sf-X2C: the decontracted basis does not reproduce the contracted "
 				"integrals (max relative deviation " + std::to_string(dev) + ")");
 
 		const int n2 = 2 * n;
-		Mat h4 = Mat::Zero(n2, n2), m4 = Mat::Zero(n2, n2);
-		h4.topLeftCorner(n, n) = v;
-		h4.topRightCorner(n, n) = t;
-		h4.bottomLeftCorner(n, n) = t;
-		h4.bottomRightCorner(n, n) = w * (0.25 / (c * c)) - t;
-		m4.topLeftCorner(n, n) = s;
-		m4.bottomRightCorner(n, n) = t * (0.5 / (c * c));
-		Eigen::GeneralizedSelfAdjointEigenSolver<Mat> dirac(h4, m4);
-		if (dirac.info() != Eigen::Success)
+		vec h4(static_cast<size_t>(n2) * n2, 0.0), m4(static_cast<size_t>(n2) * n2, 0.0);
+		for (int i = 0; i < n; i++)
+			for (int j = 0; j < n; j++) {
+				h4[i * n2 + j] = v(i, j);
+				h4[i * n2 + n + j] = t(i, j);
+				h4[(n + i) * n2 + j] = t(i, j);
+				h4[(n + i) * n2 + n + j] = w(i, j) * (0.25 / (c * c)) - t(i, j);
+				m4[i * n2 + j] = s(i, j);
+				m4[(n + i) * n2 + n + j] = t(i, j) * (0.5 / (c * c));
+			}
+		vec e4(n2);
+		if (!try_make_generalized_Eigenvalues(h4, m4, e4))
 			throw std::runtime_error("sf-X2C: the modified Dirac equation could not be solved");
-		//Eigenvalues ascend, so the upper n are the electronic solutions.
-		const Mat cl = dirac.eigenvectors().block(0, n, n, n);
-		const Mat cs = dirac.eigenvectors().block(n, n, n, n);
-		const Mat X = cl.transpose().partialPivLu().solve(cs.transpose()).transpose();
+		//Eigenvalues ascend, so the upper n are the electronic solutions (columns n..2n-1 of the row-major h4).
+		//X = cs cl^-1, i.e. cl^T X^T = cs^T; any column signs of the eigenvectors cancel.
+		vec clT(static_cast<size_t>(n) * n), XT(static_cast<size_t>(n) * n);
+		for (int i = 0; i < n; i++)
+			for (int k = 0; k < n; k++) {
+				clT[k * n + i] = h4[i * n2 + n + k];
+				XT[k * n + i] = h4[(n + i) * n2 + n + k];
+			}
+		if (solve_linear_systems(clT, n, XT, n) != 0)
+			throw std::runtime_error("sf-X2C: the large component of the electronic solutions is singular");
+		dMatrix2 X(n, n);
+		for (int i = 0; i < n; i++)
+			for (int j = 0; j < n; j++) X(i, j) = XT[j * n + i];
 
-		const Mat s1 = s + X.transpose() * t * X * (0.5 / (c * c));
-		const Mat tx = t * X;
-		const Mat h1 = v + tx + tx.transpose() - X.transpose() * tx
-			+ X.transpose() * w * X * (0.25 / (c * c));
+		const dMatrix2 tx = mul(t, X);
+		const dMatrix2 s1 = axpy(s, mul(X, tx, true), 0.5 / (c * c));
+		dMatrix2 h1 = axpy(axpy(v, tx, 1.0), transpose(tx), 1.0);
+		h1 = axpy(h1, mul(X, tx, true), -1.0);
+		h1 = axpy(h1, mul(X, mul(w, X), true), 0.25 / (c * c));
 		//R = S^-1/2 (S^-1/2 s1 S^-1/2)^-1/2 S^1/2, in the eigenbasis of S.
-		Eigen::SelfAdjointEigenSolver<Mat> es(s);
+		vec sv = s.container(), es(n);
+		if (!try_make_Eigenvalues(sv, es))
+			throw std::runtime_error("sf-X2C: the primitive overlap could not be diagonalised");
 		std::vector<int> keep;
 		for (int i = 0; i < n; i++)
-			if (es.eigenvalues()(i) > 1e-14)
+			if (es[i] > 1e-14)
 				keep.push_back(i);
-		Mat U(n, keep.size());
-		Vec ws(keep.size());
-		for (size_t i = 0; i < keep.size(); i++) {
-			U.col(i) = es.eigenvectors().col(keep[i]);
-			ws(i) = std::sqrt(es.eigenvalues()(keep[i]));
+		const int nk = static_cast<int>(keep.size());
+		dMatrix2 U(n, nk);
+		vec ws(nk);
+		for (int i = 0; i < nk; i++) {
+			for (int r = 0; r < n; r++) U(r, i) = sv[r * n + keep[i]];
+			ws[i] = std::sqrt(es[keep[i]]);
 		}
-		const Mat mid = ws.cwiseInverse().asDiagonal() * (U.transpose() * s1 * U) * ws.cwiseInverse().asDiagonal();
-		Eigen::SelfAdjointEigenSolver<Mat> em(mid);
-		Mat mid_isqrt = Mat::Zero(mid.rows(), mid.cols());
-		for (int i = 0; i < mid.rows(); i++)
-			if (em.eigenvalues()(i) > 1e-14)
-				mid_isqrt += em.eigenvectors().col(i) * em.eigenvectors().col(i).transpose() / std::sqrt(em.eigenvalues()(i));
-		const Mat R = U * (ws.cwiseInverse().asDiagonal() * mid_isqrt * ws.asDiagonal()) * U.transpose();
-		const Mat h_x2c = R.transpose() * h1 * R;
-		Mat delta = K.transpose() * (h_x2c - t - v) * K;
-		return 0.5 * (delta + delta.transpose());
+		dMatrix2 mid = mul(U, mul(s1, U), true);
+		for (int i = 0; i < nk; i++)
+			for (int j = 0; j < nk; j++) mid(i, j) /= ws[i] * ws[j];
+		vec mv = mid.container(), em(nk);
+		if (!try_make_Eigenvalues(mv, em))
+			throw std::runtime_error("sf-X2C: the renormalisation metric could not be diagonalised");
+		//ws^-1 mid^-1/2 ws, mid^-1/2 over the eigenvalues above 1e-14
+		dMatrix2 inner(nk, nk);
+		for (int l = 0; l < nk; l++) {
+			if (!(em[l] > 1e-14))
+				continue;
+			const double f = 1.0 / std::sqrt(em[l]);
+			for (int i = 0; i < nk; i++)
+				for (int j = 0; j < nk; j++) inner(i, j) += mv[i * nk + l] * mv[j * nk + l] * f;
+		}
+		for (int i = 0; i < nk; i++)
+			for (int j = 0; j < nk; j++) inner(i, j) *= ws[j] / ws[i];
+		const dMatrix2 R = mul(U, mul(inner, U, false, true));
+		const dMatrix2 h_x2c = mul(R, mul(h1, R), true);
+		const dMatrix2 delta = contract(axpy(axpy(h_x2c, t, -1.0), v, -1.0));
+		dMatrix2 sym(nbf, nbf);
+		for (int i = 0; i < nbf; i++)
+			for (int j = 0; j < nbf; j++) sym(i, j) = 0.5 * (delta(i, j) + delta(j, i));
+		return sym;
 	}
 
 	//Free-atom densities on disk, keyed on the in-memory key plus Hamiltonian, build_date, pin and iteration
@@ -629,10 +678,10 @@ namespace {
 		mol.multiplicity = multiplicity;
 		dusk::SCF scf(mol, basis, o);
 		if (relativistic) {
-			const Mat delta = sfx2c1e_core_correction(basis, effective_atomic_number);
-			dusk::Matrix V(delta.rows(), delta.cols());
-			for (int i = 0; i < delta.rows(); i++)
-				for (int j = 0; j < delta.cols(); j++)
+			const dMatrix2 delta = sfx2c1e_core_correction(basis, effective_atomic_number);
+			dusk::Matrix V(delta.extent(0), delta.extent(1));
+			for (size_t i = 0; i < delta.extent(0); i++)
+				for (size_t j = 0; j < delta.extent(1); j++)
 					V(i, j) = delta(i, j);
 			scf.add_perturbation(dusk::one_electron_perturbation(V));
 		}

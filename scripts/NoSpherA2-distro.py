@@ -252,6 +252,15 @@ def build_zip(
         else:
             print(f"  Warning: extras dir not found: {extra_dir}", file=sys.stderr)
 
+        repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        for lic in ("LICENSE", "THIRD_PARTY_LICENSES.md"):
+            lic_path = os.path.join(repo_root, lic)
+            if os.path.isfile(lic_path):
+                add_file(zf, lic_path, f"NoSpherA2_licenses/{lic}")
+                manifest.append(f"licence: {lic}")
+            else:
+                print(f"  Warning: licence file not found: {lic_path}", file=sys.stderr)
+
         root_files = sorted(i.filename for i in zf.infolist() if "/" not in i.filename)
     print(f"  root: {', '.join(root_files)}")
     print(f"Done: {out_path}  [{'; '.join(manifest)}]")

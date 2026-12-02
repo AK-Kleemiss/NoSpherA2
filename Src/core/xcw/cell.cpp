@@ -2,7 +2,7 @@
 #include "cell.h"
 #include <bit>
 #include <cctype>
-#include "eigen_types.h"
+#include "nos_math.h"
 
 namespace {
 	/**
@@ -151,21 +151,30 @@ std::string cell::symop_string(const int sym_op) const {
 
 void cell::convert_to_fracs(std::vector<asym_atom>& atoms, const std::string input_unit) {
 	for (asym_atom& atom : atoms) {
-		Vec temp_cart_pos(3);
-		temp_cart_pos << atom.pos[0], atom.pos[1], atom.pos[2];
-		Mat3N inv_cell(3, 3);
+		// m(r, c) = cm[c][r] in the input unit, inverted by cofactors
+		double m[3][3] = {};
 		if (input_unit == "bohr") {
-			inv_cell << cm[0][0], cm[1][0], cm[2][0], cm[0][1], cm[1][1], cm[2][1], cm[0][2], cm[1][2], cm[2][2];
+			for (int r = 0; r < 3; r++)
+				for (int c = 0; c < 3; c++) m[r][c] = cm[c][r];
 		}
 		else if (input_unit == "angstrom") {
-			inv_cell << constants::bohr2ang(cm[0][0]), constants::bohr2ang(cm[1][0]), constants::bohr2ang(cm[2][0]), constants::bohr2ang(cm[0][1]), constants::bohr2ang(cm[1][1]), constants::bohr2ang(cm[2][1]), constants::bohr2ang(cm[0][2]), constants::bohr2ang(cm[1][2]), constants::bohr2ang(cm[2][2]);
+			for (int r = 0; r < 3; r++)
+				for (int c = 0; c < 3; c++) m[r][c] = constants::bohr2ang(cm[c][r]);
 		}
 		else {
 			std::cerr << "Unknown input unit. Choose 'bohr' or 'angstrom'.\n";
 		}
-		inv_cell = inv_cell.inverse();
-		Vec frac_vec = inv_cell * temp_cart_pos;
-		atom.frac_pos = { frac_vec(0), frac_vec(1), frac_vec(2) };
+		double inv[3][3];
+		for (int r = 0; r < 3; r++)
+			for (int c = 0; c < 3; c++) {
+				const int c1 = (c + 1) % 3, c2 = (c + 2) % 3, r1 = (r + 1) % 3, r2 = (r + 2) % 3;
+				inv[r][c] = m[c1][r1] * m[c2][r2] - m[c1][r2] * m[c2][r1];
+			}
+		const double det = m[0][0] * inv[0][0] + m[0][1] * inv[1][0] + m[0][2] * inv[2][0];
+		double frac[3];
+		for (int r = 0; r < 3; r++)
+			frac[r] = (inv[r][0] * atom.pos[0] + inv[r][1] * atom.pos[1] + inv[r][2] * atom.pos[2]) / det;
+		atom.frac_pos = { frac[0], frac[1], frac[2] };
 	}
 }
 
@@ -892,16 +901,22 @@ void cell::set_sym_fact_from_position_counts(std::vector<asym_atom>& asym_atoms,
 		err_checkf(positions.size() * asym_atoms[parent_idx].cryst_mult == operations_before_deletion,
 			"The kept symmetry operations do not reach every position of atom " + asym_atoms[parent_idx].label, std::cout);
 		// One condition per position: the weights of all members landing there add up to 1
-		Eigen::MatrixXd landing_counts(positions.size(), family.size());
-		for (int position_idx = 0; position_idx < positions.size(); position_idx++) {
-			for (int member = 0; member < family.size(); member++) {
-				landing_counts(position_idx, member) = landings_per_position[position_idx][member];
+		const size_t npos = positions.size(), nfam = family.size();
+		vec landing_counts(npos * nfam); // row-major npos x nfam
+		for (size_t position_idx = 0; position_idx < npos; position_idx++) {
+			for (size_t member = 0; member < nfam; member++) {
+				landing_counts[position_idx * nfam + member] = landings_per_position[position_idx][member];
 			}
 		}
-		const Eigen::VectorXd one_per_position = Eigen::VectorXd::Ones(positions.size());
+		const vec one_per_position(npos, 1.0);
 		// When several weightings fulfil the conditions, the minimum norm solution shares the weight evenly between members
-		const Eigen::VectorXd weights = landing_counts.completeOrthogonalDecomposition().solve(one_per_position);
-		const double largest_deviation = (landing_counts * weights - one_per_position).cwiseAbs().maxCoeff();
+		const vec weights = solve_least_squares_min_norm(landing_counts, npos, nfam, one_per_position);
+		double largest_deviation = 0.0;
+		for (size_t position_idx = 0; position_idx < npos; position_idx++) {
+			double s = -1.0;
+			for (size_t member = 0; member < nfam; member++) s += landing_counts[position_idx * nfam + member] * weights[member];
+			largest_deviation = std::max(largest_deviation, std::abs(s));
+		}
 		err_checkf(largest_deviation < 1e-8, "No sym_facts count every position of atom " + asym_atoms[parent_idx].label + " exactly once under the kept symmetry operations", std::cout);
 		for (int member = 0; member < family.size(); member++) {
 			asym_atoms[family[member]].sym_fact = weights[member];

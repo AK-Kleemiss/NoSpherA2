@@ -24,7 +24,7 @@ NoSpherA2 is published in Chem. Sci., 2021, 12, 1675-1692 (https://pubs.rsc.org/
 
 Olex2 is provided free of charge by OlexSys Ltd. (https://www.olexsys.org)
 
-The software is provided as-is under the BSD-2 licence. Please see [LICENSE](./LICENSE) for further details!
+The software is provided as-is under the BSD-2 licence. Please see [LICENSE](./LICENSE) for further details! Licences of the bundled and fetched dependencies are listed in [THIRD_PARTY_LICENSES.md](./THIRD_PARTY_LICENSES.md).
 
 ## Acknowledgments
 This software makes extensive use of the following external packages:

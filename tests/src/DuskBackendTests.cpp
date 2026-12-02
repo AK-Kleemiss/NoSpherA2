@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 
 #include "core/xcw/dusk_scf.h"
+#include "core/base/dense_la.h"
 #include "core/wfn/wfn_dusk.h"
 #include "core/wfn/basis_set.h"
 #include <bite/drivers.hpp>
@@ -56,13 +57,13 @@ namespace
 	//The coupling of an XCW-like criterion c = (Tr(dm M) - t)^2 for a fixed symmetric M, dm = D / 2 as XCW_wrapper gets it,
 	//counting the evaluations dusk let be incremental
 	struct mock_coupling : SCF_coupling {
-		Mat M;
+		dMatrix2 M;
 		double t = 0, x = 0;
 		int full = 0, incremental = 0, saves = 0, restores = 0;
-		static double trace(const dMatrix2& A, const Mat& B) {
+		static double trace(const dMatrix2& A, const dMatrix2& B) {
 			double s = 0;
-			for (int i = 0; i < B.rows(); i++)
-				for (int j = 0; j < B.cols(); j++) s += A(i, j) * B(i, j);
+			for (size_t i = 0; i < B.extent(0); i++)
+				for (size_t j = 0; j < B.extent(1); j++) s += A(i, j) * B(i, j);
 			return s;
 		}
 		void evaluate_cryst_crit(const dMatrix2& dm, const bool inc) override {
@@ -70,8 +71,12 @@ namespace
 			x = trace(dm, M) - t;
 		}
 		fit_quality cryst_crit() const override { return { x * x, x * x, 0, x * x, 0, 0, 0 }; }
-		void perturbation_matrix(Mat& P, const bool, const double, const bool) override { P = x * M; }
-		Mat perturbation_matrix_response(const dMatrix2& dD, const double lambda) override { return lambda * trace(dD, M) * M; }
+		void perturbation_matrix(dMatrix2& P, const bool, const double, const bool) override { P = M; la::scale(P, x); }
+		dMatrix2 perturbation_matrix_response(const dMatrix2& dD, const double lambda) override {
+			dMatrix2 R = M;
+			la::scale(R, lambda * trace(dD, M));
+			return R;
+		}
 		void save_F_calc() override { saves++; }
 		void restore_F_calc() override { restores++; }
 	};
@@ -84,15 +89,20 @@ TEST(DuskBackendTests, OverlapMatchesBiteWithUnitNorm)
 	const dusk::Input in = input(water, "def2-tzvp");
 	const bite::Basis basis = dusk_bite_basis(in);
 	ASSERT_EQ(basis.max_l(), 3);
-	Mat S_bite(basis.nbf(), basis.nbf());
+	dMatrix2 S_bite(basis.nbf(), basis.nbf());
 	bite::overlap(basis, S_bite.data());
 	const dusk::SCF scf = dusk::make_scf(in);
 	ASSERT_EQ(scf.basis().nbf(), basis.nbf());
-	const Mat S = eigen_view(scf.overlap());
-	EXPECT_LT((S - S_bite).cwiseAbs().maxCoeff(), 1e-12);
-	EXPECT_LT((S.diagonal().array() - 1.0).abs().maxCoeff(), 1e-12);
+	const cdMatrixRef2 S = dusk_view(scf.overlap());
+	double d_max = 0.0, norm_max = 0.0;
+	for (size_t i = 0; i < S.extent(0); i++) {
+		norm_max = std::max(norm_max, std::abs(S(i, i) - 1.0));
+		for (size_t j = 0; j < S.extent(1); j++) d_max = std::max(d_max, std::abs(S(i, j) - S_bite(i, j)));
+	}
+	EXPECT_LT(d_max, 1e-12);
+	EXPECT_LT(norm_max, 1e-12);
 	//and back: the storage change is its own inverse
-	EXPECT_EQ(Mat(eigen_view(to_dusk(S))), S);
+	EXPECT_EQ(to_dusk(S_bite).a, std::vector<double>(S_bite.data(), S_bite.data() + S_bite.size()));
 }
 
 //occ_hf.json, water def2-TZVP RHF
@@ -191,7 +201,7 @@ TEST(DuskBackendTests, LambdaScanThroughTheXcwTerm)
 	dusk::Input in = input(water, "def2-svp");
 	{
 		const bite::Basis basis = dusk_bite_basis(in);
-		c.M.resize(basis.nbf(), basis.nbf());
+		c.M = dMatrix2(basis.nbf(), basis.nbf());
 		bite::kinetic(basis, c.M.data());
 	}
 	options::SCF_settings s;

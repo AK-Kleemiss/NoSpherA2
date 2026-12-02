@@ -306,12 +306,12 @@ template dMatrix2 transpose(const dMatrix2& mat);
 template cMatrix2 transpose(const cMatrix2& mat);
 template iMatrix2 transpose(const iMatrix2& mat);
 
-// mat x Vec
+// mat x vec
 template <typename T, typename T2>
-T dot_BLAS(const T2& Mat, const T& vec, bool transp)
+T dot_BLAS(const T2& A, const T& vec, bool transp)
 {
-	int m = (int)Mat.extent(0);
-	int n = (int)Mat.extent(1);
+	int m = (int)A.extent(0);
+	int n = (int)A.extent(1);
 	using DataType = typename T2::element_type;
 	std::vector<DataType> result(transp ? n : m, 0.0);
 	if constexpr (std::is_same_v<DataType, double>)
@@ -321,7 +321,7 @@ T dot_BLAS(const T2& Mat, const T& vec, bool transp)
 			transp ? CblasTrans : CblasNoTrans,
 			m, n,
 			1.0,
-			Mat.data(), n, // lda is the row length of the stored (row-major) matrix, Trans is only the op
+			A.data(), n, // lda is the row length of the stored (row-major) matrix, Trans is only the op
 			vec.data(), 1,
 			0.0,
 			result.data(), 1);
@@ -334,7 +334,7 @@ T dot_BLAS(const T2& Mat, const T& vec, bool transp)
 			transp ? CblasTrans : CblasNoTrans,
 			m, n,
 			&(one),
-			reinterpret_cast<const cdouble*>(Mat.data()), n,
+			reinterpret_cast<const cdouble*>(A.data()), n,
 			reinterpret_cast<const cdouble*>(vec.data()), 1,
 			&(zero),
 			reinterpret_cast<cdouble*>(result.data()), 1);
@@ -348,8 +348,8 @@ T dot_BLAS(const T2& Mat, const T& vec, bool transp)
 	std::move(result.begin(), result.end(), result_m.data());
 	return result_m;
 }
-template dMatrix1 dot_BLAS(const dMatrix2& Mat, const dMatrix1& vec, bool transp);
-template cMatrix1 dot_BLAS(const cMatrix2& Mat, const cMatrix1& vec, bool transp);
+template dMatrix1 dot_BLAS(const dMatrix2& A, const dMatrix1& vec, bool transp);
+template cMatrix1 dot_BLAS(const cMatrix2& A, const cMatrix1& vec, bool transp);
 
 template <typename T, typename T2>
 T dot(const T2& mat, const T& vec, bool transp)
@@ -511,7 +511,7 @@ void get_submatrix(const T2& full,
 	const int n1 = static_cast<int>(val_indices.size());
 	const int n2 = static_cast<int>(vec_indices.size());
 	err_checkf(n1 > 0, "Val indices list is empty.", std::cout);
-	err_checkf(n2 > 0, "Vec indices list is empty.", std::cout);
+	err_checkf(n2 > 0, "The index list is empty.", std::cout);
 	err_checkf(sub.size() == static_cast<size_t>(n1) * n2, "Submatrix has incorrect size.", std::cout);
 	check_submatrix_indices(val_indices, full.extent(0), "Submatrix row");
 	check_submatrix_indices(vec_indices, full.extent(1), "Submatrix column");
@@ -786,6 +786,38 @@ bool try_make_Eigenvalues(vec& A, vec& W) {
 
 void make_Eigenvalues(vec& A, vec& W) {
 	err_checkf(try_make_Eigenvalues(A, W), "The algorithm failed to compute eigenvalues.", std::cout);
+}
+
+bool try_make_generalized_Eigenvalues(vec& A, vec& B, vec& W) {
+	const int n = static_cast<int>(W.size());
+	err_checkf(A.size() == W.size() * W.size() && B.size() == A.size(), "Inconsistent size of arrays in try_make_generalized_Eigenvalues", std::cout);
+	if (n == 0)
+		return true;
+#ifdef __APPLE__
+	int itype = 1, info = 0, lwork = -1, liwork = -1, iwork_query = 0;
+	double work_query = 0.0;
+	dsygvd_(&itype, (char*)"V", (char*)"U", (int*)&n, A.data(), (int*)&n, B.data(), (int*)&n, W.data(),
+		&work_query, &lwork, &iwork_query, &liwork, &info);
+	if (info != 0)
+		return false;
+	lwork = static_cast<int>(work_query);
+	liwork = iwork_query;
+	vec work(std::max(1, lwork));
+	std::vector<int> iwork(std::max(1, liwork));
+	dsygvd_(&itype, (char*)"V", (char*)"U", (int*)&n, A.data(), (int*)&n, B.data(), (int*)&n, W.data(),
+		work.data(), &lwork, iwork.data(), &liwork, &info);
+	if (info != 0)
+		return false;
+	// Column-major eigenvectors from the Fortran interface, row-major for the callers as in try_make_Eigenvalues
+	vec A_row_major(static_cast<size_t>(n) * n);
+	for (int row = 0; row < n; ++row)
+		for (int col = 0; col < n; ++col)
+			A_row_major[row * n + col] = A[col * n + row];
+	A.swap(A_row_major);
+	return true;
+#else
+	return LAPACKE_dsygvd(LAPACK_ROW_MAJOR, 1, 'V', 'U', n, A.data(), n, B.data(), n, W.data()) == 0;
+#endif
 }
 
 vec mat_sqrt(vec& A, vec& W, const double cutoff, PinvRank* rank_out) {

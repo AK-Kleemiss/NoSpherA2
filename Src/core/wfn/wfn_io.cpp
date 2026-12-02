@@ -12,7 +12,6 @@
 #include "integrator.h"
 #include "cell.h"
 #include "citations.h"
-#include <Eigen/Dense>
 #include <nlohmann/json.hpp>
 
 
@@ -76,19 +75,26 @@ static void report_orca_density(const std::filesystem::path &nat, std::ostream &
 		file << "WARNING: the unrelaxed MP2 density lacks the orbital response; %mp2 Density Relaxed gives it\n";
 }
 
-//Eigenvectors U (U(k, j) at [k * n + j]) and eigenvalues of an MO-basis 1-RDM, largest occupation first
-static std::pair<vec, vec> natural_orbitals_of(const Eigen::MatrixXd &G)
+//Eigenvectors U (U(k, j) at [k * n + j]) and eigenvalues of an MO-basis 1-RDM G (n x n, symmetric), largest occupation first
+static std::pair<vec, vec> natural_orbitals_of(vec G, const int n)
 {
-	const int n = static_cast<int>(G.rows());
-	const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(G);
+	vec W(n);
+	make_Eigenvalues(G, W);
 	std::pair<vec, vec> natural{vec(size_t(n) * n), vec(n)};
 	for (int j = 0; j < n; j++)
 	{
 		const int s = n - 1 - j;
-		natural.second[j] = es.eigenvalues()(s);
-		for (int k = 0; k < n; k++) natural.first[size_t(k) * n + j] = es.eigenvectors()(k, s);
+		natural.second[j] = W[s];
+		for (int k = 0; k < n; k++) natural.first[size_t(k) * n + j] = G[size_t(k) * n + s];
 	}
 	return natural;
+}
+
+//X P X^T for a row-major r x c X and a c x c P, row-major r x r
+static vec congruence(const vec &X, const size_t r, const size_t c, const vec &P)
+{
+	const dMatrix2 Xm = reshape<dMatrix2>(X, Shape2D(r, c)), Pm = reshape<dMatrix2>(P, Shape2D(c, c));
+	return dot<dMatrix2>(Xm, dot<dMatrix2>(Pm, Xm, false, true)).container();
 }
 
 //An ORCA full CI (every orbital active, "Skipping orbital update") writes no natural orbitals: the gbw keeps the guess
@@ -116,22 +122,25 @@ static bool orca_densities_natural(const std::filesystem::path &gbw, const vec &
 	const uintmax_t nn = uintmax_t(n) * n;
 	if (scfp < 0 || std::filesystem::file_size(dens) != count * nn * sizeof(double))
 		return false;
-	Eigen::MatrixXd P(n, n), C(n, n);
+	vec P(nn), C(nn), X(nn, 0.0); //P symmetric, C row-major
 	std::ifstream d(dens, std::ios::binary);
 	d.seekg(std::streamoff(scfp * nn * sizeof(double)));
 	d.read(reinterpret_cast<char *>(P.data()), std::streamsize(nn * sizeof(double)));
 	if (!d)
 		return false;
-	for (int p = 0; p < n; p++)
-		for (int k = 0; k < n; k++) C(p, k) = coefs[size_t(p) * n + k];
-	const Eigen::MatrixXd X = C.partialPivLu().inverse(), G = X * P * X.transpose();
+	std::copy(coefs.begin(), coefs.begin() + nn, C.begin());
+	//X = C^-1 by LU on the identity
+	for (int k = 0; k < n; k++) X[size_t(k) * n + k] = 1.0;
+	if (solve_linear_systems(C, n, X, n) != 0)
+		return false;
+	const vec G = congruence(X, n, n, P);
 	double diag = 0, off = 0;
 	for (int j = 0; j < n; j++)
 		for (int k = 0; k < n; k++)
-			(j == k ? diag : off) = std::max(j == k ? diag : off, std::abs(G(j, k) - (j == k ? occ[j] : 0.0)));
+			(j == k ? diag : off) = std::max(j == k ? diag : off, std::abs(G[size_t(j) * n + k] - (j == k ? occ[j] : 0.0)));
 	if (diag > 1e-6 || off < 1e-6)
 		return false;
-	natural = natural_orbitals_of(G);
+	natural = natural_orbitals_of(G, n);
 	file << "WARNING: the orbitals in " << gbw.filename().string() << " do not diagonalise the density " << stem << "scfp in "
 		<< dens.filename().string() << " (largest off-diagonal " << std::scientific << std::setprecision(2) << off << std::defaultfloat
 		<< "; ORCA writes no natural orbitals for a full CI). Using the natural orbitals of that density.\n";
@@ -154,14 +163,15 @@ bool WFN::read_orca_json_density(const std::filesystem::path &filename, std::ost
 	err_checkf(!name.empty(), "No correlated density (autocipur, autocipre, mdcip) in " + filename.string(), file);
 	const nlohmann::json &dens = mol["Densities"][name], &mos = mol["MolecularOrbitals"]["MOs"];
 	const int nbf = static_cast<int>(dens.size()), nmo = static_cast<int>(mos.size());
-	Eigen::MatrixXd P(nbf, nbf), C(nbf, nmo);
+	vec P(size_t(nbf) * nbf), C(size_t(nbf) * nmo), I(size_t(nbf) * nbf, 0.0); //row-major
 	for (int p = 0; p < nbf; p++)
-		for (int q = 0; q < nbf; q++) P(p, q) = dens[p][q].get<double>();
+		for (int q = 0; q < nbf; q++) P[size_t(p) * nbf + q] = dens[p][q].get<double>();
 	for (int k = 0; k < nmo; k++)
-		for (int p = 0; p < nbf; p++) C(p, k) = mos[k]["MOCoefficients"][p].get<double>();
-	//P in the MO basis, X P X^T with X = (C^T C)^-1 C^T: independent of the export's AO order and phases
-	const Eigen::MatrixXd X = (C.transpose() * C).ldlt().solve(C.transpose());
-	const std::pair<vec, vec> natural = natural_orbitals_of(X * P * X.transpose());
+		for (int p = 0; p < nbf; p++) C[size_t(p) * nmo + k] = mos[k]["MOCoefficients"][p].get<double>();
+	//P in the MO basis, X P X^T with X = pinv(C) = (C^T C)^-1 C^T: independent of the export's AO order and phases
+	for (int p = 0; p < nbf; p++) I[size_t(p) * nbf + p] = 1.0;
+	const vec X = solve_least_squares_min_norm(C, nbf, nmo, I, nbf);
+	const std::pair<vec, vec> natural = natural_orbitals_of(congruence(X, nmo, nbf, P), nmo);
 	std::filesystem::path gbw = filename;
 	gbw.replace_extension(".gbw");
 	file << "\nORCA density " << name << " from " << filename.filename().string() << " as natural orbitals of " << gbw.filename().string() << "\n";

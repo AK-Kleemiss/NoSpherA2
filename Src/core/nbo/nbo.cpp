@@ -1,33 +1,62 @@
 #include "pch.h"
 #include "tuning.h"
 #include "nbo.h"
-#include "nao_eigen.h"
+#include "dense_la.h"
 #include "wfn_class.h"
 #include "constants.h"
 #include "convenience.h"
 #include "eli_family.h"
 
-#include <Eigen/Dense>
 #include <fstream>
 #include <nlohmann/json.hpp>
 
-using Eigen::MatrixXd;
-using Eigen::VectorXd;
+using namespace la;
 
 namespace
 {
-	MatrixXd sym_power(const MatrixXd& M, const double p, const double rel_floor = 1e-10)
+	dMatrix2 sym_power(const dMatrix2& M, const double p, const double rel_floor = 1e-10)
 	{
 		//an empty spin channel
-		if (M.rows() == 0 || M.cols() == 0)
+		if (M.extent(0) == 0 || M.extent(1) == 0)
 			return M;
-		Eigen::SelfAdjointEigenSolver<MatrixXd> es(M);
-		VectorXd w = es.eigenvalues();
-		const double cut = rel_floor * std::max(w.maxCoeff(), 1e-300);
-		VectorXd f(w.size());
-		for (int i = 0; i < w.size(); i++)
-			f(i) = (w(i) > cut) ? std::pow(w(i), p) : (p < 0.0 ? 0.0 : std::pow(std::max(w(i), 0.0), p));
-		return es.eigenvectors() * f.asDiagonal() * es.eigenvectors().transpose();
+		vec w;
+		dMatrix2 V;
+		sym_eig(M, w, V);
+		const double cut = rel_floor * std::max(w.back(), 1e-300);
+		return sym_function(w, V, [&](const double x) {
+			return (x > cut) ? std::pow(x, p) : (p < 0.0 ? 0.0 : std::pow(std::max(x, 0.0), p));
+		});
+	}
+
+	//v^T M v
+	double quad(const vec& v, const dMatrix2& M)
+	{
+		double s = 0.0;
+		for (size_t i = 0; i < v.size(); i++) {
+			double r = 0.0;
+			for (size_t j = 0; j < v.size(); j++) r += M(i, j) * v[j];
+			s += v[i] * r;
+		}
+		return s;
+	}
+
+	//M += a v v^T
+	void rank1(dMatrix2& M, const double a, const vec& v)
+	{
+		for (size_t i = 0; i < v.size(); i++)
+			for (size_t j = 0; j < v.size(); j++) M(i, j) += a * v[i] * v[j];
+	}
+
+	//the vectors of each list as consecutive columns of one n-row matrix
+	dMatrix2 as_columns(const int n, std::initializer_list<const std::vector<vec>*> lists)
+	{
+		size_t k = 0;
+		for (const auto* l : lists) k += l->size();
+		dMatrix2 M(n, k);
+		size_t c = 0;
+		for (const auto* l : lists)
+			for (const vec& v : *l) set_col(M, static_cast<int>(c++), v);
+		return M;
 	}
 
 	//body of a $SECTION between the keyword and $END
@@ -183,17 +212,19 @@ namespace
 	}
 
 	//Leading eigenpair of the block of G over the given indices, embedded back into the full space.
-	double leading_block(const MatrixXd& G, const ivec& idx, VectorXd& v)
+	double leading_block(const dMatrix2& G, const ivec& idx, vec& v)
 	{
 		const int k = static_cast<int>(idx.size());
-		MatrixXd B(k, k);
+		dMatrix2 B(k, k);
 		for (int i = 0; i < k; i++)
 			for (int j = 0; j < k; j++)
 				B(i, j) = G(idx[i], idx[j]);
-		Eigen::SelfAdjointEigenSolver<MatrixXd> es(B);
-		v = VectorXd::Zero(G.rows());
-		for (int i = 0; i < k; i++) v(idx[i]) = es.eigenvectors()(i, k - 1);
-		return es.eigenvalues()(k - 1);
+		vec w;
+		dMatrix2 ev;
+		sym_eig(B, w, ev);
+		v.assign(G.extent(0), 0.0);
+		for (int i = 0; i < k; i++) v[idx[i]] = ev(i, k - 1);
+		return w[k - 1];
 	}
 
 	//minority-centre share below which a two-centre candidate is no bond
@@ -206,24 +237,24 @@ namespace
 		return v;
 	}
 
-	double weight_on(const VectorXd& v, const ivec& idx)
+	double weight_on(const vec& v, const ivec& idx)
 	{
 		double w = 0.0;
-		for (const int i : idx) w += v(i) * v(i);
+		for (const int i : idx) w += v[i] * v[i];
 		return w;
 	}
 
-	MatrixXd corner(const MatrixXd& M, const ivec& idx)
+	dMatrix2 corner(const dMatrix2& M, const ivec& idx)
 	{
 		const int m = static_cast<int>(idx.size());
-		MatrixXd out(m, m);
+		dMatrix2 out(m, m);
 		for (int p = 0; p < m; p++)
 			for (int q = 0; q < m; q++)
 				out(p, q) = M(idx[p], idx[q]);
 		return out;
 	}
 
-	void scatter_corner(MatrixXd& M, const MatrixXd& block, const ivec& idx)
+	void scatter_corner(dMatrix2& M, const dMatrix2& block, const ivec& idx)
 	{
 		const int m = static_cast<int>(idx.size());
 		for (int p = 0; p < m; p++)
@@ -231,25 +262,24 @@ namespace
 				M(idx[p], idx[q]) = block(p, q);
 	}
 
-	VectorXd gather(const VectorXd& v, const ivec& idx)
+	vec gather(const vec& v, const ivec& idx)
 	{
 		const int m = static_cast<int>(idx.size());
-		VectorXd out(m);
-		for (int p = 0; p < m; p++) out(p) = v(idx[p]);
+		vec out(m);
+		for (int p = 0; p < m; p++) out[p] = v[idx[p]];
 		return out;
 	}
 }
 
 dMatrix2 nao_density(const dMatrix2& P, const dMatrix2& S, const dMatrix2& C)
 {
-	const MatrixXd Ce = to_eigen(C), Se = to_eigen(S);
-	return to_dmatrix(MatrixXd(Ce.transpose() * Se * to_eigen(P) * Se * Ce));
+	const dMatrix2 SC = mm(S, C);
+	return congruence(SC, P);
 }
 
 dMatrix2 nao_operator(const dMatrix2& F, const dMatrix2& C)
 {
-	const MatrixXd Ce = to_eigen(C);
-	return to_dmatrix(MatrixXd(Ce.transpose() * to_eigen(F) * Ce));
+	return congruence(C, F);
 }
 
 NboInput read_file47(const std::filesystem::path& file)
@@ -418,8 +448,8 @@ NboLewis nbo_search(const NAOResult& nao, const dMatrix2& gamma, const bvec2& bo
 	vec ch_trace;  //convergence history, printed under -debug
 	const int n = static_cast<int>(gamma.extent(0));
 	const int natoms = static_cast<int>(nao.atoms.size());
-	const MatrixXd G0 = to_eigen(gamma);
-	MatrixXd G = G0;
+	const dMatrix2& G0 = gamma;
+	dMatrix2 G = G0;
 	const std::vector<AtomIndices> idx = atom_indices(nao);
 #ifdef _OPENMP
 	const int nthreads = options.search_threads > 0 ? options.search_threads
@@ -432,27 +462,27 @@ NboLewis nbo_search(const NAOResult& nao, const dMatrix2& gamma, const bvec2& bo
 	NboLewis res;
 	res.gamma = gamma;
 	res.topo.assign(natoms, ivec(natoms, 0));
-	std::vector<VectorXd> vectors;
-	auto accept = [&](const VectorXd& v, const std::string& type, const ivec& centers) {
+	std::vector<vec> vectors;
+	auto accept = [&](const vec& v, const std::string& type, const ivec& centers) {
 		NboFunction f;
 		f.type = type;
 		f.centers = centers;
 		f.multiplicity = 1;
 		for (const NboFunction& o : res.orbitals)
 			if (o.type == type && o.centers == centers) f.multiplicity++;
-		f.occupancy = v.dot(G0 * v);
+		f.occupancy = quad(v, G0);
 		res.orbitals.push_back(f);
 		vectors.push_back(v);
 		//deplete, so the next block search sees only what is left
-		const double occ = v.dot(G * v);
-		G -= occ * v * v.transpose();
+		const double occ = quad(v, G);
+		rank1(G, -occ, v);
 	};
 
 	//A core NAO is already a one-centre orbital of occupancy ~2, kept as it is.
 	for (int a = 0; a < natoms; a++)
 		for (const int i : idx[a].core) {
-			VectorXd v = VectorXd::Zero(n);
-			v(i) = 1.0;
+			vec v(n, 0.0);
+			v[i] = 1.0;
 			accept(v, "CR", { a });
 			res.topo[a][a]++;
 		}
@@ -544,7 +574,7 @@ NboLewis nbo_search(const NAOResult& nao, const dMatrix2& gamma, const bvec2& bo
 			//Candidate eigensolves at one threshold are independent.
 			vec lam1(natoms, 0.0);
 			ivec have1(natoms, 0);
-			std::vector<VectorXd> cand1(natoms);
+			std::vector<vec> cand1(natoms);
 #pragma omp parallel for schedule(dynamic) num_threads(nthreads)
 			for (int a = 0; a < natoms; a++) {
 				if (idx[a].valence.empty()) continue;
@@ -554,7 +584,7 @@ NboLewis nbo_search(const NAOResult& nao, const dMatrix2& gamma, const bvec2& bo
 				have1[a] = 1;
 			}
 			double best = t;
-			VectorXd bv;
+			vec bv;
 			int ba = -1;
 			for (int a = 0; a < natoms; a++) {
 				if (!have1[a]) continue;
@@ -571,7 +601,7 @@ NboLewis nbo_search(const NAOResult& nao, const dMatrix2& gamma, const bvec2& bo
 				continue;
 			}
 			double bestp = t;
-			VectorXd bvp;
+			vec bvp;
 			int pa = -1, pb = -1;
 			//O(N^2) small diagonalisations per accepted bond
 			ivec2 plist;
@@ -587,7 +617,7 @@ NboLewis nbo_search(const NAOResult& nao, const dMatrix2& gamma, const bvec2& bo
 			}
 			const int np = static_cast<int>(plist.size());
 			vec lam2(np, 0.0);
-			std::vector<VectorXd> cand2(np);
+			std::vector<vec> cand2(np);
 #pragma omp parallel for schedule(dynamic) num_threads(nthreads)
 			for (int c = 0; c < np; c++) {
 				ivec pair = idx[plist[c][0]].all;
@@ -629,7 +659,7 @@ NboLewis nbo_search(const NAOResult& nao, const dMatrix2& gamma, const bvec2& bo
 			}
 			const int nm = static_cast<int>(mlist.size());
 			vec lamm(nm, 0.0);
-			std::vector<VectorXd> candm(nm);
+			std::vector<vec> candm(nm);
 #pragma omp parallel for schedule(dynamic) num_threads(nthreads)
 			for (int c = 0; c < nm; c++) {
 				ivec block;
@@ -666,14 +696,14 @@ NboLewis nbo_search(const NAOResult& nao, const dMatrix2& gamma, const bvec2& bo
 	//pair in a Rydberg-heavy block), best block first; the count check above ends the loop.
 	while (chosen && static_cast<int>(res.orbitals.size()) < n_pairs) {
 		double best = -1.0;
-		VectorXd bv;
+		vec bv;
 		int ba = -1, bb = -1;
 		for (int a = 0; a < natoms; a++)
 			for (int b = a; b < natoms; b++) {
 				if (want[a][b] == 0) continue;
 				ivec block = idx[a].all;
 				if (b != a) block.insert(block.end(), idx[b].all.begin(), idx[b].all.end());
-				VectorXd v;
+				vec v;
 				const double lam = leading_block(G, block, v);
 				if (lam > best) { best = lam; bv = v; ba = a; bb = b; }
 			}
@@ -681,7 +711,7 @@ NboLewis nbo_search(const NAOResult& nao, const dMatrix2& gamma, const bvec2& bo
 		for (int c = 0; c < static_cast<int>(want_multi.size()); c++) {
 			ivec block;
 			for (const int a : want_multi[c]) block.insert(block.end(), idx[a].all.begin(), idx[a].all.end());
-			VectorXd v;
+			vec v;
 			const double lam = leading_block(G, block, v);
 			if (lam > best) { best = lam; bv = v; bm = c; }
 		}
@@ -716,7 +746,7 @@ NboLewis nbo_search(const NAOResult& nao, const dMatrix2& gamma, const bvec2& bo
 	{
 		//The orbital centres and their density corners are fixed during the sweep.
 		std::vector<ivec> sub(res.n_lewis);
-		std::vector<MatrixXd> G0_corner(res.n_lewis);
+		std::vector<dMatrix2> G0_corner(res.n_lewis);
 		for (int j = 0; j < res.n_lewis; j++) {
 			for (const int a : res.orbitals[j].centers)
 				sub[j].insert(sub[j].end(), idx[a].all.begin(), idx[a].all.end());
@@ -725,16 +755,16 @@ NboLewis nbo_search(const NAOResult& nao, const dMatrix2& gamma, const bvec2& bo
 			bvec on(n, false);
 			for (const int i : sub[j]) on[i] = true;
 			for (int i = 0; i < n; i++)
-				err_checkf(on[i] || vectors[j](i) == 0.0,
+				err_checkf(on[i] || vectors[j][i] == 0.0,
 						   "NBO: a search vector reaches outside its own centres", std::cout);
 		}
 		vec occ(res.n_lewis, 0.0);
-		MatrixXd sum = MatrixXd::Zero(n, n);
+		dMatrix2 sum(n, n);
 		for (int j = 0; j < res.n_lewis; j++) {
-			occ[j] = vectors[j].dot(G0 * vectors[j]);
-			const VectorXd vs = gather(vectors[j], sub[j]);
-			MatrixXd block = corner(sum, sub[j]);
-			block += occ[j] * vs * vs.transpose();
+			occ[j] = quad(vectors[j], G0);
+			const vec vs = gather(vectors[j], sub[j]);
+			dMatrix2 block = corner(sum, sub[j]);
+			rank1(block, occ[j], vs);
 			scatter_corner(sum, block, sub[j]);
 		}
 		//orbitals on disjoint centres update disjoint corners, so one level runs in parallel
@@ -769,19 +799,24 @@ NboLewis nbo_search(const NAOResult& nao, const dMatrix2& gamma, const bvec2& bo
 					const ivec& s = sub[j];
 					const int m = static_cast<int>(s.size());
 					//one gather and scatter serve both rank-one updates and the eigensolve's difference
-					MatrixXd block = corner(sum, s);
-					VectorXd vs = gather(vectors[j], s);
-					block -= occ[j] * vs * vs.transpose();
-					Eigen::SelfAdjointEigenSolver<MatrixXd> es(MatrixXd(G0_corner[j] - block));
-					VectorXd v = VectorXd::Zero(n);
-					for (int p = 0; p < m; p++) v(s[p]) = es.eigenvectors()(p, m - 1);
-					if (v.dot(vectors[j]) < 0.0) v = -v;
-					moved_at[j] = (v - vectors[j]).norm();
+					dMatrix2 block = corner(sum, s);
+					vec vs = gather(vectors[j], s);
+					rank1(block, -occ[j], vs);
+					vec ew;
+					dMatrix2 ev;
+					sym_eig(add(G0_corner[j], block, -1.0), ew, ev);
+					vec v(n, 0.0);
+					for (int p = 0; p < m; p++) v[s[p]] = ev(p, m - 1);
+					if (dotv(v, vectors[j]) < 0.0)
+						for (double& x : v) x = -x;
+					double moved = 0.0;
+					for (int i = 0; i < n; i++) moved += (v[i] - vectors[j][i]) * (v[i] - vectors[j][i]);
+					moved_at[j] = std::sqrt(moved);
 					vectors[j] = v;
 					vs = gather(v, s);
 					//v vanishes outside s, so its occupancy against G0 is the corner's
-					occ[j] = vs.dot(G0_corner[j] * vs);
-					block += occ[j] * vs * vs.transpose();
+					occ[j] = quad(vs, G0_corner[j]);
+					rank1(block, occ[j], vs);
 					scatter_corner(sum, block, s);
 				}
 			}
@@ -793,37 +828,36 @@ NboLewis nbo_search(const NAOResult& nao, const dMatrix2& gamma, const bvec2& bo
 		}
 		p_scf = prof.lap();
 		//Occupancy-weighted orthogonalization removes overlap among Lewis orbitals.
-		MatrixXd VL(n, res.n_lewis);
-		for (int j = 0; j < res.n_lewis; j++) VL.col(j) = vectors[j];
-		VectorXd w(res.n_lewis);
-		for (int j = 0; j < res.n_lewis; j++) w(j) = std::max(occ[j], 1e-6);
-		const MatrixXd S = VL.transpose() * VL;
-		VL = VL * w.asDiagonal() *
-			 sym_power(MatrixXd(w.asDiagonal() * S * w.asDiagonal()), -0.5);
-		for (int j = 0; j < res.n_lewis; j++) vectors[j] = VL.col(j);
+		dMatrix2 VL = as_columns(n, { &vectors });
+		vec w(res.n_lewis);
+		for (int j = 0; j < res.n_lewis; j++) w[j] = std::max(occ[j], 1e-6);
+		const dMatrix2 S = mm(VL, VL, true);
+		VL = mm(scale_cols(VL, w), sym_power(scale_cols(scale_rows(S, w), w), -0.5));
+		for (int j = 0; j < res.n_lewis; j++) vectors[j] = col(VL, j);
 		p_owso = prof.lap();
 	}
 
 	//A bond c_A h_A + c_B h_B has the antibond c_B h_A - c_A h_B; constructed, not searched, as it
 	//has almost no occupancy to find it by.
-	std::vector<VectorXd> non_lewis;
+	std::vector<vec> non_lewis;
 	std::vector<NboFunction> non_lewis_fn;
 	bvec2 allowed;
 	for (int j = 0; j < res.n_lewis; j++) {
 		if (res.orbitals[j].type != "BD") continue;
 		const int a = res.orbitals[j].centers[0], b = res.orbitals[j].centers[1];
-		VectorXd va = VectorXd::Zero(n), vb = VectorXd::Zero(n);
-		for (const int i : idx[a].all) va(i) = vectors[j](i);
-		for (const int i : idx[b].all) vb(i) = vectors[j](i);
-		const double ca = va.norm(), cb = vb.norm();
+		vec va(n, 0.0), vb(n, 0.0);
+		for (const int i : idx[a].all) va[i] = vectors[j][i];
+		for (const int i : idx[b].all) vb[i] = vectors[j][i];
+		const double ca = norm(va), cb = norm(vb);
 		if (ca < 1e-8 || cb < 1e-8) continue;
-		VectorXd w = (cb / ca) * va - (ca / cb) * vb;
-		const double nrm = w.norm();
+		vec w(n);
+		for (int i = 0; i < n; i++) w[i] = (cb / ca) * va[i] - (ca / cb) * vb[i];
+		const double nrm = norm(w);
 		if (nrm < 1e-8) continue;
 		//An antibond holding over half an orbital means bond and antibond are two lone pairs rotated
 		//into each other (a four-electron pair), which the ladder accepted from the leading eigenvalue.
 		//A chosen parent ($CHOOSE) places its bonds regardless of bondable, so banning one there would recurse forever.
-		if (options.parent_lewis.empty() && w.dot(G0 * w) > 0.5 * scale * nrm * nrm) {
+		if (options.parent_lewis.empty() && quad(w, G0) > 0.5 * scale * nrm * nrm) {
 			if (allowed.empty()) allowed = bondable.empty() ? bvec2(natoms, bvec(natoms, true)) : bondable;
 			allowed[a][b] = allowed[b][a] = false;
 			if (options.debug)
@@ -834,7 +868,8 @@ NboLewis nbo_search(const NAOResult& nao, const dMatrix2& gamma, const bvec2& bo
 		f.type = "BD*";
 		f.centers = { a, b };
 		f.multiplicity = res.orbitals[j].multiplicity;
-		non_lewis.push_back(w / nrm);
+		for (double& x : w) x /= nrm;
+		non_lewis.push_back(w);
 		non_lewis_fn.push_back(f);
 	}
 	//every pass removes at least one pair, so this ends
@@ -842,12 +877,11 @@ NboLewis nbo_search(const NAOResult& nao, const dMatrix2& gamma, const bvec2& bo
 	//Each antibond is orthogonal to its own bond only; nbo_e2 and the occupancies need an orthonormal set,
 	//so take the (orthonormal) Lewis span out of them and orthonormalize them symmetrically
 	if (!non_lewis.empty()) {
-		MatrixXd VL(n, res.n_lewis), A(n, static_cast<int>(non_lewis.size()));
-		for (int j = 0; j < res.n_lewis; j++) VL.col(j) = vectors[j];
-		for (size_t j = 0; j < non_lewis.size(); j++) A.col(static_cast<int>(j)) = non_lewis[j];
-		A -= VL * (VL.transpose() * A);
-		A = A * sym_power(MatrixXd(A.transpose() * A), -0.5);
-		for (size_t j = 0; j < non_lewis.size(); j++) non_lewis[j] = A.col(static_cast<int>(j));
+		const dMatrix2 VL = as_columns(n, { &vectors });
+		dMatrix2 A = as_columns(n, { &non_lewis });
+		A = add(A, mm(VL, mm(VL, A, true)), -1.0);
+		A = mm(A, sym_power(mm(A, A, true), -0.5));
+		for (size_t j = 0; j < non_lewis.size(); j++) non_lewis[j] = col(A, static_cast<int>(j));
 	}
 	//A k-centre bond sum_i c_i h_i leaves k - 1 combinations of its own hybrids. Without what is already placed
 	//(Lewis, antibonds, earlier units: two units on one set share hybrids), G0 diagonalised in them: the least
@@ -856,33 +890,46 @@ NboLewis nbo_search(const NAOResult& nao, const dMatrix2& gamma, const bvec2& bo
 		const ivec& cs = res.orbitals[j].centers;
 		const int k = static_cast<int>(cs.size());
 		if (k < 3) continue;
-		MatrixXd H = MatrixXd::Zero(n, k);
-		VectorXd c(k);
+		dMatrix2 H(n, k);
+		vec c(k);
 		for (int i = 0; i < k; i++) {
-			for (const int x : idx[cs[i]].all) H(x, i) = vectors[j](x);
-			c(i) = H.col(i).norm();
-			if (c(i) > 1e-12) H.col(i) /= c(i);
+			double c2 = 0.0;
+			for (const int x : idx[cs[i]].all) {
+				H(x, i) = vectors[j][x];
+				c2 += H(x, i) * H(x, i);
+			}
+			c[i] = std::sqrt(c2);
+			if (c[i] > 1e-12)
+				for (int x = 0; x < n; x++) H(x, i) /= c[i];
 		}
-		Eigen::SelfAdjointEigenSolver<MatrixXd> pc(MatrixXd(MatrixXd::Identity(k, k) - c * c.transpose() / c.squaredNorm()));
-		MatrixXd A = H * pc.eigenvectors().rightCols(k - 1);
-		MatrixXd P(n, res.n_lewis + static_cast<int>(non_lewis.size()));
-		for (int q = 0; q < res.n_lewis; q++) P.col(q) = vectors[q];
-		for (size_t q = 0; q < non_lewis.size(); q++) P.col(res.n_lewis + static_cast<int>(q)) = non_lewis[q];
-		A -= P * (P.transpose() * A);
-		Eigen::SelfAdjointEigenSolver<MatrixXd> sa(MatrixXd(A.transpose() * A));
+		dMatrix2 Pc = identity(k);
+		rank1(Pc, -1.0 / norm2(c), c);
+		vec pw;
+		dMatrix2 pv;
+		sym_eig(Pc, pw, pv);
+		dMatrix2 A = mm(H, block(pv, 0, 1, k, k - 1));
+		const dMatrix2 P = as_columns(n, { &vectors, &non_lewis });
+		A = add(A, mm(P, mm(P, A, true)), -1.0);
+		vec sw;
+		dMatrix2 sv;
+		sym_eig(mm(A, A, true), sw, sv);
 		ivec keep;
 		for (int q = 0; q < k - 1; q++)
-			if (sa.eigenvalues()(q) > 1e-6) keep.push_back(q);
+			if (sw[q] > 1e-6) keep.push_back(q);
 		if (keep.empty()) continue;
-		MatrixXd B(n, static_cast<int>(keep.size()));
+		dMatrix2 Bk(k - 1, keep.size());
 		for (size_t q = 0; q < keep.size(); q++)
-			B.col(static_cast<int>(q)) = A * sa.eigenvectors().col(keep[q]) / std::sqrt(sa.eigenvalues()(keep[q]));
-		Eigen::SelfAdjointEigenSolver<MatrixXd> eo(MatrixXd(B.transpose() * G0 * B));
+			for (int r = 0; r < k - 1; r++) Bk(r, q) = sv(r, keep[q]) / std::sqrt(sw[keep[q]]);
+		const dMatrix2 B = mm(A, Bk);
+		vec ow;
+		dMatrix2 ov;
+		sym_eig(congruence(B, G0), ow, ov);
+		const dMatrix2 Bo = mm(B, ov);
 		for (int q = static_cast<int>(keep.size()) - 1; q >= 0; q--) {
 			NboFunction f;
 			f.type = std::to_string(k) + (q ? "Cn" : "C*");
 			f.centers = cs;
-			non_lewis.push_back(B * eo.eigenvectors().col(q));
+			non_lewis.push_back(col(Bo, q));
 			non_lewis_fn.push_back(f);
 		}
 	}
@@ -891,18 +938,14 @@ NboLewis nbo_search(const NAOResult& nao, const dMatrix2& gamma, const bvec2& bo
 	//Project the Rydberg space out of the Lewis and antibond subspaces.
 	{
 		const int k = res.n_lewis + static_cast<int>(non_lewis.size());
-		MatrixXd M(n, k);
-		for (int j = 0; j < res.n_lewis; j++) M.col(j) = vectors[j];
-		for (size_t j = 0; j < non_lewis.size(); j++)
-			M.col(res.n_lewis + static_cast<int>(j)) = non_lewis[j];
-		const MatrixXd Q = MatrixXd::Identity(n, n) -
-			M * sym_power(MatrixXd(M.transpose() * M), -1.0) * M.transpose();
+		const dMatrix2 M = as_columns(n, { &vectors, &non_lewis });
+		const dMatrix2 Q = add(identity(n), mm(mm(M, sym_power(mm(M, M, true), -1.0)), M, false, true), -1.0);
 		//Use local basis vectors for deterministic Rydberg labels.
 		p_comp = prof.lap();
-		std::vector<VectorXd> extra;
+		std::vector<vec> extra;
 		ivec owner;
-		std::vector<VectorXd> residual(n);
-		for (int i = 0; i < n; i++) residual[i] = Q.col(i);
+		std::vector<vec> residual(n);
+		for (int i = 0; i < n; i++) residual[i] = col(Q, i);
 		bvec used(n, false);
 		//Orthogonalize the residuals without repeated full projections.
 		vec nrm(n, 0.0);
@@ -911,7 +954,7 @@ NboLewis nbo_search(const NAOResult& nao, const dMatrix2& gamma, const bvec2& bo
 			double best = 0.0;
 #pragma omp parallel for schedule(static) num_threads(nthreads)
 			for (int i = 0; i < n; i++)
-				if (!used[i]) nrm[i] = residual[i].norm();
+				if (!used[i]) nrm[i] = norm(residual[i]);
 			for (int i = 0; i < n; i++) {
 				if (used[i]) continue;
 				if (nrm[i] > best) { best = nrm[i]; pivot = i; }
@@ -919,12 +962,16 @@ NboLewis nbo_search(const NAOResult& nao, const dMatrix2& gamma, const bvec2& bo
 			err_checkf(pivot >= 0 && best > 1e-8,
 					   "NBO: the residual space is smaller than the orbital count demands", std::cout);
 			used[pivot] = true;
-			const VectorXd u = residual[pivot] / best;
+			vec u = residual[pivot];
+			for (double& x : u) x /= best;
 			extra.push_back(u);
 			owner.push_back(nao.orbitals[pivot].atom);
 #pragma omp parallel for schedule(static) num_threads(nthreads)
 			for (int i = 0; i < n; i++)
-				if (!used[i]) residual[i] -= u.dot(residual[i]) * u;
+				if (!used[i]) {
+					const double d = dotv(u, residual[i]);
+					for (int x = 0; x < n; x++) residual[i][x] -= d * u[x];
+				}
 		}
 		p_pivot = prof.lap();
 		for (int a = 0; a < natoms; a++) {
@@ -933,11 +980,14 @@ NboLewis nbo_search(const NAOResult& nao, const dMatrix2& gamma, const bvec2& bo
 				if (owner[j] == a) mine.push_back(static_cast<int>(j));
 			if (mine.empty()) continue;
 			const int kk = static_cast<int>(mine.size());
-			MatrixXd B(n, kk);
-			for (int j = 0; j < kk; j++) B.col(j) = extra[mine[j]];
-			Eigen::SelfAdjointEigenSolver<MatrixXd> e2(MatrixXd(B.transpose() * G0 * B));
+			dMatrix2 B(n, kk);
+			for (int j = 0; j < kk; j++) set_col(B, j, extra[mine[j]]);
+			vec ew;
+			dMatrix2 ev;
+			sym_eig(congruence(B, G0), ew, ev);
+			const dMatrix2 Bv = mm(B, ev);
 			for (int j = 0; j < kk; j++) {
-				const VectorXd v = B * e2.eigenvectors().col(kk - 1 - j);
+				const vec v = col(Bv, kk - 1 - j);
 				NboFunction f;
 				//still in the atom's valence shell: lone vacancy; pushed out of it: Rydberg
 				f.type = (weight_on(v, idx[a].valence) > 0.5) ? "LV" : "RY";
@@ -967,13 +1017,15 @@ NboLewis nbo_search(const NAOResult& nao, const dMatrix2& gamma, const bvec2& bo
 #pragma omp parallel for schedule(static) num_threads(nthreads)
 	for (int j = 0; j < n_orb; j++) {
 		NboFunction& f = res.orbitals[j];
-		f.occupancy = vectors[j].dot(G0 * vectors[j]);
+		//the output phase: largest NAO coefficient positive (la::fix_sign), whatever the construction left
+		fix_sign(vectors[j]);
+		f.occupancy = quad(vectors[j], G0);
 		f.coefficients.assign(vectors[j].data(), vectors[j].data() + n);
 		for (const int a : f.centers) {
 			double wa = 0.0;
 			vec lchar(4, 0.0);
 			for (const int i : idx[a].all) {
-				const double c2 = vectors[j](i) * vectors[j](i);
+				const double c2 = vectors[j][i] * vectors[j][i];
 				wa += c2;
 				lchar[std::min(nao.orbitals[i].l, 3)] += c2;
 			}
@@ -1094,12 +1146,12 @@ std::vector<NboE2Entry> nbo_e2(NboLewis& lewis, const dMatrix2& fock_nao,
 	std::vector<NboE2Entry> out;
 	if (fock_nao.extent(0) == 0) return out;
 	const int n = static_cast<int>(lewis.orbitals.size());
-	const MatrixXd F = to_eigen(fock_nao);
-	MatrixXd V(F.rows(), n);
+	const dMatrix2& F = fock_nao;
+	dMatrix2 V(F.extent(0), n);
 	for (int j = 0; j < n; j++)
-		for (int i = 0; i < F.rows(); i++)
+		for (int i = 0; i < nrows(F); i++)
 			V(i, j) = lewis.orbitals[j].coefficients[i];
-	const MatrixXd Fnbo = V.transpose() * F * V;
+	const dMatrix2 Fnbo = congruence(V, F);
 	for (int i = 0; i < n; i++) lewis.orbitals[i].energy = Fnbo(i, i);
 	for (int i = 0; i < lewis.n_lewis; i++) {
 		for (int j = lewis.n_lewis; j < n; j++) {
@@ -1135,22 +1187,23 @@ void density_transfer(const NboLewis& lewis, const dMatrix2& gamma, const double
 					  std::vector<NboLocalNoon>& local_noon, const dMatrix2& fock_nao)
 {
 	const int n = static_cast<int>(lewis.orbitals.size());
-	const MatrixXd G = to_eigen(gamma);
-	MatrixXd V(G.rows(), n);
+	const dMatrix2& G = gamma;
+	dMatrix2 V(G.extent(0), n);
 	for (int j = 0; j < n; j++)
-		for (int i = 0; i < G.rows(); i++)
+		for (int i = 0; i < nrows(G); i++)
 			V(i, j) = lewis.orbitals[j].coefficients[i];
-	const MatrixXd D = V.transpose() * G * V;
+	const dMatrix2 D = congruence(V, G);
 	//one determinant: q = c F_jk^2/dE^2 to second order, so q dE = c F_jk^2/dE is E2 itself
-	const Eigen::VectorXd e = fock_nao.extent(0) ? Eigen::VectorXd((V.transpose() * to_eigen(fock_nao) * V).diagonal())
-												 : Eigen::VectorXd::Zero(n);
+	const vec e = fock_nao.extent(0) ? diagonal(congruence(V, fock_nao)) : vec(n, 0.0);
 	for (int j = lewis.n_lewis; j < n; j++) {
 		//1e-12: a full acceptor (c - D_jj = 0) has no hole to fill; only keeps the division finite
 		const double hole = std::max(scale - D(j, j), 1e-12);
 		NboAcceptorBudget b;
 		b.index = j + 1;
 		b.occupancy = D(j, j);
-		b.s = (scale * D(j, j) - D.col(j).squaredNorm()) / hole;
+		double dj2 = 0.0;
+		for (int k = 0; k < n; k++) dj2 += D(k, j) * D(k, j);
+		b.s = (scale * D(j, j) - dj2) / hole;
 		for (int k = 0; k < n; k++) {
 			if (k == j) continue;
 			const double q = D(j, k) * D(j, k) / hole;
@@ -1162,7 +1215,7 @@ void density_transfer(const NboLewis& lewis, const dMatrix2& gamma, const double
 			t.donor_index = k + 1;
 			t.acceptor_index = j + 1;
 			t.q = q;
-			t.e2d_kcal = q * (e(j) - e(k)) * constants::kcal_mol_per_hartree;
+			t.e2d_kcal = q * (e[j] - e[k]) * constants::kcal_mol_per_hartree;
 			transfer.push_back(t);
 		}
 		budget.push_back(b);
@@ -1182,7 +1235,7 @@ void density_transfer(const NboLewis& lewis, const dMatrix2& gamma, const double
 			l.n_plus = mid + half;
 			l.n_minus = mid - half;
 			l.b_eff = half;
-			l.e2d_kcal = l.n_minus * (e(a) - e(b)) * constants::kcal_mol_per_hartree;
+			l.e2d_kcal = l.n_minus * (e[a] - e[b]) * constants::kcal_mol_per_hartree;
 			local_noon.push_back(l);
 			break;
 		}
@@ -1238,7 +1291,7 @@ namespace
 			return s;
 		};
 		//One structure per thread, each search single-threaded: a search alone is mostly serial (ladder picks,
-		//Rydberg pivots, Eigen eigensolves), so the structures, which share nothing, are the parallel axis.
+		//Rydberg pivots, LAPACK eigensolves), so the structures, which share nothing, are the parallel axis.
 		const int ns = static_cast<int>(picked.size());
 		avg.rho_nl.assign(ns, 0.0);
 		//per entry {kcal, electrons}: second order moves q_i (F_ij/dE)^2 = E2/dE into the acceptor, which diverges as
@@ -1312,8 +1365,7 @@ namespace
 		const dMatrix2 gamma = nao_density(density, in.overlap, nao.C);
 		//tr(c gamma - gamma^2) = sum n(c - n) over natural orbitals: 0 for one determinant (the FILE47 keeps 12
 		//digits), > 0 for a correlated 1-RDM, whose natural orbitals carry no energies for E2 to divide by
-		const MatrixXd G = to_eigen(gamma);
-		const double n_d = scale * G.trace() - G.squaredNorm();
+		const double n_d = scale * trace(gamma) - frob2(gamma);
 		const bool correlated = n_d > 1e-6;
 		if (correlated && res.e2_refused.empty()) {
 			std::ostringstream why;
@@ -1776,8 +1828,8 @@ NboResults native_nbo(WFN& wavy, const NboOptions& options, std::ostream& log, N
 				   "Lewis structures the search places apart", log);
 		//one NAO basis from the total density for the NPA tables and both spins' searches, as in NBO 7's per-spin tables
 		const auto t_nao = clock();
-		const dMatrix2 total_density = to_dmatrix(MatrixXd(to_eigen(in.density[0]) + to_eigen(in.density[1])));
-		const dMatrix2 spin_density = to_dmatrix(MatrixXd(to_eigen(in.density[0]) - to_eigen(in.density[1])));
+		const dMatrix2 total_density = add(in.density[0], in.density[1]);
+		const dMatrix2 spin_density = add(in.density[0], in.density[1], -1.0);
 		const NAOResult total_nao = build_naos(total_density, in.overlap, in.ao, atoms, ecp);
 		res.nao_seconds = std::chrono::duration<double>(clock() - t_nao).count();
 		const dMatrix2 spin_nao[2] = { nao_density(in.density[0], in.overlap, total_nao.C), nao_density(in.density[1], in.overlap, total_nao.C) };
@@ -2211,27 +2263,29 @@ WFN nbo_cube_wfn(const WFN& wavy, const NboResults& r, const NboOrbitalSpace& sp
 		}
 
 		//orbitals in the NAO basis, one column per selection
-		MatrixXd V(n, want.size());
+		dMatrix2 V(n, want.size());
 		if (!nlmo)
 			for (size_t k = 0; k < want.size(); k++)
 				for (int i = 0; i < n; i++) V(i, k) = lewis.orbitals[internal[k]].coefficients[i];
 		else {
 			//Gamma / c projects on the occupied space of a single determinant, c = 2 for a closed shell and 1
 			//per spin; tr P - tr P^2 says how far it is from one
-			const MatrixXd P = to_eigen(lewis.gamma) / (nspin > 1 ? 1.0 : 2.0);
+			dMatrix2 P = lewis.gamma;
+			for (size_t i = 0; i < P.size(); i++) P.data()[i] /= (nspin > 1 ? 1.0 : 2.0);
 			log << opt << tag << ": occupied-space projector defect tr(P) - tr(P^2) = " << std::scientific
-				<< std::setprecision(2) << P.trace() - P.squaredNorm() << std::defaultfloat << std::endl;
+				<< std::setprecision(2) << trace(P) - frob2(P) << std::defaultfloat << std::endl;
 			const int nl = lewis.n_lewis;
-			MatrixXd B(n, nl);
+			dMatrix2 B(n, nl);
 			for (int j = 0; j < nl; j++)
 				for (int i = 0; i < n; i++) B(i, j) = lewis.orbitals[j].coefficients[i];
-			const MatrixXd M = P * B;
-			const MatrixXd L = M * sym_power(MatrixXd(M.transpose() * M), -0.5);
-			for (size_t k = 0; k < want.size(); k++) V.col(k) = L.col(internal[k]);
+			const dMatrix2 M = mm(P, B);
+			const dMatrix2 L = mm(M, sym_power(mm(M, M, true), -0.5));
+			for (size_t k = 0; k < want.size(); k++)
+				for (int i = 0; i < n; i++) V(i, k) = L(i, internal[k]);
 		}
 
 		//NAO -> AO -> MO expansion t = C_MO S x -> primitives
-		const MatrixXd T = to_eigen(space.lcaomo[s]) * to_eigen(space.overlap) * to_eigen(space.nao.C) * V;
+		const dMatrix2 T = mm(space.lcaomo[s], mm(space.overlap, mm(space.nao.C, V)));
 		const int nmo = std::min(static_cast<int>(mo_row[s].size()), n);
 		for (size_t k = 0; k < want.size(); k++) {
 			const NboOrbital& o = r.orbitals[want[k] - 1];

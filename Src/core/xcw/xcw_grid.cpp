@@ -475,7 +475,7 @@ vec2& structure_factors::grid_rho(const dMatrix2& D)
 	const char* dt = tuning("NOSPHERA2_XCW_GRID_DTOL"), * fe = tuning("NOSPHERA2_XCW_GRID_FULL");
 	const double dtol = dt ? std::atof(dt) : 0.0;
 	const int full = fe ? std::max(1, std::atoi(fe)) : 8;
-	const bool fresh = static_cast<int>(XG.absS.size()) != nb || XG.D_last.rows() != nmo;
+	const bool fresh = static_cast<int>(XG.absS.size()) != nb || static_cast<int>(XG.D_last.extent(0)) != nmo;
 	//rho itself with the integration weights alone when the shares follow it
 	const vec2& wr = XG.ws ? XG.w0 : XG.w;
 	if (fresh) {
@@ -546,7 +546,7 @@ vec2& structure_factors::grid_rho(const dMatrix2& D)
 	for (int i = 0; i < nb; i++)
 		if (XG.todo_b[i]) XG.todo[list[i].first] = 1;
 	const int kept = nb - static_cast<int>(std::count(XG.todo_b.begin(), XG.todo_b.end(), 1));
-	if (XG.D_last.rows() != nmo) XG.D_last.resize(nmo, nmo);
+	if (static_cast<int>(XG.D_last.extent(0)) != nmo) XG.D_last = dMatrix2(nmo, nmo);
 	for (int i = 0; i < nmo; i++)
 		for (int j = 0; j < nmo; j++) XG.D_last(i, j) = D(i, j);
 	sc.lap("F change test");
@@ -684,11 +684,11 @@ cvec structure_factors::grid_sf_at(const vec2& k)
 	return sf;
 }
 
-void structure_factors::grid_contract(Mat& out, const cvec& pre, const double tol)
+void structure_factors::grid_contract(dMatrix2& out, const cvec& pre, const double tol)
 {
 	const int nmo = model_data.nmo, ng = static_cast<int>(XG.blocks.size()), nc = static_cast<int>(XG.inversion_link.size());
 	const bool fp32 = XG.fp32;
-	out.setZero(nmo, nmo);
+	la::set_zero(out, nmo, nmo);
 	stage_clock sc;
 	//Transpose of grid_F's assembly: A(e) = Sum_{r,s -> e} pre_r t_rs, then per atom the factor
 	//of e, an inverse entry's conjugate folded onto its cleaned one
@@ -747,7 +747,7 @@ void structure_factors::grid_contract(Mat& out, const cvec& pre, const double to
 	const char* fe = tuning("NOSPHERA2_XCW_GRID_FULL");
 	const int full = fe ? std::max(1, std::atoi(fe)) : 8;
 	if (tol > 0) XG.p_calls++;
-	const bool inc = tol > 0 && !XG.on_device && XG.P_last.rows() == nmo && static_cast<int>(XG.V_app.size()) == ng
+	const bool inc = tol > 0 && !XG.on_device && static_cast<int>(XG.P_last.extent(0)) == nmo && static_cast<int>(XG.V_app.size()) == ng
 		&& static_cast<int>(XG.m2.size()) == ng && XG.p_calls % full != 0;
 	if (!inc) {
 		grid_apply_V(V, out);
@@ -791,7 +791,7 @@ void structure_factors::grid_contract(Mat& out, const cvec& pre, const double to
 	if (sc.on) std::cout << "XCW grid P kept " << nb - std::count(todo.begin(), todo.end(), 1) << " of " << nb << " blocks, bound "
 		<< dd[ord[0]] << " .. " << dd[ord[nb - 1]] << ", tol " << tol << "\n";
 	grid_apply_V(V, out, &todo);
-	out += XG.P_last;
+	la::add_to(out, XG.P_last);
 	XG.P_last = out;
 }
 
@@ -810,7 +810,7 @@ void structure_factors::check_adjoint()
 	XR.response = true;
 	grid_F(D);
 	XR.response = false;
-	Mat P;
+	dMatrix2 P;
 	grid_contract(P, pre);
 	double l1 = 0, l2 = 0;
 	for (int r = 0; r < model_data.nr; r++) l1 += std::real(pre[r] * (scatter_data.F_calc[r] - scatter_data.anom_correction[r]));
@@ -820,7 +820,7 @@ void structure_factors::check_adjoint()
 	std::cout << "XCW adjoint check (" << (XR.on ? "ri" : "grid") << "): " << std::scientific << std::setprecision(3) << std::abs(l1 - l2) / std::abs(l1) << std::defaultfloat << std::endl;
 }
 
-void structure_factors::grid_apply_V(const vec2& V, Mat& out, const std::vector<char>* todo)
+void structure_factors::grid_apply_V(const vec2& V, dMatrix2& out, const std::vector<char>* todo)
 {
 	const int nmo = model_data.nmo, ng = static_cast<int>(XG.blocks.size());
 	const bool fp32 = XG.fp32;
@@ -831,8 +831,7 @@ void structure_factors::grid_apply_V(const vec2& V, Mat& out, const std::vector<
 		vec Vh(XG.gpu_off[ng]);
 		for (int g = 0; g < ng; g++) std::copy(V[g].begin(), V[g].end(), Vh.begin() + XG.gpu_off[g]);
 		err_checkf(xcw_grid_gpu_contract(Vh.data(), out.data()), "XCW grid contraction on the device failed", std::cout);
-		//row-major upper triangle into the column-major Mat: its lower one, mirrored below
-		out.transposeInPlace();
+		//the row-major upper triangle, mirrored below
 		for (int mu = 0; mu < nmo; mu++)
 			for (int nu = mu + 1; nu < nmo; nu++) out(nu, mu) = out(mu, nu);
 		sc.lap("P blocks");
@@ -847,11 +846,11 @@ void structure_factors::grid_apply_V(const vec2& V, Mat& out, const std::vector<
 			if (!todo || (*todo)[nl + b]) list.emplace_back(g, b);
 		nl += static_cast<int>(XG.blocks[g].size());
 	}
-	std::vector<Mat> parts(omp_get_max_threads());
+	std::vector<dMatrix2> parts(omp_get_max_threads());
 #pragma omp parallel
 	{
 		const block_thread bt(fp32);
-		Mat local = Mat::Zero(nmo, nmo);
+		dMatrix2 local(nmo, nmo);
 		vec Yd, Sd;
 		std::vector<float> Yf, Sf;
 #pragma omp for schedule(static, 4)
@@ -875,10 +874,10 @@ void structure_factors::grid_apply_V(const vec2& V, Mat& out, const std::vector<
 			};
 			if (fp32) run(b.ao_values_f.data(), Yf, Sf); else run(b.ao_values.data(), Yd, Sd);
 		}
-		parts[omp_get_thread_num()].swap(local);
+		parts[omp_get_thread_num()] = std::move(local);
 	}
-	for (const Mat& m : parts)
-		if (m.size() != 0) out += m;
+	for (const dMatrix2& m : parts)
+		if (m.size() != 0) la::add_to(out, m);
 	for (int mu = 0; mu < nmo; mu++)
 		for (int nu = mu + 1; nu < nmo; nu++) out(nu, mu) = out(mu, nu);
 	sc.lap("P blocks");

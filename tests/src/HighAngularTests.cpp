@@ -27,7 +27,7 @@
 #include "core/tsc/tsc_label_converter.h"
 #include "core/base/sphere_lebedev_rule.h"
 #include "core/wfn/wfn_dusk.h"
-#include "core/base/eigen_types.h"
+#include "core/base/dense_la.h"
 #include <bite/drivers.hpp>
 #undef I
 #ifdef NOSPHERA2_USE_GPU
@@ -206,7 +206,11 @@ namespace NoSpherA2UnitTests
 		}
 		const vec S = bite::overlap(dusk_bite_basis(in));
 		const int n = static_cast<int>(std::lround(std::sqrt(double(S.size()))));
-		const Mat C = Eigen::SelfAdjointEigenSolver<Mat>(Eigen::Map<const Mat>(S.data(), n, n)).operatorInverseSqrt();
+		dMatrix2 Sm(n, n), V;
+		std::copy(S.begin(), S.end(), Sm.data());
+		vec ev;
+		EXPECT_TRUE(la::sym_eig(Sm, ev, V));
+		const dMatrix2 C = la::sym_function(ev, V, [](const double e) { return 1.0 / std::sqrt(e); });
 		dusk::Result r;
 		dusk::Wavefunction& w = r.wfn;
 		w.nbf = w.nmo = n;

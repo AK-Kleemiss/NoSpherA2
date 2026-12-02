@@ -1,6 +1,5 @@
 #pragma once
 #include "convenience.h"
-#include "eigen_types.h"
 #include "SCF_log_writer.h"
 #include <dusk/input.hpp>
 
@@ -23,22 +22,24 @@ public:
 	virtual fit_quality cryst_crit() const = 0;
 	// The perturbation matrix, the derivative of the criterion at the last evaluate_cryst_crit;
 	// incremental as evaluate_cryst_crit, against lambda times it
-	virtual void perturbation_matrix(Mat& perturb, const bool unrestricted, const double lambda, const bool incremental) = 0;
+	virtual void perturbation_matrix(dMatrix2& perturb, const bool unrestricted, const double lambda, const bool incremental) = 0;
 	// lambda times the change of the perturbation matrix for a change of the effective density,
 	// the scale moving along; leaves F_calc and the scale as they were
-	virtual Mat perturbation_matrix_response(const dMatrix2& dD_eff, const double lambda) = 0;
+	virtual dMatrix2 perturbation_matrix_response(const dMatrix2& dD_eff, const double lambda) = 0;
 	// F_calc and scale as they are now, and back
 	virtual void save_F_calc() = 0;
 	virtual void restore_F_calc() = 0;
 };
 
-// dusk's row-major matrix as Eigen sees it
-inline Eigen::Map<const Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>> eigen_view(const dusk::Matrix& A) {
-	return { A.data(), static_cast<Eigen::Index>(A.rows), static_cast<Eigen::Index>(A.cols) };
+// dusk's row-major matrix as a read-only view, no copy
+using cdMatrixRef2 = Kokkos::mdspan<const double, Kokkos::extents<unsigned long long, std::dynamic_extent, std::dynamic_extent>>;
+inline cdMatrixRef2 dusk_view(const dusk::Matrix& A) {
+	return cdMatrixRef2(A.data(), A.rows, A.cols);
 }
-dusk::Matrix to_dusk(const Mat& A);
+// Both are row-major: a copy of the storage
+dusk::Matrix to_dusk(const dMatrix2& A);
 // Half the total density of the occupied orbitals of w, the effective density the structure factors take
-Mat half_density(const dusk::Wavefunction& w);
+dMatrix2 half_density(const dusk::Wavefunction& w);
 // The SCF settings as dusk's options: NoSpherA2's criteria and measures, the ladder Roothaan < DIIS < SOSCF < TRAH, the
 // rescue, the confirmation iteration and the stability analysis
 dusk::Options scf_options(const options::SCF_settings& s, std::ostream& log);

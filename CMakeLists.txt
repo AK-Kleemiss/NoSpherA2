@@ -495,28 +495,12 @@ endif()
 
 
 # ---------------------------------------------------------------------------
-# Eigen, nlohmann_json and libxc (dusk takes the parent's xc target)
+# nlohmann_json and libxc (dusk takes the parent's xc target)
 # ---------------------------------------------------------------------------
 include(FetchContent)
 # No C++ modules here; a dependency's policy range would turn on module scanning, and every configure
 # rewrites its CXXDependInfo.json
 set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
-#MSVC does not define __ARM_NEON and Eigen 3.4's NEON code does not compile under it, so on Windows
-#ARM64 every Eigen kernel ran scalar; 5.0 compiles it
-if(MSVC AND CMAKE_CXX_COMPILER_ARCHITECTURE_ID STREQUAL "ARM64")
-    FetchContent_Declare(eigen3 URL "https://gitlab.com/libeigen/eigen/-/archive/5.0.1/eigen-5.0.1.zip" SOURCE_SUBDIR _none)
-else()
-    FetchContent_Declare(eigen3 URL "https://gitlab.com/libeigen/eigen/-/archive/3.4.0/eigen-3.4.0.zip" SOURCE_SUBDIR _none)
-endif()
-FetchContent_MakeAvailable(eigen3)
-add_library(Eigen3::Eigen INTERFACE IMPORTED GLOBAL)
-target_include_directories(Eigen3::Eigen INTERFACE "${eigen3_SOURCE_DIR}")
-if(MSVC AND CMAKE_CXX_COMPILER_ARCHITECTURE_ID STREQUAL "ARM64")
-    target_compile_definitions(Eigen3::Eigen INTERFACE __ARM_NEON)
-    target_compile_options(Eigen3::Eigen INTERFACE
-        "$<$<COMPILE_LANGUAGE:CXX>:/FI${CMAKE_CURRENT_SOURCE_DIR}/cmake/eigen5_compat.h>")
-endif()
-
 FetchContent_Declare(nlohmann_json URL "https://github.com/nlohmann/json/releases/download/v3.11.3/json.tar.xz")
 FetchContent_MakeAvailable(nlohmann_json)
 
@@ -806,6 +790,8 @@ install(
         "${CMAKE_INSTALL_BINDIR}/basis"
     COMPONENT Runtime
 )
+#MIT, BSD and MPL notices have to accompany binaries
+install(FILES LICENSE THIRD_PARTY_LICENSES.md DESTINATION "${CMAKE_INSTALL_DOCDIR}" COMPONENT Runtime)
 
 
 #the shared library carries the code; app/ is its launcher (Android: one static exe)

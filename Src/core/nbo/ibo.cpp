@@ -6,17 +6,28 @@
 #include "basis_set.h"
 #include "constants.h"
 #include "citations.h"
+#include "dense_la.h"
 
-#include <Eigen/Dense>
-
-using Eigen::MatrixXd;
+using namespace la;
 
 namespace
 {
-	MatrixXd inverse_sqrt(const MatrixXd &M)
+	dMatrix2 inverse_sqrt(const dMatrix2 &M)
 	{
-		Eigen::SelfAdjointEigenSolver<MatrixXd> es(M);
-		return es.operatorInverseSqrt();
+		vec w;
+		dMatrix2 V;
+		sym_eig(M, w, V);
+		return sym_function(w, V, [](const double x) { return 1.0 / std::sqrt(x); });
+	}
+
+	//Givens rotation of columns i and j: (i, j) <- (c i + s j, -s i + c j)
+	void rotate_cols(dMatrix2 &M, const int i, const int j, const double c, const double s)
+	{
+		for (size_t r = 0; r < M.extent(0); r++) {
+			const double mi = M(r, i), mj = M(r, j);
+			M(r, i) = c * mi + s * mj;
+			M(r, j) = -s * mi + c * mj;
+		}
 	}
 
 	//atom of every spherical function of an Int_Params basis, libcint order
@@ -92,14 +103,14 @@ IBOResult intrinsic_bond_orbitals(const WFN &wavy, const bool boys)
 	for (int s = 0, k = 0; s < static_cast<int>(pw.get_nbas()); s++)
 		for (int m = -bas[8 * s + 1]; m <= bas[8 * s + 1]; m++, k++)
 			flip[k] = orca_pure_sign_flips(m);
-	MatrixXd S(n, n);
+	dMatrix2 S(n, n);
 	for (int i = 0; i < n; i++)
 	{
 		const double *row = flat.data() + static_cast<size_t>(i) * n;
 		for (int j = 0; j < n; j++)
 			S(i, j) = flip[i] != flip[j] ? -row[j] : row[j];
 	}
-	const MatrixXd S1 = S.topLeftCorner(n1, n1), S12 = S.topRightCorner(n1, n2), S2 = S.bottomRightCorner(n2, n2);
+	const dMatrix2 S1 = block(S, 0, 0, n1, n1), S12 = block(S, 0, n1, n1, n2), S2 = block(S, n1, n1, n2, n2);
 	//MO_sph rows are in file shell order (libcint m order); Int_Params groups an atom's shells by l
 	const dMatrix2 &sph = wavy.get_MO_sph();
 	err_checkf(static_cast<int>(sph.extent(0)) == n1 && static_cast<int>(sph.extent(1)) > r.mos.back(),
@@ -123,31 +134,33 @@ IBOResult intrinsic_bond_orbitals(const WFN &wavy, const bool boys)
 	}
 	err_checkf(*std::min_element(row.begin(), row.end()) >= 0 && *std::max_element(row.begin(), row.end()) < n1,
 				"IBO: the atoms' shells do not add up to the AO count", std::cout);
-	MatrixXd C(n1, nocc);
+	dMatrix2 C(n1, nocc);
 	for (int i = 0; i < n1; i++)
 		for (int k = 0; k < nocc; k++)
 			C(i, k) = sph(row[i], r.mos[k]);
-	err_checkf((C.transpose() * S1 * C - MatrixXd::Identity(nocc, nocc)).cwiseAbs().maxCoeff() < 1e-5,
+	err_checkf(max_abs(add(congruence(C, S1), identity(nocc), -1.0)) < 1e-5,
 				"IBO: the occupied MOs are not orthonormal over the AO overlap - basis and coefficients do not match", std::cout);
 	const dMatrix2 P = wavy.get_dm();
 	if (static_cast<int>(P.extent(0)) == n1) {
-		const MatrixXd D = 2.0 * C * C.transpose();
+		const dMatrix2 D = mm(C, C, false, true);
 		double dev = 0.0;
 		for (int i = 0; i < n1; i++)
 			for (int j = 0; j < n1; j++)
-				dev = std::max(dev, std::abs(D(i, j) - P(i, j)));
+				dev = std::max(dev, std::abs(2.0 * D(i, j) - P(i, j)));
 		err_checkf(dev < 1e-5, "IBO: the MO coefficients do not reproduce the density matrix (max dev " + std::to_string(dev) + ")", std::cout);
 	}
 	//IAOs, Knizia eq. 1 in the form of PySCF lo/iao.py
-	Eigen::LLT<MatrixXd> l1(S1), l2(S2);
-	const MatrixXd P12 = l1.solve(S12);
-	MatrixXd Ct = l1.solve(S12 * l2.solve(S12.transpose() * C));
-	Ct = Ct * inverse_sqrt(Ct.transpose() * S1 * Ct);
-	const MatrixXd CCS = C * (C.transpose() * S1), CtS = Ct * (Ct.transpose() * S1);
-	MatrixXd A = P12 + 2.0 * CCS * (CtS * P12) - CCS * P12 - CtS * P12;
-	A = A * inverse_sqrt(A.transpose() * S1 * A);
-	MatrixXd B = A.transpose() * S1 * C;
-	const double span = (A * B - C).cwiseAbs().maxCoeff();
+	vec l1, l2;
+	err_checkf(cholesky(S1, l1) && cholesky(S2, l2), "IBO: the AO or MINAO overlap is not positive definite", std::cout);
+	const dMatrix2 P12 = spd_solve(l1, S12);
+	dMatrix2 Ct = spd_solve(l1, mm(S12, spd_solve(l2, mm(S12, C, true))));
+	Ct = mm(Ct, inverse_sqrt(congruence(Ct, S1)));
+	const dMatrix2 CCS = mm(C, mm(C, S1, true)), CtS = mm(Ct, mm(Ct, S1, true));
+	const dMatrix2 CCSP = mm(CCS, P12), CtSP = mm(CtS, P12);
+	dMatrix2 A = add(add(add(P12, mm(CCS, CtSP), 2.0), CCSP, -1.0), CtSP, -1.0);
+	A = mm(A, inverse_sqrt(congruence(A, S1)));
+	dMatrix2 B = mm(A, mm(S1, C), true);
+	const double span = max_abs(add(mm(A, B), C, -1.0));
 	err_checkf(n2 >= nocc && span < 1e-5, "IBO: the IAOs do not span the occupied space (max dev " + std::to_string(span) +
 				"); MINAO and the wavefunction disagree on the electrons per atom - an ECP calculation needs the PP MINAO "
 				"(Z > 38), an all-electron one Z <= 36", std::cout);
@@ -155,27 +168,31 @@ IBOResult intrinsic_bond_orbitals(const WFN &wavy, const bool boys)
 	for (int a = 0; a < ncen; a++)
 		r.charge[a] = wavy.get_atom_charge(a) - wavy.get_atom_ECP_electrons(a);
 	for (int mu = 0; mu < n2; mu++)
-		r.charge[iao_atom[mu]] -= 2.0 * B.row(mu).squaredNorm();
+		for (int k = 0; k < nocc; k++) r.charge[iao_atom[mu]] -= 2.0 * B(mu, k) * B(mu, k);
 	//Jacobi sweeps, exponent 4 (Knizia's ibo-ref)
 	ivec first(ncen + 1, n2);
 	for (int mu = n2 - 1; mu >= 0; mu--) first[iao_atom[mu]] = mu;
 	for (int a = ncen - 1; a >= 0; a--) first[a] = std::min(first[a], first[a + 1]);
-	auto pop = [&](const int a, const int i, const int j) { return B.block(first[a], i, first[a + 1] - first[a], 1).cwiseProduct(B.block(first[a], j, first[a + 1] - first[a], 1)).sum(); };
+	auto pop = [&](const int a, const int i, const int j) {
+		double q = 0.0;
+		for (int mu = first[a]; mu < first[a + 1]; mu++) q += B(mu, i) * B(mu, j);
+		return q;
+	};
 	//Boys: <i|r_c|j> over the occupied MOs; libcint r is about the origin, the functional is origin-invariant
 	r.boys = boys;
-	std::array<MatrixXd, 3> R;
+	std::array<dMatrix2, 3> R;
 	if (boys) {
 		vec dflat;
 		compute2C(Int2C::Dipole_SPH, pw, dflat);
 		err_checkf(dflat.size() == 3 * static_cast<size_t>(n1) * n1, "Boys: dipole integrals have the wrong size", std::cout);
 		for (int c = 0; c < 3; c++) {
-			MatrixXd D(n1, n1);
+			dMatrix2 D(n1, n1);
 			for (int j = 0; j < n1; j++)
 				for (int i = 0; i < n1; i++) {
 					const double v = dflat[i + static_cast<size_t>(j) * n1 + static_cast<size_t>(c) * n1 * n1];
 					D(i, j) = flip[i] != flip[j] ? -v : v;
 				}
-			R[c] = C.transpose() * D * C;
+			R[c] = congruence(C, D);
 		}
 	}
 	auto functional = [&]() {
@@ -188,7 +205,7 @@ IBOResult intrinsic_bond_orbitals(const WFN &wavy, const bool boys)
 		return f;
 	};
 	r.functional_start = functional();
-	MatrixXd U = MatrixXd::Identity(nocc, nocc);
+	dMatrix2 U = identity(nocc);
 	for (r.sweeps = 1; r.sweeps <= 1000; r.sweeps++) {
 		double grad = 0.0;
 		for (int i = 0; i < nocc; i++)
@@ -208,19 +225,16 @@ IBOResult intrinsic_bond_orbitals(const WFN &wavy, const bool boys)
 					}
 				grad += Bij * Bij;
 				const double phi = 0.25 * std::atan2(Bij, -Aij), c = std::cos(phi), s = std::sin(phi);
-				const Eigen::VectorXd bi = B.col(i), ui = U.col(i);
-				B.col(i) = c * bi + s * B.col(j);
-				B.col(j) = -s * bi + c * B.col(j);
-				U.col(i) = c * ui + s * U.col(j);
-				U.col(j) = -s * ui + c * U.col(j);
+				rotate_cols(B, i, j, c, s);
+				rotate_cols(U, i, j, c, s);
 				if (boys)
-					for (MatrixXd &M : R) {
-						const Eigen::VectorXd mi = M.col(i);
-						M.col(i) = c * mi + s * M.col(j);
-						M.col(j) = -s * mi + c * M.col(j);
-						const Eigen::RowVectorXd ri = M.row(i);
-						M.row(i) = c * ri + s * M.row(j);
-						M.row(j) = -s * ri + c * M.row(j);
+					for (dMatrix2 &M : R) {
+						rotate_cols(M, i, j, c, s);
+						for (int q = 0; q < nocc; q++) {
+							const double mi = M(i, q), mj = M(j, q);
+							M(i, q) = c * mi + s * mj;
+							M(j, q) = -s * mi + c * mj;
+						}
 					}
 			}
 		if (std::sqrt(grad) < 1e-10) break;
@@ -228,8 +242,8 @@ IBOResult intrinsic_bond_orbitals(const WFN &wavy, const bool boys)
 	err_checkf(r.sweeps <= 1000, boys ? "Boys: localisation did not converge in 1000 sweeps" : "IBO: localisation did not converge in 1000 sweeps", std::cout);
 	r.functional = functional();
 	//populations, energies, classification
-	const MatrixXd L = C * U, SL = S1 * L;
-	MatrixXd iao = MatrixXd::Zero(ncen, nocc), mul = MatrixXd::Zero(ncen, nocc);
+	const dMatrix2 L = mm(C, U), SL = mm(S1, L);
+	dMatrix2 iao(ncen, nocc), mul(ncen, nocc);
 	for (int k = 0; k < nocc; k++) {
 		for (int a = 0; a < ncen; a++) iao(a, k) = pop(a, k, k);
 		for (int mu = 0; mu < n1; mu++) mul(ao_atom[mu], k) += L(mu, k) * SL(mu, k);

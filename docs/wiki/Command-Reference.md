@@ -293,6 +293,8 @@ Localised-orbital bonding descriptors. Two independent routes:
   over the simplex and parallelised over candidate structures. Each NRT bond
   order comes with its range over the weights whose D(w) lies within 0.1 % of the
   fit's: the fit determines a bond order only that far (benzene C-C 1.44-1.57).
+  Orbital phases follow one rule, so the signed F(i,j) in the E2 table and the JSON do not depend on the
+  LAPACK build: each NBO's largest NAO coefficient is positive (ties to the lowest index).
 * **External**: `-nbo_external` writes a `.47` archive, calls `gennbo`, and parses the
   result. `-nbo_parse` parses an existing output.
 

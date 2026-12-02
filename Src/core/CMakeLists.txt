@@ -191,10 +191,7 @@ target_compile_definitions(
     NoSpherA2Core
     PRIVATE
         NOSPHERA2_BASIS_DATA_SEPARATE
-    # NoSpherA2 parallelises outside Eigen with OpenMP; Eigen's own OpenMP gemm inside those
-    # regions would only oversubscribe the cores. PUBLIC so the app and the tests match.
     PUBLIC
-        EIGEN_DONT_PARALLELIZE
         NOSPHERA2_USE_DUSK
 )
 
@@ -364,7 +361,6 @@ target_link_libraries(
     PUBLIC
         dusk::dusk
         bite::bite
-        Eigen3::Eigen
         nlohmann_json::nlohmann_json
         featomic::static
 )

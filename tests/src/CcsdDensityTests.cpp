@@ -11,6 +11,7 @@
 #include "core/wfn/wfn_class.h"
 #include "core/wfn/wfn_dusk.h"
 #include "core/xcw/dusk_scf.h"
+#include "core/base/dense_la.h"
 #include <dusk/cc.hpp>
 #include <dusk/mp2.hpp>
 #undef I
@@ -89,9 +90,14 @@ namespace
 	//eigenvalues of S P S against S, P the total density: the natural occupations, descending
 	vec natural_occupations(const std::array<dusk::Matrix, 2> &D)
 	{
-		const Mat S = eigen_view(tight_rhf().scf.overlap()), P = eigen_view(D[0]) + eigen_view(D[1]);
-		const Eigen::GeneralizedSelfAdjointEigenSolver<Mat> es(S * P * S, S);
-		vec occ(es.eigenvalues().data(), es.eigenvalues().data() + es.eigenvalues().size());
+		const dusk::Matrix& Sd = tight_rhf().scf.overlap();
+		const size_t n = Sd.rows;
+		dMatrix2 S(n, n), P(n, n);
+		std::copy(Sd.data(), Sd.data() + Sd.size(), S.data());
+		for (size_t i = 0; i < n * n; i++) P.data()[i] = D[0].data()[i] + D[1].data()[i];
+		const dMatrix2 SPS = la::mm(S, la::mm(P, S));
+		vec A(SPS.data(), SPS.data() + SPS.size()), B(S.data(), S.data() + S.size()), occ(n);
+		EXPECT_TRUE(try_make_generalized_Eigenvalues(A, B, occ));
 		std::sort(occ.rbegin(), occ.rend());
 		return occ;
 	}
