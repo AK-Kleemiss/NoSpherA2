@@ -454,7 +454,6 @@ void calc_partition_densities()
 	}
 	result.flush();
 	result.close();
-	exit(0);
 };
 
 cdouble calc_spherically_averaged_at_k(vec2 &d1, vec2 &d2, vec2 &d3, vec2 &dens,
