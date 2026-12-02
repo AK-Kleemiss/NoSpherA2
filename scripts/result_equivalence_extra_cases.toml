@@ -419,7 +419,7 @@ directory = "NiCO4_gbw"
 nbo = "ni_co_4.gbw"
 nbo_tm_pairs = 0
 
-# NOTE: exit 0xC0000409 as the other eqc cases; ethane_eqc_occ.log iteration digits (dE column) differ run to run at -cpus 4
+# NOTE: exit 0xC0000409 as the other eqc cases
 [eqc_ethane_basis]
 directory = "eqc_ethane"
 [eqc_ethane_basis.args]
@@ -475,12 +475,3 @@ eqc_basis = "def2-svp"
 # hkl = "P1_subset.hkl"
 # XCW_settings = "h2_test_settings.txt"
 # xcw_partition = "ri"
-
-# eqc_ethane_cold_basis: cold occ SCF table digits differ run to run; exits 0xC0000409 as the other eqc cases
-# [eqc_ethane_cold_basis]
-# directory = "eqc_ethane"
-# [eqc_ethane_cold_basis.args]
-# eqc = "ethane.gbw"
-# eqc_frag = ["0,2-4", 0, 2, "1,5-7", 0, 2]
-# eqc_basis = "def2-svp"
-# eqc_cold = ""
