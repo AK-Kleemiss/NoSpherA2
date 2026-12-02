@@ -1,10 +1,9 @@
 #include "pch.h"
 #include "nbo.h"
-#include "nao_eigen.h"
+#include "nbo_linalg.h"
 #include "constants.h"
 #include "wfn_class.h"
 
-#include <Eigen/Dense>
 #include <chrono>
 #include <functional>
 #include <limits>
@@ -13,8 +12,7 @@
 #include <set>
 #include <sstream>
 
-using Eigen::MatrixXd;
-using Eigen::VectorXd;
+using namespace nbo_la;
 
 //NRT minimizes ||Gamma - sum_a w_a Gamma_a||_F over simplex weights w.
 
@@ -25,37 +23,50 @@ namespace
 
 	//Leading eigenpair on block idx by warm-started power iteration; where that stalls or meets a negative dominant
 	//eigenvalue, inverse iteration from the warm vector, and the full symmetric solve without one
-	double leading_block(const MatrixXd& R, const ivec& idx, VectorXd& v,
-						 const MatrixXd* minus = nullptr, const VectorXd* warm = nullptr)
+	double leading_block(const dMatrix2& R, const ivec& idx, vec& v,
+						 const dMatrix2* minus = nullptr, const vec* warm = nullptr)
 	{
 		const int k = static_cast<int>(idx.size());
-		MatrixXd B(k, k);
+		dMatrix2 B(k, k);
 		for (int i = 0; i < k; i++)
 			for (int j = 0; j < k; j++)
 				B(i, j) = minus ? R(idx[i], idx[j]) - (*minus)(idx[i], idx[j])
 								: R(idx[i], idx[j]);
 
-		const auto embed = [&](const VectorXd& x) {
-			v = VectorXd::Zero(R.rows());
-			for (int i = 0; i < k; i++) v(idx[i]) = x(i);
+		const auto embed = [&](const vec& x) {
+			v.assign(R.extent(0), 0.0);
+			for (int i = 0; i < k; i++) v[idx[i]] = x[i];
+		};
+		const auto normalize = [](vec& x) {
+			const double nx = norm(x);
+			for (double& e : x) e /= nx;
 		};
 
 		if (warm) {
-			VectorXd x(k);
-			for (int i = 0; i < k; i++) x(i) = (*warm)(idx[i]);
-			const double nx = x.norm();
+			vec x(k), y(k);
+			for (int i = 0; i < k; i++) x[i] = (*warm)[idx[i]];
+			const double nx = norm(x);
 			if (nx > 0.0) {
-				x /= nx;
+				for (double& e : x) e /= nx;
 				for (int it = 0; it < 30; it++) {
-					VectorXd y = B * x;
-					const double ny = y.norm();
+					for (int i = 0; i < k; i++) {
+						double s = 0.0;
+						for (int j = 0; j < k; j++) s += B(i, j) * x[j];
+						y[i] = s;
+					}
+					const double ny = norm(y);
 					if (ny == 0.0) break;
-					y /= ny;
+					for (double& e : y) e /= ny;
 					//Up to sign: a dominant negative eigenvalue flips y each step and must reach the fallback
-					const double d = std::min((y - x).norm(), (y + x).norm());
-					x = y;
+					double dm = 0.0, dp = 0.0;
+					for (int i = 0; i < k; i++) {
+						dm += (y[i] - x[i]) * (y[i] - x[i]);
+						dp += (y[i] + x[i]) * (y[i] + x[i]);
+					}
+					const double d = std::sqrt(std::min(dm, dp));
+					x.swap(y);
 					if (d < 1e-12) {
-						const double lam = x.dot(B * x);
+						const double lam = dotv(x, mv(B, x));
 						if (lam > 0.0) { embed(x); return lam; }
 						break;
 					}
@@ -64,53 +75,58 @@ namespace
 		}
 
 		if (warm && k > 2) {
-			//lambda_max from the tridiagonal form, then sigma - B is positive definite for sigma just above it
-			Eigen::Tridiagonalization<MatrixXd> tri(B);
-			Eigen::SelfAdjointEigenSolver<MatrixXd> ev;
-			ev.computeFromTridiagonal(tri.diagonal(), tri.subDiagonal(), Eigen::EigenvaluesOnly);
-			const double lam = ev.eigenvalues()(k - 1);
-			MatrixXd A = -B;
-			A.diagonal().array() += lam + 1e-9 * std::max(1.0, std::abs(lam));
-			const Eigen::LLT<MatrixXd> llt(A);
-			VectorXd x(k);
-			for (int i = 0; i < k; i++) x(i) = (*warm)(idx[i]);
-			if (llt.info() == Eigen::Success && x.norm() > 0.0) {
-				x.normalize();
+			//lambda_max from the eigenvalues alone, then sigma - B is positive definite for sigma just above it
+			const double lam = sym_eigvals(B)[k - 1];
+			dMatrix2 A(k, k);
+			for (int i = 0; i < k; i++)
+				for (int j = 0; j < k; j++) A(i, j) = -B(i, j);
+			for (int i = 0; i < k; i++) A(i, i) += lam + 1e-9 * std::max(1.0, std::abs(lam));
+			vec L, x(k);
+			const bool pd = cholesky(A, L);
+			for (int i = 0; i < k; i++) x[i] = (*warm)[idx[i]];
+			if (pd && norm(x) > 0.0) {
+				normalize(x);
 				for (int it = 0; it < 20; it++) {
-					VectorXd y = llt.solve(x);
-					y.normalize();
-					if (y.dot(x) < 0.0) y = -y;
-					const double d = (y - x).norm();
-					x = y;
+					vec y = x;
+					cholesky_solve(L, k, y);
+					normalize(y);
+					if (dotv(y, x) < 0.0)
+						for (double& e : y) e = -e;
+					double d = 0.0;
+					for (int i = 0; i < k; i++) d += (y[i] - x[i]) * (y[i] - x[i]);
+					d = std::sqrt(d);
+					x.swap(y);
 					if (d < 1e-13) { embed(x); return lam; }
 				}
 			}
 		}
-		Eigen::SelfAdjointEigenSolver<MatrixXd> es(B);
-		embed(es.eigenvectors().col(k - 1));
-		return es.eigenvalues()(k - 1);
+		vec ew;
+		dMatrix2 ev;
+		sym_eig(B, ew, ev);
+		embed(col(ev, k - 1));
+		return ew[k - 1];
 	}
 
 	//x^T A x on the nonzero block idx
-	double block_quad(const MatrixXd& A, const ivec& idx, const VectorXd& x)
+	double block_quad(const dMatrix2& A, const ivec& idx, const vec& x)
 	{
 		const int k = static_cast<int>(idx.size());
 		double s = 0.0;
 		for (int i = 0; i < k; i++) {
 			double r = 0.0;
-			for (int j = 0; j < k; j++) r += A(idx[i], idx[j]) * x(idx[j]);
-			s += x(idx[i]) * r;
+			for (int j = 0; j < k; j++) r += A(idx[i], idx[j]) * x[idx[j]];
+			s += x[idx[i]] * r;
 		}
 		return s;
 	}
 
 	//A += s x x^T on the nonzero block idx
-	void rank1_block(MatrixXd& A, const ivec& idx, const double s, const VectorXd& x)
+	void rank1_block(dMatrix2& A, const ivec& idx, const double s, const vec& x)
 	{
 		const int k = static_cast<int>(idx.size());
 		for (int i = 0; i < k; i++) {
-			const double xi = s * x(idx[i]);
-			for (int j = 0; j < k; j++) A(idx[i], idx[j]) += xi * x(idx[j]);
+			const double xi = s * x[idx[i]];
+			for (int j = 0; j < k; j++) A(idx[i], idx[j]) += xi * x[idx[j]];
 		}
 	}
 
@@ -307,8 +323,8 @@ namespace
 		double g = 0.0;           //s Tr(V^T Gamma V)
 		double rho_nl = 0.0;      //electrons outside the structure's own orbital set
 		vec Mp;                   //orbitals V = M diag(wt) X, kept as M packed over each column's block, rebuilt by orbitals()
-		VectorXd wt;
-		MatrixXd X;
+		vec wt;
+		dMatrix2 X;
 		std::vector<std::array<double, 3>> polarity;  //{a, b, c_a^2 - c_b^2} per two-centre orbital
 		std::vector<std::array<double, 3>> unit_bo;   //{a, b, weight} per bond (a == b: lone pair) of each k-centre unit's Lewis fit
 		int sweeps = 0;
@@ -316,7 +332,7 @@ namespace
 		bool converged = false;   //valence span stopped moving before the sweep cap
 		std::array<int, 3> moved{ -1, -1, -1 };  //atoms the last pair move touched
 		int root = -1;                             //the weighted structure whose walk produced it
-		MatrixXd M;                                //vectors given per slot: a start, after a build those before the orthogonalisation
+		dMatrix2 M;                                //vectors given per slot: a start, after a build those before the orthogonalisation
 		std::vector<std::pair<int, int>> owner;    //slot of each column of M, and after a build of V; {-1, -1} for a core
 		bool warm = false;                         //started from a symmetry image's rotated vectors
 	};
@@ -648,11 +664,14 @@ namespace
 
 	//Real spherical harmonics of order l at the unit vector u, in FILE47's m = 0, +1, -1, +2, -2, ... order, without
 	//the Condon-Shortley phase: P_l^m by the upward recursion in l
-	VectorXd real_harmonics(const int l, const Eigen::Vector3d& u)
+	using vec3 = std::array<double, 3>;
+	using mat3 = std::array<std::array<double, 3>, 3>;
+
+	vec real_harmonics(const int l, const vec3& u)
 	{
-		const double x = std::max(-1.0, std::min(1.0, u(2))), st = std::sqrt(std::max(0.0, 1.0 - x * x));
-		const double phi = std::atan2(u(1), u(0));
-		VectorXd y(2 * l + 1);
+		const double x = std::max(-1.0, std::min(1.0, u[2])), st = std::sqrt(std::max(0.0, 1.0 - x * x));
+		const double phi = std::atan2(u[1], u[0]);
+		vec y(2 * l + 1);
 		double ratio = 1.0;  //(l - m)! / (l + m)!
 		for (int m = 0; m <= l; m++) {
 			if (m) ratio /= (l - m + 1.0) * (l + m);
@@ -665,27 +684,82 @@ namespace
 				p1 = p2;
 			}
 			const double norm = std::sqrt((2 * l + 1) / (4.0 * constants::PI) * ratio) * p1;
-			if (m == 0) y(0) = norm;
+			if (m == 0) y[0] = norm;
 			else {
-				y(2 * m - 1) = std::sqrt(2.0) * norm * std::cos(m * phi);
-				y(2 * m) = std::sqrt(2.0) * norm * std::sin(m * phi);
+				y[2 * m - 1] = std::sqrt(2.0) * norm * std::cos(m * phi);
+				y[2 * m] = std::sqrt(2.0) * norm * std::sin(m * phi);
 			}
 		}
 		return y;
 	}
 
 	//c' = D c carries sum_m c_m Y_m(r) to sum_m c_m Y_m(R^T r); fitted on Fibonacci directions
-	MatrixXd wigner_real(const int l, const Eigen::Matrix3d& R)
+	dMatrix2 wigner_real(const int l, const mat3& R)
 	{
 		const int k = 4 * (2 * l + 1);
-		MatrixXd A(k, 2 * l + 1), Y(k, 2 * l + 1);
+		dMatrix2 A(k, 2 * l + 1), Y(k, 2 * l + 1);
 		for (int i = 0; i < k; i++) {
 			const double z = 1.0 - (2.0 * i + 1.0) / k, r = std::sqrt(1.0 - z * z), phi = 2.399963229728653 * i;
-			const Eigen::Vector3d u(r * std::cos(phi), r * std::sin(phi), z);
-			A.row(i) = real_harmonics(l, u);
-			Y.row(i) = real_harmonics(l, R.transpose() * u);
+			const vec3 u{ r * std::cos(phi), r * std::sin(phi), z };
+			vec3 ru{ 0.0, 0.0, 0.0 };  //R^T u
+			for (int a = 0; a < 3; a++)
+				for (int b = 0; b < 3; b++) ru[a] += R[b][a] * u[b];
+			const vec ya = real_harmonics(l, u), yr = real_harmonics(l, ru);
+			for (int c = 0; c < 2 * l + 1; c++) {
+				A(i, c) = ya[c];
+				Y(i, c) = yr[c];
+			}
 		}
-		return A.colPivHouseholderQr().solve(Y);
+		//full column rank: the least-squares solution is unique
+		return lstsq(A, Y);
+	}
+
+	//The orthogonal R (improper allowed) minimising sum_a |R p_a - q_a|^2 for H = sum_a p_a q_a^T: V U^T from
+	//H = U S V^T. V from the eigenvectors of H^T H, U = H V S^-1; where singular values vanish (planar, linear
+	//sets) U is completed by cross products
+	mat3 kabsch_rotation(const dMatrix2& H)
+	{
+		vec s2;
+		dMatrix2 V;
+		sym_eig(mm(H, H, true), s2, V);
+		std::array<vec3, 3> v{}, u{};
+		for (int c = 0; c < 3; c++)
+			for (int d = 0; d < 3; d++) v[c][d] = V(d, 2 - c);  //descending singular values
+		const auto cross = [](const vec3& a, const vec3& b) {
+			return vec3{ a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0] };
+		};
+		const auto unit = [](vec3 a) {
+			const double n = std::sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]);
+			for (double& x : a) x /= n;
+			return a;
+		};
+		const double tol = 1e-20 * std::max(s2[2], 1e-300);
+		int rank = 0;
+		for (int c = 0; c < 3 && s2[2 - c] > tol; c++, rank++) {
+			const double s = std::sqrt(s2[2 - c]);
+			for (int d = 0; d < 3; d++) {
+				for (int e = 0; e < 3; e++) u[c][d] += H(d, e) * v[c][e];
+				u[c][d] /= s;
+			}
+		}
+		mat3 R{};
+		if (rank == 0) {
+			for (int d = 0; d < 3; d++) R[d][d] = 1.0;
+			return R;
+		}
+		if (rank == 1) {
+			int ax = 0;
+			for (int d = 1; d < 3; d++)
+				if (std::abs(u[0][d]) < std::abs(u[0][ax])) ax = d;
+			vec3 e{ 0.0, 0.0, 0.0 };
+			e[ax] = 1.0;
+			u[1] = unit(cross(u[0], e));
+		}
+		if (rank < 3) u[2] = cross(u[0], u[1]);
+		for (int d = 0; d < 3; d++)
+			for (int e = 0; e < 3; e++)
+				for (int c = 0; c < 3; c++) R[d][e] += v[c][d] * u[c][e];
+		return R;
 	}
 
 	//NAOs of one (atom, l, shell), idx[c] the NAO of component c
@@ -698,21 +772,24 @@ namespace
 	//miss = ||U Gamma U^T - Gamma|| / ||Gamma||
 	struct SymOp {
 		ivec perm, target;
-		std::vector<MatrixXd> D;
+		std::vector<dMatrix2> D;
 		double miss = 0.0;
 	};
 
-	MatrixXd apply_op(const SymOp& op, const std::vector<NaoGroup>& groups, const MatrixXd& V, const bool inverse)
+	dMatrix2 apply_op(const SymOp& op, const std::vector<NaoGroup>& groups, const dMatrix2& V, const bool inverse)
 	{
-		MatrixXd out = MatrixXd::Zero(V.rows(), V.cols());
+		const int nv = ncols(V);
+		dMatrix2 out(V.extent(0), V.extent(1));
 		for (size_t g = 0; g < groups.size(); g++) {
 			const ivec& from = inverse ? groups[op.target[g]].idx : groups[g].idx;
 			const ivec& to = inverse ? groups[g].idx : groups[op.target[g]].idx;
 			const int w = static_cast<int>(from.size());
-			MatrixXd x(w, V.cols());
-			for (int c = 0; c < w; c++) x.row(c) = V.row(from[c]);
-			const MatrixXd y = inverse ? MatrixXd(op.D[g].transpose() * x) : MatrixXd(op.D[g] * x);
-			for (int c = 0; c < w; c++) out.row(to[c]) = y.row(c);
+			dMatrix2 x(w, nv);
+			for (int c = 0; c < w; c++)
+				for (int j = 0; j < nv; j++) x(c, j) = V(from[c], j);
+			const dMatrix2 y = mm(op.D[g], x, inverse);
+			for (int c = 0; c < w; c++)
+				for (int j = 0; j < nv; j++) out(to[c], j) = y(c, j);
 		}
 		return out;
 	}
@@ -721,20 +798,26 @@ namespace
 	//the sign the NAO construction left arbitrary, taken from the density along a maximum spanning tree of the group
 	//couplings. Without and with ORCA's sign on |m| = 3, 4, whichever U Gamma U^T matches better; empty when that
 	//misses Gamma by 1 %
-	std::optional<SymOp> nao_op(const ivec& pi, const vec2& xyz, const std::vector<NaoGroup>& groups, const MatrixXd& gamma)
+	std::optional<SymOp> nao_op(const ivec& pi, const vec2& xyz, const std::vector<NaoGroup>& groups, const dMatrix2& gamma)
 	{
 		const int na = static_cast<int>(pi.size()), ng = static_cast<int>(groups.size());
-		Eigen::Vector3d c0 = Eigen::Vector3d::Zero();
-		for (int a = 0; a < na; a++) c0 += Eigen::Vector3d(xyz[a][0], xyz[a][1], xyz[a][2]) / na;
-		Eigen::Matrix3d H = Eigen::Matrix3d::Zero();
+		vec3 c0{ 0.0, 0.0, 0.0 };
 		for (int a = 0; a < na; a++)
-			H += (Eigen::Vector3d(xyz[a][0], xyz[a][1], xyz[a][2]) - c0) *
-				 (Eigen::Vector3d(xyz[pi[a]][0], xyz[pi[a]][1], xyz[pi[a]][2]) - c0).transpose();
-		const Eigen::JacobiSVD<Eigen::Matrix3d> svd(H, Eigen::ComputeFullU | Eigen::ComputeFullV);
-		const Eigen::Matrix3d R = svd.matrixV() * svd.matrixU().transpose();
+			for (int d = 0; d < 3; d++) c0[d] += xyz[a][d] / na;
+		dMatrix2 H(3, 3);
 		for (int a = 0; a < na; a++)
-			if ((R * (Eigen::Vector3d(xyz[a][0], xyz[a][1], xyz[a][2]) - c0) -
-				 (Eigen::Vector3d(xyz[pi[a]][0], xyz[pi[a]][1], xyz[pi[a]][2]) - c0)).norm() > 0.01) return std::nullopt;
+			for (int d = 0; d < 3; d++)
+				for (int e = 0; e < 3; e++) H(d, e) += (xyz[a][d] - c0[d]) * (xyz[pi[a]][e] - c0[e]);
+		const mat3 R = kabsch_rotation(H);
+		for (int a = 0; a < na; a++) {
+			double dev = 0.0;
+			for (int d = 0; d < 3; d++) {
+				double x = -(xyz[pi[a]][d] - c0[d]);
+				for (int e = 0; e < 3; e++) x += R[d][e] * (xyz[a][e] - c0[e]);
+				dev += x * x;
+			}
+			if (std::sqrt(dev) > 0.01) return std::nullopt;
+		}
 		SymOp op;
 		op.perm = pi;
 		op.target.assign(ng, -1);
@@ -745,22 +828,33 @@ namespace
 		for (int g = 0; g < ng; g++)
 			if (op.target[g] < 0 || groups[op.target[g]].idx.size() != groups[g].idx.size()) return std::nullopt;
 		const auto block = [&](const int g, const int h) {
-			MatrixXd b(groups[g].idx.size(), groups[h].idx.size());
-			for (int i = 0; i < b.rows(); i++)
-				for (int j = 0; j < b.cols(); j++) b(i, j) = gamma(groups[g].idx[i], groups[h].idx[j]);
+			dMatrix2 b(groups[g].idx.size(), groups[h].idx.size());
+			for (int i = 0; i < nrows(b); i++)
+				for (int j = 0; j < ncols(b); j++) b(i, j) = gamma(groups[g].idx[i], groups[h].idx[j]);
 			return b;
 		};
-		std::map<int, MatrixXd> wig;
+		//D_f b D_g^T
+		const auto rotated = [&](const dMatrix2& Df, const dMatrix2& b, const dMatrix2& Dg) { return mm(mm(Df, b), Dg, false, true); };
+		const auto sum_prod = [](const dMatrix2& x, const dMatrix2& y) {
+			double s = 0.0;
+			for (size_t i = 0; i < x.size(); i++) s += x.data()[i] * y.data()[i];
+			return s;
+		};
+		std::map<int, dMatrix2> wig;
 		std::optional<SymOp> best;
 		for (int orca = 0; orca < 2; orca++) {
-			op.D.assign(ng, MatrixXd());
+			op.D.assign(ng, dMatrix2(0, 0));
 			for (int g = 0; g < ng; g++) {
 				const int l = groups[g].l;
 				if (!wig.count(l)) wig[l] = wigner_real(l, R);
 				op.D[g] = wig[l];
 				if (orca)
 					for (int c = 1; c < 2 * l + 1; c++)
-						if (orca_pure_sign_flips((c + 1) / 2)) { op.D[g].row(c) *= -1.0; op.D[g].col(c) *= -1.0; }
+						if (orca_pure_sign_flips((c + 1) / 2))
+							for (int e = 0; e < 2 * l + 1; e++) {
+								op.D[g](c, e) *= -1.0;
+								op.D[g](e, c) *= -1.0;
+							}
 			}
 			vec sign(ng, 0.0), link(ng, 0.0);
 			ivec from(ng, -1);
@@ -771,20 +865,24 @@ namespace
 				sign[g] = 1.0;
 				if (from[g] >= 0) {
 					const int f = from[g];
-					sign[g] = sign[f] * ((block(op.target[f], op.target[g]).cwiseProduct(op.D[f] * block(f, g) * op.D[g].transpose())).sum() < 0.0 ? -1.0 : 1.0);
+					sign[g] = sign[f] * (sum_prod(block(op.target[f], op.target[g]), rotated(op.D[f], block(f, g), op.D[g])) < 0.0 ? -1.0 : 1.0);
 				}
 				for (int h = 0; h < ng; h++)
 					if (sign[h] == 0.0) {
-						const double c = block(g, h).norm();
+						const dMatrix2 b = block(g, h);
+						const double c = std::sqrt(sum_prod(b, b));
 						if (c > link[h]) { link[h] = c; from[h] = g; }
 					}
 			}
-			for (int g = 0; g < ng; g++) op.D[g] *= sign[g];
+			for (int g = 0; g < ng; g++)
+				for (size_t i = 0; i < op.D[g].size(); i++) op.D[g].data()[i] *= sign[g];
 			double num = 0.0, den = 0.0;
 			for (int g = 0; g < ng; g++)
 				for (int h = 0; h < ng; h++) {
-					num += (block(op.target[g], op.target[h]) - op.D[g] * block(g, h) * op.D[h].transpose()).squaredNorm();
-					den += block(g, h).squaredNorm();
+					const dMatrix2 d = add(block(op.target[g], op.target[h]), rotated(op.D[g], block(g, h), op.D[h]), -1.0);
+					const dMatrix2 b = block(g, h);
+					num += sum_prod(d, d);
+					den += sum_prod(b, b);
 				}
 			op.miss = std::sqrt(num / std::max(den, 1e-300));
 			if (!best || op.miss < best->miss) best = op;
@@ -793,15 +891,13 @@ namespace
 		return std::nullopt;
 	}
 
-	MatrixXd sym_power(const MatrixXd& M, const double p, const double rel_floor = 1e-10)
+	dMatrix2 sym_power(const dMatrix2& M, const double p, const double rel_floor = 1e-10)
 	{
-		Eigen::SelfAdjointEigenSolver<MatrixXd> es(M);
-		VectorXd w = es.eigenvalues();
-		const double cut = rel_floor * std::max(w.maxCoeff(), 1e-300);
-		VectorXd f(w.size());
-		for (int i = 0; i < w.size(); i++)
-			f(i) = (w(i) > cut) ? std::pow(w(i), p) : 0.0;
-		return es.eigenvectors() * f.asDiagonal() * es.eigenvectors().transpose();
+		vec w;
+		dMatrix2 V;
+		sym_eig(M, w, V);
+		const double cut = rel_floor * std::max(w.empty() ? -1e300 : w.back(), 1e-300);
+		return sym_function(w, V, [&](const double x) { return (x > cut) ? std::pow(x, p) : 0.0; });
 	}
 
 	struct Blocks {
@@ -821,10 +917,10 @@ namespace
 	};
 
 	//V of a built candidate, the product build_orbitals formed
-	MatrixXd orbitals(const Candidate& c, const Blocks& B, const int n)
+	dMatrix2 orbitals(const Candidate& c, const Blocks& B, const int n)
 	{
 		const int k = static_cast<int>(c.owner.size());
-		MatrixXd M = MatrixXd::Zero(n, k);
+		dMatrix2 M(n, k);
 		size_t p = 0;
 		for (int j = 0; j < k; j++) {
 			const std::pair<int, int>& o = c.owner[j];
@@ -832,16 +928,16 @@ namespace
 			else
 				for (const int i : B.idx(o)) M(i, j) = c.Mp[p++];
 		}
-		return M * c.wt.asDiagonal() * c.X;
+		return mm(scale_cols(std::move(M), c.wt), c.X);
 	}
 
 	//Rows [r0, r0 + w) of orbitals(c, B, n).  M is block-sparse, so only the few columns with an NAO in the range
 	//enter: the projector route takes every candidate's V once per NAO block, and the full n x k x k product there
 	//cost more than the overlaps themselves
-	MatrixXd orbital_rows(const Candidate& c, const Blocks& B, const int r0, const int w)
+	dMatrix2 orbital_rows(const Candidate& c, const Blocks& B, const int r0, const int w)
 	{
 		const int k = static_cast<int>(c.owner.size());
-		MatrixXd M(w, k);
+		dMatrix2 M(w, k);
 		ivec used;
 		size_t p = 0;
 		for (int j = 0; j < k; j++) {
@@ -851,7 +947,7 @@ namespace
 			const auto put = [&](const int i) {
 				const double m = c.Mp[p++];
 				if (i < r0 || i >= r0 + w) return;
-				if (!hit) { M.col(col).setZero(); hit = true; }
+				hit = true;  //M starts zeroed
 				M(i - r0, col) = m;
 			};
 			if (o.first == -1) put(B.core[j]);
@@ -860,17 +956,20 @@ namespace
 			if (hit) used.push_back(j);
 		}
 		const int u = static_cast<int>(used.size());
-		MatrixXd WX(u, k);
-		for (int t = 0; t < u; t++) WX.row(t) = c.wt(used[t]) * c.X.row(used[t]);
-		return M.leftCols(u) * WX;
+		dMatrix2 WX(u, k), Mu(w, u);
+		for (int t = 0; t < u; t++)
+			for (int q = 0; q < k; q++) WX(t, q) = c.wt[used[t]] * c.X(used[t], q);
+		for (int i = 0; i < w; i++)
+			for (int t = 0; t < u; t++) Mu(i, t) = M(i, t);
+		return mm(Mu, WX);
 	}
 
 	//Orbitals of a prescribed topology by the NBO search's steps: greedy fill, self-consistency sweep,
 	//occupancy-weighted orthogonalisation.  The sweep is required: a greedy pass leaves each orbital
 	//biased by later ones and the residual stops distinguishing topologies.  Returns V, empty if infeasible
-	void project_simplex(VectorXd& w);
+	void project_simplex(vec& w);
 
-	MatrixXd build_orbitals(Candidate& c, const MatrixXd& G0, const Blocks& B, const int max_sweeps, const bool keep = false,
+	dMatrix2 build_orbitals(Candidate& c, const dMatrix2& G0, const Blocks& B, const int max_sweeps, const bool keep = false,
 							const int stall = 0)
 	{
 		struct Slot { int a, b, mult; double score; };
@@ -900,22 +999,22 @@ namespace
 			return std::tie(x.a, x.b) < std::tie(y.a, y.b);
 		});
 
-		const int n = static_cast<int>(G0.rows());
+		const int n = nrows(G0);
 		int k = static_cast<int>(B.core.size());
 		for (const Slot& sl : slots) k += sl.mult;
 		if (k > n) return {};
 		if (k == 0) return {};
-		std::vector<VectorXd> v(k);
+		std::vector<vec> v(k);
 		std::vector<const ivec*> blk(k, nullptr);
 		std::vector<std::pair<int, int>> owner(k, { -1, -1 });
 		vec occ(k, 0.0);
 
 		//cores: one NAO each, never swept
-		MatrixXd sum = MatrixXd::Zero(n, n);
+		dMatrix2 sum(n, n);
 		int col = 0;
 		for (const int i : B.core) {
-			v[col] = VectorXd::Zero(n);
-			v[col](i) = 1.0;
+			v[col].assign(n, 0.0);
+			v[col][i] = 1.0;
 			occ[col] = G0(i, i);
 			sum(i, i) += occ[col];
 			col++;
@@ -924,7 +1023,7 @@ namespace
 
 		//a slot keeps the vectors M gives it (a symmetry image's, rotated, or the walk root's); the others are filled
 		//greedily in slot order from the density depleted by cores and every kept vector
-		const int given = static_cast<int>(c.M.cols());
+		const int given = ncols(c.M);
 		bvec taken(given, false);
 		ivec open;
 		for (const Slot& sl : slots) {
@@ -937,7 +1036,9 @@ namespace
 				owner[col] = { sl.a, sl.b };
 				if (t < given) {
 					taken[t] = true;
-					v[col] = c.M.col(t).normalized();
+					v[col] = nbo_la::col(c.M, t);
+					const double nrm = norm(v[col]);
+					for (double& e : v[col]) e /= nrm;
 					occ[col] = block_quad(G0, idx, v[col]);
 					rank1_block(sum, idx, occ[col], v[col]);
 				}
@@ -946,9 +1047,9 @@ namespace
 			}
 		}
 		c.warm = given > 0 && open.empty();
-		MatrixXd R = G0 - sum;
+		dMatrix2 R = add(G0, sum, -1.0);
 		for (const int j : open) {
-			VectorXd x;
+			vec x;
 			const double lam = leading_block(R, *blk[j], x);
 			rank1_block(R, *blk[j], -lam, x);
 			v[j] = x;
@@ -964,56 +1065,73 @@ namespace
 		constexpr int anderson_depth = 5;
 		constexpr double anderson_start = 1e-3, span_start = 1e-6, span_tol = 1e-10;
 		const auto valence = [&]() {
-			MatrixXd Mv(n, nv);
-			for (int j = first_valence; j < k; j++) Mv.col(j - first_valence) = v[j];
+			dMatrix2 Mv(n, nv);
+			for (int j = first_valence; j < k; j++) set_col(Mv, j - first_valence, v[j]);
 			return Mv;
 		};
 		//Has the valence span moved off Mo's?  R = Mn - Mo So^-1 Son is Mn's part outside span(Mo), and
 		//||(1 - P_o) Q_n||_F <= ||R||_F / sqrt(lambda_min(Sn)), so this never stops earlier than comparing
 		//orthonormal bases.  Every column lives on its block, so the cost is nv^2 b where a QR took n nv^2
-		const auto span_still = [&](const MatrixXd& Mo, const MatrixXd& Mn) {
-			MatrixXd So(nv, nv), Son(nv, nv), Sn(nv, nv);
+		const auto span_still = [&](const dMatrix2& Mo, const dMatrix2& Mn) {
+			dMatrix2 So(nv, nv), Son(nv, nv), Sn(nv, nv);
 			for (int j = 0; j < nv; j++) {
 				const ivec& idx = *blk[first_valence + j];
 				const int b = static_cast<int>(idx.size());
-				MatrixXd ro(b, nv), rn(b, nv);
-				for (int t = 0; t < b; t++) { ro.row(t) = Mo.row(idx[t]); rn.row(t) = Mn.row(idx[t]); }
-				So.col(j).noalias() = ro.transpose() * ro.col(j);
-				Son.col(j).noalias() = ro.transpose() * rn.col(j);
-				Sn.col(j).noalias() = rn.transpose() * rn.col(j);
+				for (int i = 0; i < nv; i++) {
+					double so = 0.0, son = 0.0, sn = 0.0;
+					for (const int t : idx) {
+						so += Mo(t, i) * Mo(t, j);
+						son += Mo(t, i) * Mn(t, j);
+						sn += Mn(t, i) * Mn(t, j);
+					}
+					So(i, j) = so;
+					Son(i, j) = son;
+					Sn(i, j) = sn;
+				}
 			}
-			const MatrixXd C = So.ldlt().solve(Son);
-			MatrixXd R = Mn;
+			//the symmetric solvers read the lower triangle, as the LDLT they replace did
 			for (int i = 0; i < nv; i++)
-				for (const int t : *blk[first_valence + i]) R.row(t) -= Mo(t, i) * C.row(i);
-			const double lmin = Eigen::SelfAdjointEigenSolver<MatrixXd>(Sn, Eigen::EigenvaluesOnly).eigenvalues()(0);
-			return lmin > 0.0 && R.squaredNorm() < span_tol * span_tol * lmin;
+				for (int j = i + 1; j < nv; j++) {
+					So(i, j) = So(j, i);
+					Sn(i, j) = Sn(j, i);
+				}
+			vec L;
+			const dMatrix2 C = cholesky(So, L) ? spd_solve(L, Son) : lstsq(So, Son);
+			dMatrix2 R = Mn;
+			for (int i = 0; i < nv; i++)
+				for (const int t : *blk[first_valence + i])
+					for (int q = 0; q < nv; q++) R(t, q) -= Mo(t, i) * C(i, q);
+			const double lmin = sym_eigvals(Sn)[0];
+			return lmin > 0.0 && frob2(R) < span_tol * span_tol * lmin;
 		};
 		ivec off(nv + 1, 0);
 		for (int j = 0; j < nv; j++) off[j + 1] = off[j] + static_cast<int>(blk[first_valence + j]->size());
 		const auto pack = [&]() {
-			VectorXd x(off[nv]);
+			vec x(off[nv]);
 			for (int j = 0; j < nv; j++) {
 				const ivec& idx = *blk[first_valence + j];
-				for (size_t t = 0; t < idx.size(); t++) x(off[j] + t) = v[first_valence + j](idx[t]);
+				for (size_t t = 0; t < idx.size(); t++) x[off[j] + t] = v[first_valence + j][idx[t]];
 			}
 			return x;
 		};
-		MatrixXd Mo;  //valence vectors the sweep started from, only kept near the end
-		std::deque<VectorXd> dX, dF;
-		VectorXd x_prev, f_prev;
+		dMatrix2 Mo;  //valence vectors the sweep started from, only kept near the end
+		std::deque<vec> dX, dF;
+		vec x_prev, f_prev;
 		double least = 0.0;   //-nrt_stall: smallest change since mixing started, and its sweep
 		int least_at = -1;
 		c.converged = nv == 0;
 		for (int s = 0; s < max_sweeps && !c.converged; s++) {
-			const VectorXd x0 = pack();
+			const vec x0 = pack();
 			double change = 0.0;
 			for (int j = first_valence; j < k; j++) {
 				rank1_block(sum, *blk[j], -occ[j], v[j]);
-				VectorXd x;
+				vec x;
 				leading_block(G0, *blk[j], x, &sum, &v[j]);
-				if (x.dot(v[j]) < 0.0) x = -x;
-				change = std::max(change, (x - v[j]).norm());
+				if (dotv(x, v[j]) < 0.0)
+					for (double& e : x) e = -e;
+				double d = 0.0;
+				for (int i = 0; i < n; i++) d += (x[i] - v[j][i]) * (x[i] - v[j][i]);
+				change = std::max(change, std::sqrt(d));
 				v[j] = x;
 				occ[j] = block_quad(G0, *blk[j], x);
 				rank1_block(sum, *blk[j], occ[j], x);
@@ -1021,41 +1139,56 @@ namespace
 			c.sweeps = s + 1;
 			c.change = change;
 			if (change < span_start) {
-				MatrixXd Mn = valence();
+				dMatrix2 Mn = valence();
 				if (Mo.size() && span_still(Mo, Mn)) {
 					c.converged = true;
 					break;
 				}
 				Mo = std::move(Mn);
 			}
-			else Mo.resize(0, 0);
+			else Mo = dMatrix2(0, 0);
 			if (stall > 0 && (x_prev.size() || change <= anderson_start) && (least_at < 0 || change < 0.999 * least)) {
 				least = change;
 				least_at = s;
 			}
 			if (x_prev.size() == 0 && change > anderson_start) continue;
 			//Anderson (type II) on the stacked block vectors
-			const VectorXd F = pack(), f = F - x0;
+			const vec F = pack();
+			const size_t nx = F.size();
+			vec f(nx);
+			for (size_t i = 0; i < nx; i++) f[i] = F[i] - x0[i];
 			if (x_prev.size()) {
-				dX.push_back(x0 - x_prev);
-				dF.push_back(f - f_prev);
+				vec ddx(nx), ddf(nx);
+				for (size_t i = 0; i < nx; i++) {
+					ddx[i] = x0[i] - x_prev[i];
+					ddf[i] = f[i] - f_prev[i];
+				}
+				dX.push_back(std::move(ddx));
+				dF.push_back(std::move(ddf));
 				if (static_cast<int>(dX.size()) > anderson_depth) { dX.pop_front(); dF.pop_front(); }
 			}
 			x_prev = x0;
 			f_prev = f;
 			if (dX.empty()) continue;
 			const int h = static_cast<int>(dX.size());
-			MatrixXd DX(F.size(), h), DF(F.size(), h);
-			for (int i = 0; i < h; i++) { DX.col(i) = dX[i]; DF.col(i) = dF[i]; }
-			const VectorXd xn = F - (DX + DF) * DF.colPivHouseholderQr().solve(f);
-			sum.setZero();
+			dMatrix2 DF(nx, h), fm(nx, 1);
+			for (size_t r = 0; r < nx; r++) {
+				for (int i = 0; i < h; i++) DF(r, i) = dF[i][r];
+				fm(r, 0) = f[r];
+			}
+			const dMatrix2 gam = lstsq(DF, fm);
+			vec xn = F;
+			for (size_t r = 0; r < nx; r++)
+				for (int i = 0; i < h; i++) xn[r] -= (dX[i][r] + dF[i][r]) * gam(i, 0);
+			std::fill(sum.data(), sum.data() + sum.size(), 0.0);
 			for (int j = 0; j < first_valence; j++) sum(B.core[j], B.core[j]) += occ[j];
 			for (int j = 0; j < nv; j++) {
 				const int o = first_valence + j;
 				const ivec& idx = *blk[o];
-				v[o].setZero();
-				for (size_t t = 0; t < idx.size(); t++) v[o](idx[t]) = xn(off[j] + t);
-				v[o].normalize();
+				std::fill(v[o].begin(), v[o].end(), 0.0);
+				for (size_t t = 0; t < idx.size(); t++) v[o][idx[t]] = xn[off[j] + t];
+				const double nvo = norm(v[o]);
+				for (double& e : v[o]) e /= nvo;
 				occ[o] = block_quad(G0, idx, v[o]);
 				rank1_block(sum, idx, occ[o], v[o]);
 			}
@@ -1064,23 +1197,23 @@ namespace
 		}
 
 		//Occupancy-weighted symmetric orthogonalisation: V = M W (W S W)^(-1/2)
-		MatrixXd M(n, k);
-		for (int j = 0; j < k; j++) M.col(j) = v[j];
-		VectorXd wt(k);
-		for (int j = 0; j < k; j++) wt(j) = std::max(occ[j], 1e-6);
+		dMatrix2 M(n, k);
+		for (int j = 0; j < k; j++) set_col(M, j, v[j]);
+		vec wt(k);
+		for (int j = 0; j < k; j++) wt[j] = std::max(occ[j], 1e-6);
 		c.owner = owner;
 		if (keep) c.M = M;
-		else c.M.resize(0, 0);
-		const MatrixXd S = M.transpose() * M;
-		if (Eigen::SelfAdjointEigenSolver<MatrixXd>(S).eigenvalues()(0) < 1e-8) return {};
+		else c.M = dMatrix2(0, 0);
+		const dMatrix2 S = mm(M, M, true);
+		if (sym_eigvals(S)[0] < 1e-8) return {};
 		c.wt = wt;
-		c.X = sym_power(MatrixXd(wt.asDiagonal() * S * wt.asDiagonal()), -0.5);
+		c.X = sym_power(scale_cols(scale_rows(S, wt), wt), -0.5);
 		c.Mp.clear();
 		for (int j = 0; j < k; j++)
 			if (j < first_valence) c.Mp.push_back(M(B.core[j], j));
 			else
 				for (const int i : *blk[j]) c.Mp.push_back(M(i, j));
-		MatrixXd V = orbitals(c, B, n);
+		dMatrix2 V = orbitals(c, B, n);
 
 		//A k-centre unit needs every centre at >= 10 % in at least one of its orbitals (a 3c-4e nonbonding one has a
 		//node on the middle atom), as the NBO search does; else it is a 2c bond with a tail and the structure books a
@@ -1106,14 +1239,16 @@ namespace
 			for (int j = first_valence; j < k; j++) if (owner[j].first == id) cols.push_back(j);
 			const ivec& u = B.unit_atoms[-2 - id];
 			const int m = static_cast<int>(cols.size()), ku = static_cast<int>(u.size());
-			MatrixXd C(ku, m);  //row t: centre t's amplitude on its one hybrid in each pair
+			dMatrix2 C(ku, m);  //row t: centre t's amplitude on its one hybrid in each pair
 			for (int t = 0; t < ku; t++) {
-				MatrixXd P(B.atom[u[t]].size(), m);
+				dMatrix2 P(B.atom[u[t]].size(), m);
 				for (size_t r = 0; r < B.atom[u[t]].size(); r++)
 					for (int s = 0; s < m; s++) P(r, s) = V(B.atom[u[t]][r], cols[s]);
-				const Eigen::SelfAdjointEigenSolver<MatrixXd> es(P.transpose() * P);
-				if (m > 1 && es.eigenvalues()(m - 2) >= 0.10) return {};
-				C.row(t) = std::sqrt(std::max(es.eigenvalues()(m - 1), 0.0)) * es.eigenvectors().col(m - 1).transpose();
+				vec ew;
+				dMatrix2 ev;
+				sym_eig(mm(P, P, true), ew, ev);
+				if (m > 1 && ew[m - 2] >= 0.10) return {};
+				for (int s = 0; s < m; s++) C(t, s) = std::sqrt(std::max(ew[m - 1], 0.0)) * ev(s, m - 1);
 			}
 			//bond order per edge: the unit as its two-centre Lewis assignments (its m pairs as lone pairs on, or bonds
 			//between bondable, centres, one hybrid each), weights >= 0 summing to 1 fitted to D = C C^T in the Frobenius
@@ -1121,7 +1256,7 @@ namespace
 			//ionic split are on the two-centre scale: F-H-F 3c-4e = F- H-F <-> F-H F-.  The Wiberg index it replaces
 			//counted covalency only (Ni-P 0.13 on NiLiL0PhPMe3 4C against 0.22 two-centre, the ionic part lost).
 			//ponytail: a bond's c^2 from D's diagonal, not refitted per assignment
-			const MatrixXd D = C * C.transpose();
+			const dMatrix2 D = mm(C, C, false, true);
 			std::vector<std::vector<std::array<int, 2>>> lew;  //per assignment: {t, t} lone pair, {t, s} bond
 			std::vector<std::array<int, 2>> cur;
 			std::vector<char> busy(ku, 0);
@@ -1146,7 +1281,7 @@ namespace
 			};
 			walk(0);
 			const int nl = static_cast<int>(lew.size());
-			std::vector<MatrixXd> gam(nl, MatrixXd::Zero(ku, ku));
+			std::vector<dMatrix2> gam(nl, dMatrix2(ku, ku));
 			for (int q = 0; q < nl; q++)
 				for (const auto& [t, s] : lew[q]) {
 					if (t == s) { gam[q](t, t) = 1.0; continue; }
@@ -1155,23 +1290,30 @@ namespace
 					gam[q](s, s) = 1.0 - ct;
 					gam[q](t, s) = gam[q](s, t) = std::copysign(std::sqrt(ct * (1.0 - ct)), D(t, s));
 				}
-			MatrixXd gg(nl, nl);
-			VectorXd gd(nl), wl = VectorXd::Constant(nl, 1.0 / nl);
+			dMatrix2 gg(nl, nl);
+			vec gd(nl), wl(nl, 1.0 / nl);
+			const auto sum_prod = [](const dMatrix2& x, const dMatrix2& y) {
+				double r = 0.0;
+				for (size_t i = 0; i < x.size(); i++) r += x.data()[i] * y.data()[i];
+				return r;
+			};
 			for (int p = 0; p < nl; p++) {
-				gd(p) = (gam[p].array() * D.array()).sum();
-				for (int q = 0; q < nl; q++) gg(p, q) = (gam[p].array() * gam[q].array()).sum();
+				gd[p] = sum_prod(gam[p], D);
+				for (int q = 0; q < nl; q++) gg(p, q) = sum_prod(gam[p], gam[q]);
 			}
 			//projected gradient from the uniform start keeps equivalent assignments equal; ponytail: fixed 2000 steps
 			//of 1/(2 tr G) on a few dozen weights
 			for (int it = 0; it < 2000; it++) {
-				wl -= (gg * wl - gd) / std::max(gg.trace(), 1e-30);
+				const vec gw = mv(gg, wl);
+				const double tg = std::max(trace(gg), 1e-30);
+				for (int p = 0; p < nl; p++) wl[p] -= (gw[p] - gd[p]) / tg;
 				project_simplex(wl);
 			}
 			for (int q = 0; q < nl; q++)
 				for (const auto& [t, s] : lew[q]) {
-					c.unit_bo.push_back({ static_cast<double>(u[t]), static_cast<double>(u[s]), wl(q) });
+					c.unit_bo.push_back({ static_cast<double>(u[t]), static_cast<double>(u[s]), wl[q] });
 					if (t != s) c.polarity.push_back({ static_cast<double>(u[t]), static_cast<double>(u[s]),
-														wl(q) * (2.0 * gam[q](t, t) - 1.0) });
+														wl[q] * (2.0 * gam[q](t, t) - 1.0) });
 				}
 			if (m < 2) continue;
 			//irreducible: no split of the centres into m groups each carrying one direction (rank 1), else the pairs
@@ -1185,10 +1327,11 @@ namespace
 					ivec rows;
 					for (int t = 0; t < ku; t++) if (g[t] == grp) rows.push_back(t);
 					if (rows.empty()) { split = false; break; }
-					MatrixXd R(rows.size(), m);
-					for (size_t r = 0; r < rows.size(); r++) R.row(r) = C.row(rows[r]);
-					const VectorXd ev = Eigen::SelfAdjointEigenSolver<MatrixXd>(R.transpose() * R, Eigen::EigenvaluesOnly).eigenvalues();
-					split = ev(m - 2) < 0.10;
+					dMatrix2 R(rows.size(), m);
+					for (size_t r = 0; r < rows.size(); r++)
+						for (int s = 0; s < m; s++) R(r, s) = C(rows[r], s);
+					const vec ev = sym_eigvals(mm(R, R, true));
+					split = ev[m - 2] < 0.10;
 				}
 				if (split) return {};
 			}
@@ -1207,64 +1350,67 @@ namespace
 	}
 
 	//Euclidean projection onto the probability simplex, Duchi et al., ICML 2008.
-	void project_simplex(VectorXd& w)
+	void project_simplex(vec& w)
 	{
 		const int n = static_cast<int>(w.size());
 		if (!n) return;
-		VectorXd u = w;
+		vec u = w;
 		std::sort(u.data(), u.data() + n, std::greater<double>());
 		double css = 0.0, theta = 0.0;
 		for (int i = 0; i < n; i++) {
-			css += u(i);
+			css += u[i];
 			const double t = (css - 1.0) / (i + 1);
-			if (u(i) - t > 0.0) theta = t;
+			if (u[i] - t > 0.0) theta = t;
 		}
-		for (int i = 0; i < n; i++) w(i) = std::max(0.0, w(i) - theta);
+		for (int i = 0; i < n; i++) w[i] = std::max(0.0, w[i] - theta);
 	}
 
-	double objective(const MatrixXd& G, const VectorXd& g, const double trg2, const VectorXd& w)
+	double objective(const dMatrix2& G, const vec& g, const double trg2, const vec& w)
 	{
-		return trg2 - 2.0 * g.dot(w) + w.dot(G * w);
+		return trg2 - 2.0 * dotv(g, w) + dotv(w, mv(G, w));
 	}
 
 	//G v over the nonzero weights only: simplex iterates are sparse
-	void gather_mv(const MatrixXd& G, const VectorXd& v, VectorXd& out)
+	void gather_mv(const dMatrix2& G, const vec& v, vec& out)
 	{
 		const int n = static_cast<int>(v.size());
-		out.setZero(n);
+		out.assign(n, 0.0);
 		for (int j = 0; j < n; j++) {
-			const double vj = v(j);
+			const double vj = v[j];
 			if (vj == 0.0) continue;
-			out.noalias() += vj * G.col(j);
+			//G is symmetric: its column j is the contiguous row j
+			const double* gj = &G(j, 0);
+			for (int i = 0; i < n; i++) out[i] += vj * gj[i];
 		}
 	}
 
 	//Equality-constrained KKT solve on a support, dropping the most negative weight until none is
-	double solve_qp_support(const MatrixXd& G, const VectorXd& g, const double trg2, VectorXd& w)
+	double solve_qp_support(const dMatrix2& G, const vec& g, const double trg2, vec& w)
 	{
-		const int n = static_cast<int>(G.rows());
+		const int n = nrows(G);
 		ivec act(n);
 		for (int i = 0; i < n; i++) act[i] = i;
 		for (int sweep = 0; sweep < n && !act.empty(); sweep++) {
 			const int m = static_cast<int>(act.size());
-			MatrixXd K = MatrixXd::Zero(m + 1, m + 1);
-			VectorXd rhs(m + 1);
+			dMatrix2 K(m + 1, m + 1), rhs(m + 1, 1);
 			for (int i = 0; i < m; i++) {
 				for (int j = 0; j < m; j++) K(i, j) = G(act[i], act[j]);
 				K(i, m) = 1.0;
 				K(m, i) = 1.0;
-				rhs(i) = g(act[i]);
+				rhs(i, 0) = g[act[i]];
 			}
-			rhs(m) = 1.0;
-			const VectorXd sol = K.completeOrthogonalDecomposition().solve(rhs);
-			if (!sol.allFinite()) break;
+			rhs(m, 0) = 1.0;
+			//minimum-norm solution, as the complete orthogonal decomposition gave it
+			const dMatrix2 x = lstsq(K, rhs, std::numeric_limits<double>::epsilon() * (m + 1));
+			const vec sol(x.data(), x.data() + x.size());
+			if (!std::all_of(sol.begin(), sol.end(), [](const double e) { return std::isfinite(e); })) break;
 			int worst = -1;
 			double least = 0.0;
 			for (int i = 0; i < m; i++)
-				if (sol(i) < least) { least = sol(i); worst = i; }
+				if (sol[i] < least) { least = sol[i]; worst = i; }
 			if (worst < 0) {
-				w.setZero();
-				for (int i = 0; i < m; i++) w(act[i]) = sol(i);
+				std::fill(w.begin(), w.end(), 0.0);
+				for (int i = 0; i < m; i++) w[act[i]] = sol[i];
 				return objective(G, g, trg2, w);
 			}
 			act.erase(act.begin() + worst);
@@ -1274,54 +1420,59 @@ namespace
 
 	//Frank-Wolfe gap grad.w - min_i grad_i, grad = 2 (G w - g): an upper bound on f(w) - min f over the
 	//simplex, zero exactly at the optimum.  Gw = G w.
-	double fw_gap(const VectorXd& Gw, const VectorXd& g, const VectorXd& w)
+	double fw_gap(const vec& Gw, const vec& g, const vec& w)
 	{
-		const VectorXd grad = 2.0 * (Gw - g);
-		return std::max(0.0, grad.dot(w) - grad.minCoeff());
+		const vec grad = axpby(2.0, Gw, -2.0, g);
+		return std::max(0.0, dotv(grad, w) - *std::min_element(grad.begin(), grad.end()));
 	}
 
 	//FISTA on the simplex with adaptive restart, step 1/L, L = 2 lambda_max(G).  status: a progress line
 	//every 500 iterations.  gap_out: the Frank-Wolfe gap of the returned weights.
-	double solve_qp(const MatrixXd& G, const VectorXd& g, const double trg2, VectorXd& w,
+	double solve_qp(const dMatrix2& G, const vec& g, const double trg2, vec& w,
 					const int maxit, const vec* rho, const std::string& spin,
 					std::vector<NboQpIteration>* trace, std::ostream* status = nullptr,
 					double* gap_out = nullptr, int* it_out = nullptr, const std::function<double(double)>& nbo = {})
 	{
-		const int n = static_cast<int>(G.rows());
+		const int n = nrows(G);
 		if (!n) return trg2;
-		VectorXd z = VectorXd::Constant(n, 1.0 / std::sqrt(static_cast<double>(n)));
-		double lam = G.diagonal().maxCoeff();
+		vec z(n, 1.0 / std::sqrt(static_cast<double>(n)));
+		double lam = G(0, 0);
+		for (int i = 1; i < n; i++) lam = std::max(lam, G(i, i));
 		for (int it = 0; it < 100; it++) {
-			const VectorXd y = G * z;
-			const double nn = y.norm();
+			const vec y = mv(G, z);
+			const double nn = norm(y);
 			if (nn <= 0.0) break;
 			lam = nn;
-			z = y / nn;
+			for (int i = 0; i < n; i++) z[i] = y[i] / nn;
 		}
 		const double L = std::max(2.0 * lam, 1e-12);
-		VectorXd y = w, wp = w;
+		vec y = w, wp = w;
 		double t = 1.0, f = objective(G, g, trg2, w);
 		//Windowed progress test: a single restart step can stall without convergence
 		double f_window = f;
 		//G y follows by linearity from G wn and G wp, one product per iteration
-		VectorXd Gy(n), Gwn(n), Gwp(n);
+		vec Gy(n), Gwn(n), Gwp(n);
 		gather_mv(G, y, Gy);
 		Gwp = Gy;                                     //wp == y == w on entry
 		int it = 1;
+		vec wn(n);
 		for (; it <= maxit; it++) {
-			VectorXd wn = y - (2.0 / L) * (Gy - g);
+			for (int i = 0; i < n; i++) wn[i] = y[i] - (2.0 / L) * (Gy[i] - g[i]);
 			project_simplex(wn);
 			gather_mv(G, wn, Gwn);
-			const double fn = trg2 - 2.0 * g.dot(wn) + wn.dot(Gwn);
+			const double fn = trg2 - 2.0 * dotv(g, wn) + dotv(wn, Gwn);
 			if (fn > f) { y = wn; t = 1.0; Gy = Gwn; }  //restart: the momentum overshot
 			else {
 				const double tn = 0.5 * (1.0 + std::sqrt(1.0 + 4.0 * t * t));
 				const double c = (t - 1.0) / tn;
-				y = wn + c * (wn - wp);
-				Gy = Gwn + c * (Gwn - Gwp);
+				for (int i = 0; i < n; i++) {
+					y[i] = wn[i] + c * (wn[i] - wp[i]);
+					Gy[i] = Gwn[i] + c * (Gwn[i] - Gwp[i]);
+				}
 				t = tn;
 			}
-			const double step = (wn - wp).cwiseAbs().maxCoeff();
+			double step = 0.0;
+			for (int i = 0; i < n; i++) step = std::max(step, std::abs(wn[i] - wp[i]));
 			const double df = std::abs(fn - f);
 			wp = wn;
 			Gwp = Gwn;
@@ -1329,11 +1480,11 @@ namespace
 			if (trace && (it <= 10 || it % 50 == 0)) {
 				NboQpIteration q;
 				q.iteration = it;
-				q.structures = static_cast<int>((wn.array() > 1e-6).count());
+				q.structures = static_cast<int>(count_above(wn, 1e-6));
 				q.d_w = std::sqrt(std::max(0.0, fn));
 				q.spin = spin;
 				if (rho)
-					for (int i = 0; i < n; i++) q.rho_nl += wn(i) * (*rho)[i];
+					for (int i = 0; i < n; i++) q.rho_nl += wn[i] * (*rho)[i];
 				trace->push_back(q);
 			}
 			if (df < 1e-14 * std::max(1.0, std::abs(f)) && step < 1e-12) break;
@@ -1343,7 +1494,7 @@ namespace
 					*status << "NRT" << (spin.empty() ? "" : " " + spin) << ": iteration " << it << ", D(w) "
 							<< std::sqrt(std::max(0.0, f))
 							<< (nbo ? " (NBO " + std::to_string(nbo(std::sqrt(std::max(0.0, f)))) + ")" : "")
-							<< ", " << (wn.array() > 1e-6).count()
+							<< ", " << count_above(wn, 1e-6)
 							<< " weighted, gap " << fw_gap(Gwn, g, wn) << std::endl;
 				if (f_window - f < 1e-11 * std::max(1.0, std::abs(f))) break;
 				f_window = f;
@@ -1360,25 +1511,25 @@ namespace
 	//c = 1e-3^rank (rank = pairs moved from the parent) for the largest lambda whose f stays within (1 + delta) f*:
 	//exactly flat directions move at any lambda > 0, parent first, then singles, ...; the 1e-3 steps make it
 	//lexicographic to ~0.1 % weight. Returns f of the new w; note gets the rank-0 (reference) share and D(w) before -> after.
-	double tie_break(const MatrixXd& G, const VectorXd& g, const double trg2, VectorXd& w, const ivec& rank,
+	double tie_break(const dMatrix2& G, const vec& g, const double trg2, vec& w, const ivec& rank,
 					 const double delta, const std::string& spin, std::string& note)
 	{
 		const int n = static_cast<int>(w.size());
-		VectorXd c(n), r0 = VectorXd::Zero(n);
+		vec c(n), r0(n, 0.0);
 		for (int i = 0; i < n; i++) {
-			c(i) = std::pow(1e-3, std::min(rank[i], 8));
-			if (!rank[i]) r0(i) = 1.0;
+			c[i] = std::pow(1e-3, std::min(rank[i], 8));
+			if (!rank[i]) r0[i] = 1.0;
 		}
 		const double f0 = objective(G, g, trg2, w), budget = f0 + delta * std::max(f0, 1e-12);
-		VectorXd best = w;
+		vec best = w;
 		double fbest = f0;
 		//one penalised solve from the best feasible weights; true when it stays within the budget
 		auto run = [&](const double lam) {
-			VectorXd x = best;
-			solve_qp(G, g + 0.5 * lam * c, trg2, x, 200000, nullptr, spin, nullptr);
+			vec x = best;
+			solve_qp(G, axpby(1.0, g, 0.5 * lam, c), trg2, x, 200000, nullptr, spin, nullptr);
 			const double fx = objective(G, g, trg2, x);
 			if (fx > budget) return false;
-			if (c.dot(x) > c.dot(best)) { best = x; fbest = fx; }
+			if (dotv(c, x) > dotv(c, best)) { best = x; fbest = fx; }
 			return true;
 		};
 		//bracket: lambda in units of f*, doubled until over budget (or halved until within it), then bisected
@@ -1396,7 +1547,7 @@ namespace
 				(run(mid) ? lo : hi) = mid;
 			}
 		std::ostringstream os;
-		os << "-nrt_tie " << delta << ": reference share " << 100.0 * r0.dot(w) << " % -> " << 100.0 * r0.dot(best)
+		os << "-nrt_tie " << delta << ": reference share " << 100.0 * dotv(r0, w) << " % -> " << 100.0 * dotv(r0, best)
 		   << " %, D(w) " << std::sqrt(std::max(0.0, f0)) << " -> " << std::sqrt(std::max(0.0, fbest));
 		note = os.str();
 		w = best;
@@ -1689,7 +1840,7 @@ void native_nrt(NboNrt& nrt, const NAOResult& nao, const NboLewis& lewis,
 	double search_seconds = secs(t_search0, clock());
 
 	const auto t_gram0 = clock();
-	const MatrixXd gamma = to_eigen(lewis.gamma);
+	const dMatrix2& gamma = lewis.gamma;
 	double electrons = 0.0;
 	for (int i = 0; i < nn; i++) electrons += gamma(i, i);
 
@@ -1701,12 +1852,12 @@ void native_nrt(NboNrt& nrt, const NAOResult& nao, const NboLewis& lewis,
 	}
 	//Candidate-independent slot order: leading eigenvalue of the slot block with cores removed, so a
 	//core is never taken for a lone pair
-	MatrixXd g_nocore = gamma;
+	dMatrix2 g_nocore = gamma;
 	for (const int i : B.core) g_nocore(i, i) -= gamma(i, i);
 	B.score_atom.assign(na, 0.0);
 	for (int a = 0; a < na; a++) {
 		if (B.atom[a].empty()) continue;
-		VectorXd v;
+		vec v;
 		B.score_atom[a] = leading_block(g_nocore, B.atom[a], v);
 	}
 	for (int a = 0; a < na; a++)
@@ -1714,7 +1865,7 @@ void native_nrt(NboNrt& nrt, const NAOResult& nao, const NboLewis& lewis,
 			if (!bondable[a][b] || B.atom[a].empty() || B.atom[b].empty()) continue;
 			ivec idx = B.atom[a];
 			idx.insert(idx.end(), B.atom[b].begin(), B.atom[b].end());
-			VectorXd v;
+			vec v;
 			B.score_pair[{ a, b }] = leading_block(g_nocore, idx, v);
 			B.pair[{ a, b }] = std::move(idx);
 		}
@@ -1725,7 +1876,7 @@ void native_nrt(NboNrt& nrt, const NAOResult& nao, const NboLewis& lewis,
 				if (B.unit_id.count(u)) continue;
 				ivec idx;
 				for (const int a : u) idx.insert(idx.end(), B.atom[a].begin(), B.atom[a].end());
-				VectorXd v;
+				vec v;
 				B.score_unit.push_back(leading_block(g_nocore, idx, v));
 				B.unit_id[u] = static_cast<int>(B.unit.size());
 				B.unit.push_back(std::move(idx));
@@ -1757,12 +1908,12 @@ void native_nrt(NboNrt& nrt, const NAOResult& nao, const NboLewis& lewis,
 #else
 	const int nthreads = 1;
 #endif
-	const double trg2 = gamma.squaredNorm();
+	const double trg2 = frob2(gamma);
 	double orbital_seconds = 0.0, pair_seconds = 0.0, gram_seconds = 0.0, minimize_seconds = 0.0;
 	bool projector = false;
 	int nc = 0;
-	MatrixXd G;
-	VectorXd g, w;
+	dMatrix2 G;
+	vec g, w;
 	vec rho;
 	double f = 0.0, f0 = 0.0, fista_gap = 0.0;
 	int fista_its = 0;
@@ -1786,11 +1937,11 @@ void native_nrt(NboNrt& nrt, const NAOResult& nao, const NboLewis& lewis,
 			for (int a = 0; a < na; a++)
 				for (int b = 0; b < na; b++)
 					if (c.topo.at(a, b) != r.topo.at(a, b)) touched[a] = touched[b] = true;
-			const MatrixXd rV = orbitals(r, B, nn);
+			const dMatrix2 rV = orbitals(r, B, nn);
 			ivec keep;
-			for (int q = 0; q < rV.cols(); q++)
+			for (int q = 0; q < ncols(rV); q++)
 				if (r.owner[q].first >= 0 && !touched[r.owner[q].first] && !touched[r.owner[q].second]) keep.push_back(q);
-			c.M = MatrixXd::Zero(nn, keep.size());
+			c.M = dMatrix2(nn, keep.size());
 			for (size_t q = 0; q < keep.size(); q++) {
 				const std::pair<int, int> o = r.owner[keep[q]];
 				for (const int i : o.first == o.second ? B.atom[o.first] : B.pair.at(o)) c.M(i, q) = rV(i, keep[q]);
@@ -1800,11 +1951,11 @@ void native_nrt(NboNrt& nrt, const NAOResult& nao, const NboLewis& lewis,
 	};
 	const auto approximate = [&](Candidate& c, const int sweeps = 3) {
 		seed(c);
-		const MatrixXd V = build_orbitals(c, gamma, B, sweeps);
+		const dMatrix2 V = build_orbitals(c, gamma, B, sweeps);
 		if (!c.feasible) return;
-		const MatrixXd GV = gamma * V;
+		const dMatrix2 GV = mm(gamma, V);
 		double tr = 0.0;
-		for (int y = 0; y < V.cols(); y++) tr += V.col(y).dot(GV.col(y));
+		for (size_t y = 0; y < V.size(); y++) tr += V.data()[y] * GV.data()[y];
 		c.g = scale * tr;
 	};
 	//-nrt_ref parent: of the weighted structures, the one nearest the resonance hybrid sum_i w_i T_i (squared distance
@@ -1814,42 +1965,42 @@ void native_nrt(NboNrt& nrt, const NAOResult& nao, const NboLewis& lewis,
 	const auto central = [&](const double lo = -1.0) {
 		std::vector<double> hyb(static_cast<size_t>(na) * na, 0.0);
 		for (int i = 0; i < nc; i++)
-			if (w(i) > options.nrt_weight_floor)
-				for (size_t q = 0; q < hyb.size(); q++) hyb[q] += w(i) * cands[i].topo.t[q];
-		const double floor = lo >= 0.0 ? lo : std::max(options.nrt_weight_floor, options.nrt_ref * w.maxCoeff());
+			if (w[i] > options.nrt_weight_floor)
+				for (size_t q = 0; q < hyb.size(); q++) hyb[q] += w[i] * cands[i].topo.t[q];
+		const double floor = lo >= 0.0 ? lo : std::max(options.nrt_weight_floor, options.nrt_ref * *std::max_element(w.begin(), w.end()));
 		int best = 0;
 		double bd = std::numeric_limits<double>::max();
 		for (int i = 0; i < nc; i++) {
-			if (w(i) < floor) continue;
+			if (w[i] < floor) continue;
 			double d = 0.0;
 			for (int a = 0; a < na; a++)
 				for (int b = a; b < na; b++) {
 					const double x = cands[i].topo.at(a, b) - hyb[static_cast<size_t>(a) * na + b];
 					d += x * x;
 				}
-			if (d < bd - 1e-12 || (d < bd + 1e-12 && w(i) > w(best))) { bd = d; best = i; }
+			if (d < bd - 1e-12 || (d < bd + 1e-12 && w[i] > w[best])) { bd = d; best = i; }
 		}
 		return best;
 	};
 	const auto price = [&](const std::vector<Candidate>& set) {
 		const int nd = static_cast<int>(set.size());
-		MatrixXd gw = MatrixXd::Zero(nn, nn);
+		dMatrix2 gw = dMatrix2(nn, nn);
 		for (int i = 0; i < nc; i++)
-			if (w(i) > 0.0) {
-				const MatrixXd V = orbitals(cands[i], B, nn);
-				gw.noalias() += (w(i) * scale) * V * V.transpose();
+			if (w[i] > 0.0) {
+				const dMatrix2 V = orbitals(cands[i], B, nn);
+				gw = add(gw, mm(V, V, false, true), w[i] * scale);
 			}
-		VectorXd Gw;
+		vec Gw;
 		gather_mv(G, w, Gw);
-		const double level = w.dot(Gw) - g.dot(w);
+		const double level = dotv(w, Gw) - dotv(g, w);
 		const int nt = nthreads;
 		vec r(nd);
 #pragma omp parallel for schedule(dynamic) num_threads(nt)
 		for (int j = 0; j < nd; j++) {
-			const MatrixXd V = orbitals(set[j], B, nn);
-			const MatrixXd GV = gw * V;
+			const dMatrix2 V = orbitals(set[j], B, nn);
+			const dMatrix2 GV = mm(gw, V);
 			double tr = 0.0;
-			for (int y = 0; y < V.cols(); y++) tr += V.col(y).dot(GV.col(y));
+			for (size_t y = 0; y < V.size(); y++) tr += V.data()[y] * GV.data()[y];
 			r[j] = 2.0 * (scale * tr - set[j].g) - 2.0 * level;
 		}
 		return r;
@@ -1957,7 +2108,7 @@ void native_nrt(NboNrt& nrt, const NAOResult& nao, const NboLewis& lewis,
 			for (const int i : list) {
 				if (source[i][0] < 0) continue;
 				const Candidate& s = cands[source[i][0]];
-				if (!s.feasible || !s.converged || !s.M.cols()) continue;
+				if (!s.feasible || !s.converged || !ncols(s.M)) continue;
 				const SymOp& op = ops[source[i][1]];
 				const bool inv = source[i][2] != 0;
 				ivec p = op.perm;
@@ -1983,11 +2134,11 @@ void native_nrt(NboNrt& nrt, const NAOResult& nao, const NboLewis& lewis,
 			for (int x = 0; x < nb; x++) {
 				if (pb) pb->update();
 				Candidate& c = cands[list[x]];
-				const MatrixXd V = build_orbitals(c, gamma, B, 200, keep[list[x]], options.nrt_stall);
+				const dMatrix2 V = build_orbitals(c, gamma, B, 200, keep[list[x]], options.nrt_stall);
 				if (!c.feasible) continue;
-				const MatrixXd GV = gamma * V;
+				const dMatrix2 GV = mm(gamma, V);
 				double tr = 0.0;
-				for (int y = 0; y < V.cols(); y++) tr += V.col(y).dot(GV.col(y));
+				for (size_t y = 0; y < V.size(); y++) tr += V.data()[y] * GV.data()[y];
 				c.g = scale * tr;
 				c.rho_nl = electrons - tr;
 			}
@@ -1997,7 +2148,7 @@ void native_nrt(NboNrt& nrt, const NAOResult& nao, const NboLewis& lewis,
 		}
 		for (int i = static_cast<int>(built); i < nc0; i++) {
 			rotated += cands[i].feasible && cands[i].warm;
-			cands[i].M.resize(0, 0);
+			cands[i].M = dMatrix2(0, 0);
 		}
 
 		if (options.debug) {
@@ -2036,16 +2187,22 @@ void native_nrt(NboNrt& nrt, const NAOResult& nao, const NboLewis& lewis,
 
 		//structures of earlier cycles keep their indices, so their block of G stands
 		const int n0 = static_cast<int>(built);
-		G.conservativeResize(nc, nc);
+		{
+			//grown with the old block kept, the new rows and columns zero
+			dMatrix2 Gn(nc, nc);
+			for (int i = 0; i < std::min(nrows(G), nc); i++)
+				for (int j = 0; j < std::min(ncols(G), nc); j++) Gn(i, j) = G(i, j);
+			G = std::move(Gn);
+		}
 		g.resize(nc);
 		rho.assign(nc, 0.0);
-		for (int i = 0; i < nc; i++) { g(i) = cands[i].g; rho[i] = cands[i].rho_nl; }
+		for (int i = 0; i < nc; i++) { g[i] = cands[i].g; rho[i] = cands[i].rho_nl; }
 		orbital_seconds += secs(t_cycle0, clock());
 		const auto t_pairs0 = clock();
 
 		//G_ij = s^2 ||V_i^T V_j||_F^2 = s^2 <P_i, P_j>: pair loop or projector product, whichever is cheaper
 		int kmax = 0;
-		for (const Candidate& c : cands) kmax = std::max(kmax, static_cast<int>(c.X.cols()));
+		for (const Candidate& c : cands) kmax = std::max(kmax, ncols(c.X));
 		const double dnc = static_cast<double>(nc), dnn = static_cast<double>(nn), dnew = dnc * dnc - static_cast<double>(n0) * n0;
 		const double cost_pairs = 0.5 * dnew * static_cast<double>(kmax) * kmax * dnn;
 		const double cost_proj = 0.25 * dnew * dnn * dnn + 0.5 * dnc * dnn * dnn * kmax;
@@ -2059,11 +2216,10 @@ void native_nrt(NboNrt& nrt, const NAOResult& nao, const NboLewis& lewis,
 			for (int R = 0; R < nblk; R++)
 				for (int C = R; C < nblk; C++) blocks.push_back({ R, C });
 			vec Zbuf(static_cast<size_t>(nbs) * nbs * nc);
-			MatrixXd Goff = MatrixXd::Zero(nblk > 1 ? nc : 0, nc - n0);  //blocks with R < C over the new columns, counted twice below
-			G.rightCols(nc - n0).setZero();              //blocks with R == C, counted once
-			G.bottomRows(nc - n0).setZero();
+			dMatrix2 Goff = dMatrix2(nblk > 1 ? nc : 0, nc - n0);  //blocks with R < C over the new columns, counted twice below
+			//G's new rows and columns start at zero: blocks with R == C, counted once
 			//Tiles over the new structures' columns and every row up to them; a tile across the diagonal also fills
-			//part of the lower half to stay a plain GEMM, since Eigen does not parallelise the triangular kernel
+			//part of the lower half to stay a plain GEMM rather than a triangular kernel
 			const int tile = 128;
 			std::vector<std::pair<int, int>> tiles;
 			for (int J = n0; J < nc; J += tile)
@@ -2079,21 +2235,31 @@ void native_nrt(NboNrt& nrt, const NAOResult& nao, const NboLewis& lewis,
 				const size_t rows = static_cast<size_t>(wr) * wc;
 #pragma omp parallel for schedule(static) num_threads(nthreads)
 				for (int a = 0; a < nc; a++) {
-					const MatrixXd Vr = orbital_rows(cands[a], B, r0, wr);
-					Eigen::Map<MatrixXd> Y(Zbuf.data() + static_cast<size_t>(a) * rows, wr, wc);
-					if (c0 == r0) Y.noalias() = Vr * Vr.transpose();
-					else Y.noalias() = Vr * orbital_rows(cands[a], B, c0, wc).transpose();
+					const dMatrix2 Vr = orbital_rows(cands[a], B, r0, wr);
+					//Y = Vr Vc^T, wr x wc, stored as column a of Z (rows x nc, column-major); its own layout is
+					//irrelevant, Z^T Z only sums products of matching entries
+					double* Y = Zbuf.data() + static_cast<size_t>(a) * rows;
+					const int ka = ncols(Vr);
+					if (ka == 0) std::fill(Y, Y + rows, 0.0);
+					else if (c0 == r0)
+						cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, wr, wc, ka, 1.0, Vr.data(), ka, Vr.data(), ka, 0.0, Y, wc);
+					else {
+						const dMatrix2 Vc = orbital_rows(cands[a], B, c0, wc);
+						cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, wr, wc, ka, 1.0, Vr.data(), ka, Vc.data(), ka, 0.0, Y, wc);
+					}
 				}
-				const Eigen::Map<const MatrixXd> Z(Zbuf.data(), static_cast<Eigen::Index>(rows), nc);
+				const double* Z = Zbuf.data();
+				const int zr = static_cast<int>(rows);
 				const bool diag = blk.first == blk.second;
-				MatrixXd& acc = diag ? G : Goff;
+				dMatrix2& acc = diag ? G : Goff;
 				const int shift = diag ? 0 : n0;
 #pragma omp parallel for schedule(dynamic) num_threads(nthreads)
 				for (int t = 0; t < ntiles; t++) {
 					const int I = tiles[t].first, J = tiles[t].second;
 					const int wi = std::min(tile, nc - I), wj = std::min(tile, nc - J);
-					acc.block(I, J - shift, wi, wj).noalias() +=
-						Z.middleCols(I, wi).transpose() * Z.middleCols(J, wj);
+					//acc(I.., J - shift..) += Z(:, I..)^T Z(:, J..); Z column-major is Z^T row-major
+					cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, wi, wj, zr, 1.0, Z + static_cast<size_t>(I) * rows, zr,
+								Z + static_cast<size_t>(J) * rows, zr, 1.0, &acc(I, J - shift), ncols(acc));
 				}
 			}
 			pb.reset();
@@ -2114,7 +2280,7 @@ void native_nrt(NboNrt& nrt, const NAOResult& nao, const NboLewis& lewis,
 			for (size_t p = 0; p < ncc; p += stride) {
 				const int i = static_cast<int>(p / nc), j = static_cast<int>(p % nc);
 				if (j < i) continue;
-				const double direct = s2 * (orbitals(cands[i], B, nn).transpose() * orbitals(cands[j], B, nn)).squaredNorm();
+				const double direct = s2 * frob2(mm(orbitals(cands[i], B, nn), orbitals(cands[j], B, nn), true));
 				const double d = std::abs(direct - G(i, j));
 				scale_ref = std::max(scale_ref, std::abs(direct));
 				if (d > worst) { worst = d; bad_i = i; bad_j = j; }
@@ -2129,16 +2295,16 @@ void native_nrt(NboNrt& nrt, const NAOResult& nao, const NboLewis& lewis,
 			if (show)
 				pb.emplace(static_cast<unsigned long long>(nc), 50, "=", " ",
 						   "NRT: overlaps of " + std::to_string(nc) + " structures", log);
-			std::vector<MatrixXd> Vn(nc - n0);
+			std::vector<dMatrix2> Vn(nc - n0);
 #pragma omp parallel for schedule(dynamic) num_threads(nthreads)
 			for (int j = n0; j < nc; j++) Vn[j - n0] = orbitals(cands[j], B, nn);
 #pragma omp parallel for schedule(dynamic) num_threads(nthreads)
 			for (int i = 0; i < nc; i++) {
 				if (pb) pb->update();
-				const MatrixXd Vi = i >= n0 ? Vn[i - n0] : orbitals(cands[i], B, nn);
+				const dMatrix2 Vi = i >= n0 ? Vn[i - n0] : orbitals(cands[i], B, nn);
 				for (int j = std::max(i, n0); j < nc; j++) {
 					const double v = scale * scale *
-									 (Vi.transpose() * Vn[j - n0]).squaredNorm();
+									 frob2(mm(Vi, Vn[j - n0], true));
 					G(i, j) = v;
 					G(j, i) = v;
 				}
@@ -2150,18 +2316,18 @@ void native_nrt(NboNrt& nrt, const NAOResult& nao, const NboLewis& lewis,
 
 		const auto t_min0 = clock();
 		//warm start: the previous cycle's weights, zero on the new structures
-		const VectorXd w_prev = w;
-		w = VectorXd::Zero(nc);
+		const vec w_prev = w;
+		w = vec(nc, 0.0);
 		if (built == 0) {
-			w(0) = 1.0;
+			w[0] = 1.0;
 			f0 = objective(G, g, trg2, w);
 		}
-		else w.head(w_prev.size()) = w_prev;
+		else std::copy(w_prev.begin(), w_prev.end(), w.begin());
 		//Frank-Wolfe gap of the warm start over the grown set: f(w_prev) - min f, so this cycle cannot take D(w)
 		//below sqrt(f(w_prev) - gap)
 		double floor_dw = -1.0;
 		if (built > 0) {
-			VectorXd Gw;
+			vec Gw;
 			gather_mv(G, w, Gw);
 			floor_dw = std::sqrt(std::max(0.0, objective(G, g, trg2, w) - fw_gap(Gw, g, w)));
 		}
@@ -2182,7 +2348,7 @@ void native_nrt(NboNrt& nrt, const NAOResult& nao, const NboLewis& lewis,
 			if (admit(ref_screen)) { screen_rounds++; continue; }
 			//-nrt_ref: structures of nrt_ref x the leading weight no walk has started from become references, with their
 			//symmetry images whatever weight the unsymmetrised fit left those
-			const double heavy = options.nrt_ref * w.maxCoeff();
+			const double heavy = options.nrt_ref * *std::max_element(w.begin(), w.end());
 			//parent switch: the leading structure anchors the walk's charge screen from here on, so a search parent the
 			//fit leaves light no longer bounds which structures the references reach
 			{
@@ -2197,7 +2363,7 @@ void native_nrt(NboNrt& nrt, const NAOResult& nao, const NboLewis& lewis,
 					switches++;
 					nrt.notes.push_back("-nrt_ref cycle " + std::to_string(ref_cycles + 1) + ": parent switched to " +
 										 change_string(anchor, parent, Z) + " of the search parent, weight " +
-										 std::to_string(100.0 * w(lead)) + " %");
+										 std::to_string(100.0 * w[lead]) + " %");
 					log << "NRT" << (spin.empty() ? "" : " " + spin) << ": " << nrt.notes.back() << std::endl;
 				}
 			}
@@ -2206,7 +2372,7 @@ void native_nrt(NboNrt& nrt, const NAOResult& nao, const NboLewis& lewis,
 			std::vector<Candidate> roots;
 			bool capped = false;
 			for (int i = 0; i < nc; i++) {
-				if (w(i) < heavy || walked.count(cands[i].topo.key())) continue;
+				if (w[i] < heavy || walked.count(cands[i].topo.key())) continue;
 				std::vector<Topology> orbit{ cands[i].topo };
 				for (Topology& t : images_of(cands[i].topo, maps, L, 64, capped)) orbit.push_back(std::move(t));
 				for (Topology& t : orbit)
@@ -2242,11 +2408,11 @@ void native_nrt(NboNrt& nrt, const NAOResult& nao, const NboLewis& lewis,
 					for (int x = 0; x < nw; x++) {
 						approximate(cands[before + x]);
 						if (options.debug) {
-							const MatrixXd V = build_orbitals(exact[x], gamma, B, 200, false, options.nrt_stall);
+							const dMatrix2 V = build_orbitals(exact[x], gamma, B, 200, false, options.nrt_stall);
 							if (exact[x].feasible) {
-								const MatrixXd GV = gamma * V;
+								const dMatrix2 GV = mm(gamma, V);
 								double tr = 0.0;
-								for (int y = 0; y < V.cols(); y++) tr += V.col(y).dot(GV.col(y));
+								for (size_t y = 0; y < V.size(); y++) tr += V.data()[y] * GV.data()[y];
 								exact[x].g = scale * tr;
 							}
 						}
@@ -2320,7 +2486,7 @@ void native_nrt(NboNrt& nrt, const NAOResult& nao, const NboLewis& lewis,
 		deferred.clear();
 		std::vector<Candidate> roots;
 		for (int i = 0; i < nc; i++)
-			if (w(i) > options.nrt_weight_floor && walked.insert(cands[i].topo.key()).second) {
+			if (w[i] > options.nrt_weight_floor && walked.insert(cands[i].topo.key()).second) {
 				Candidate r;
 				r.topo = cands[i].topo;
 				r.root = i;
@@ -2376,7 +2542,7 @@ void native_nrt(NboNrt& nrt, const NAOResult& nao, const NboLewis& lewis,
 		cy.cycle = 1;
 		cy.spin = spin;
 		cy.structures_found = nc;
-		cy.structures_used = static_cast<int>((w.array() > options.nrt_weight_floor).count());
+		cy.structures_used = static_cast<int>(count_above(w, options.nrt_weight_floor));
 		cy.d_w = std::sqrt(std::max(0.0, f));
 		nrt.cycles.push_back(cy);
 	}
@@ -2384,33 +2550,33 @@ void native_nrt(NboNrt& nrt, const NAOResult& nao, const NboLewis& lewis,
 	//problem; the argmin is not unique, only the residual is
 	ivec support;
 	for (int i = 0; i < nc; i++)
-		if (w(i) > options.nrt_weight_floor) support.push_back(i);
+		if (w[i] > options.nrt_weight_floor) support.push_back(i);
 	if (!support.empty() && static_cast<int>(support.size()) < nc) {
 		const int ns = static_cast<int>(support.size());
-		MatrixXd Gs(ns, ns);
-		VectorXd gs(ns), ws(ns);
+		dMatrix2 Gs(ns, ns);
+		vec gs(ns), ws(ns);
 		vec rs(ns, 0.0);
 		for (int i = 0; i < ns; i++) {
-			gs(i) = g(support[i]);
+			gs[i] = g[support[i]];
 			rs[i] = rho[support[i]];
-			ws(i) = w(support[i]);
+			ws[i] = w[support[i]];
 			for (int j = 0; j < ns; j++) Gs(i, j) = G(support[i], support[j]);
 		}
 		project_simplex(ws);
-		VectorXd wq = ws;
+		vec wq = ws;
 		double fs = solve_qp_support(Gs, gs, trg2, wq);
 		if (fs <= f + 1e-12) ws = wq;
 		else fs = solve_qp(Gs, gs, trg2, ws, 200000, &rs, spin, nullptr);   //singular: iterate instead
 		if (fs <= f + 1e-12) {
-			w.setZero();
-			for (int i = 0; i < ns; i++) w(support[i]) = ws(i);
+			std::fill(w.begin(), w.end(), 0.0);
+			for (int i = 0; i < ns; i++) w[support[i]] = ws[i];
 			f = fs;
 		}
 		NboNrtCycle cy;
 		cy.cycle = 2;
 		cy.spin = spin;
 		cy.structures_found = ns;
-		cy.structures_used = static_cast<int>((w.array() > options.nrt_weight_floor).count());
+		cy.structures_used = static_cast<int>(count_above(w, options.nrt_weight_floor));
 		cy.d_w = std::sqrt(std::max(0.0, f));
 		nrt.cycles.push_back(cy);
 	}
@@ -2419,40 +2585,40 @@ void native_nrt(NboNrt& nrt, const NAOResult& nao, const NboLewis& lewis,
 	//over all nc structures certifies the optimum.
 	{
 		const double tol = 1e-10 * std::max(1e-6, f);
-		double gap = fw_gap(G * w, g, w);
+		double gap = fw_gap(mv(G, w), g, w);
 		const double gap0 = gap;
 		int added = 0, pass = 0;
 		for (; pass < 100 && gap > tol; pass++) {
-			const VectorXd grad = 2.0 * (G * w - g);
-			const double level = grad.dot(w);
+			const vec grad = axpby(2.0, mv(G, w), -2.0, g);
+			const double level = dotv(grad, w);
 			std::vector<std::pair<double, int>> viol;
 			for (int i = 0; i < nc; i++)
-				if (w(i) <= 0.0 && grad(i) < level) viol.push_back({ grad(i), i });
+				if (w[i] <= 0.0 && grad[i] < level) viol.push_back({ grad[i], i });
 			if (viol.empty()) break;
 			std::sort(viol.begin(), viol.end());
 			ivec sup;
 			for (int i = 0; i < nc; i++)
-				if (w(i) > 0.0) sup.push_back(i);
+				if (w[i] > 0.0) sup.push_back(i);
 			const int nadd = static_cast<int>(std::min<size_t>(10, viol.size()));
 			for (int k = 0; k < nadd; k++) sup.push_back(viol[k].second);
 			const int ns = static_cast<int>(sup.size());
-			MatrixXd Gs(ns, ns);
-			VectorXd gs(ns), ws(ns);
+			dMatrix2 Gs(ns, ns);
+			vec gs(ns), ws(ns);
 			for (int i = 0; i < ns; i++) {
-				gs(i) = g(sup[i]);
-				ws(i) = w(sup[i]);
+				gs[i] = g[sup[i]];
+				ws[i] = w[sup[i]];
 				for (int j = 0; j < ns; j++) Gs(i, j) = G(sup[i], sup[j]);
 			}
-			VectorXd wq = ws;
+			vec wq = ws;
 			double fs = solve_qp_support(Gs, gs, trg2, wq);
 			if (fs < f) ws = wq;
 			else fs = solve_qp(Gs, gs, trg2, ws, 200000, nullptr, spin, nullptr);   //singular: iterate
 			if (!(fs < f)) break;
-			w.setZero();
-			for (int i = 0; i < ns; i++) w(sup[i]) = ws(i);
+			std::fill(w.begin(), w.end(), 0.0);
+			for (int i = 0; i < ns; i++) w[sup[i]] = ws[i];
 			f = fs;
 			added += nadd;
-			gap = fw_gap(G * w, g, w);
+			gap = fw_gap(mv(G, w), g, w);
 		}
 		std::ostringstream os;
 		os << "minimiser: FISTA " << fista_its << " iterations, Frank-Wolfe gap " << fista_gap
@@ -2507,12 +2673,12 @@ void native_nrt(NboNrt& nrt, const NAOResult& nao, const NboLewis& lewis,
 		for (const ivec& m : member)
 			if (m.size() > 1) { orbits++; in_orbits += static_cast<int>(m.size()); }
 		if (orbits) {
-			MatrixXd Gr(no, no);
-			VectorXd gr(no);
+			dMatrix2 Gr(no, no);
+			vec gr(no);
 			for (int p = 0; p < no; p++) {
 				double s = 0.0;
-				for (const int i : member[p]) s += g(i);
-				gr(p) = s / static_cast<double>(member[p].size());
+				for (const int i : member[p]) s += g[i];
+				gr[p] = s / static_cast<double>(member[p].size());
 				for (int q = 0; q < no; q++) {
 					double t = 0.0;
 					for (const int i : member[p])
@@ -2520,7 +2686,7 @@ void native_nrt(NboNrt& nrt, const NAOResult& nao, const NboLewis& lewis,
 					Gr(p, q) = t / static_cast<double>(member[p].size() * member[q].size());
 				}
 			}
-			VectorXd u = VectorXd::Constant(no, 1.0 / static_cast<double>(no));
+			vec u = vec(no, 1.0 / static_cast<double>(no));
 			const double fu = solve_qp(Gr, gr, trg2, u, 200000, nullptr, spin, nullptr);
 			const double rise = std::sqrt(std::max(0.0, fu)) - std::sqrt(std::max(0.0, f));
 			//A rise means the orbits are no symmetry of this density; accepted within 1 % of D(w)
@@ -2532,9 +2698,9 @@ void native_nrt(NboNrt& nrt, const NAOResult& nao, const NboLewis& lewis,
 						for (const int i : member[p]) rr[p] = std::min(rr[p], moved(cands[i].topo));
 					fu_tie = tie_break(Gr, gr, trg2, u, rr, options.nrt_tie, spin, tie_note);
 				}
-				w.setZero();
+				std::fill(w.begin(), w.end(), 0.0);
 				for (int p = 0; p < no; p++)
-					for (const int i : member[p]) w(i) = u(p) / static_cast<double>(member[p].size());
+					for (const int i : member[p]) w[i] = u[p] / static_cast<double>(member[p].size());
 				f = fu_tie;
 				nrt.symmetry = std::to_string(orbits) + " graph-invariant orbit(s) covering " +
 							   std::to_string(in_orbits) + " structure(s), " + std::to_string(no) +
@@ -2569,18 +2735,18 @@ void native_nrt(NboNrt& nrt, const NAOResult& nao, const NboLewis& lewis,
 	//Topology units: electron pairs closed shell, single electrons per spin open shell
 	const double unit = scale / 2.0;
 	for (int i = 0; i < nc; i++) {
-		if (w(i) <= 0.0) continue;
+		if (w[i] <= 0.0) continue;
 		for (int a = 0; a < na; a++)
 			for (int b = a; b < na; b++)
-				bo[a][b] += unit * w(i) * cands[i].topo.at(a, b);
+				bo[a][b] += unit * w[i] * cands[i].topo.at(a, b);
 		//k-centre units as their fitted two-centre Lewis assignments (build_orbitals)
 		for (const std::array<double, 3>& e : cands[i].unit_bo) {
 			const int a = static_cast<int>(e[0]), b = static_cast<int>(e[1]);
-			if (a == b || bondable[a][b]) bo[std::min(a, b)][std::max(a, b)] += unit * w(i) * e[2];
+			if (a == b || bondable[a][b]) bo[std::min(a, b)][std::max(a, b)] += unit * w[i] * e[2];
 		}
 		for (const std::array<double, 3>& p : cands[i].polarity) {
 			const int a = static_cast<int>(p[0]), b = static_cast<int>(p[1]);
-			pol[std::min(a, b)][std::max(a, b)] += unit * w(i) * std::abs(p[2]);
+			pol[std::min(a, b)][std::max(a, b)] += unit * w[i] * std::abs(p[2]);
 		}
 	}
 	const auto pair_orbit = [&](const int a, const int b) {
@@ -2615,19 +2781,19 @@ void native_nrt(NboNrt& nrt, const NAOResult& nao, const NboLewis& lewis,
 	const double eps = 0.002001 * std::max(f, 0.0);
 	ivec nearw;
 	{
-		VectorXd Gw;
+		vec Gw;
 		gather_mv(G, w, Gw);
-		const VectorXd grad = 2.0 * (Gw - g);
-		const double level = grad.dot(w);
+		const vec grad = axpby(2.0, Gw, -2.0, g);
+		const double level = dotv(grad, w);
 		for (int i = 0; i < nc; i++)
-			if (w(i) > 0.0 || grad(i) - level <= eps) nearw.push_back(i);
+			if (w[i] > 0.0 || grad[i] - level <= eps) nearw.push_back(i);
 	}
 	const int nr = static_cast<int>(nearw.size());
-	MatrixXd Gn(nr, nr);
-	VectorXd gn(nr), wn(nr);
+	dMatrix2 Gn(nr, nr);
+	vec gn(nr), wn(nr);
 	for (int i = 0; i < nr; i++) {
-		gn(i) = g(nearw[i]);
-		wn(i) = w(nearw[i]);
+		gn[i] = g[nearw[i]];
+		wn[i] = w[nearw[i]];
 		for (int j = 0; j < nr; j++) Gn(i, j) = G(nearw[i], nearw[j]);
 	}
 	std::map<std::pair<int, int>, std::pair<double, double>> ranges;
@@ -2636,17 +2802,17 @@ void native_nrt(NboNrt& nrt, const NAOResult& nao, const NboLewis& lewis,
 		const std::set<std::pair<int, int>> orbit = pair_orbit(a, b);
 		const auto known = ranges.find(*orbit.begin());
 		if (known != ranges.end()) return known->second;
-		VectorXd t(nr);
+		vec t(nr);
 		for (int i = 0; i < nr; i++) {
-			t(i) = unit * cands[nearw[i]].topo.at(a, b);
+			t[i] = unit * cands[nearw[i]].topo.at(a, b);
 			for (const std::array<double, 3>& e : cands[nearw[i]].unit_bo)
-				if (std::minmax(static_cast<int>(e[0]), static_cast<int>(e[1])) == std::minmax(a, b)) t(i) += unit * e[2];
+				if (std::minmax(static_cast<int>(e[0]), static_cast<int>(e[1])) == std::minmax(a, b)) t[i] += unit * e[2];
 		}
 		double ext[2];
 		for (int s = 0; s < 2; s++) {
-			VectorXd x = wn, best = wn;
+			vec x = wn, best = wn;
 			const auto feasible = [&](const double mu) {
-				solve_qp(Gn, gn - (s ? -0.5 : 0.5) * mu * t, trg2, x, 3000, nullptr, spin, nullptr);
+				solve_qp(Gn, axpby(1.0, gn, -(s ? -0.5 : 0.5) * mu, t), trg2, x, 3000, nullptr, spin, nullptr);
 				return objective(Gn, gn, trg2, x) <= f + eps;
 			};
 			double lo = 0.0, hi = 1e-3;
@@ -2656,7 +2822,7 @@ void native_nrt(NboNrt& nrt, const NAOResult& nao, const NboLewis& lewis,
 				if (feasible(mid)) { best = x; lo = mid; }
 				else hi = mid;
 			}
-			ext[s] = t.dot(best);
+			ext[s] = dotv(t, best);
 		}
 		return ranges[*orbit.begin()] = { ext[0], ext[1] };
 	};
@@ -2705,20 +2871,20 @@ void native_nrt(NboNrt& nrt, const NAOResult& nao, const NboLewis& lewis,
 
 	ivec order;
 	for (int i = 0; i < nc; i++)
-		if (w(i) > options.nrt_weight_floor) order.push_back(i);
+		if (w[i] > options.nrt_weight_floor) order.push_back(i);
 	std::stable_sort(order.begin(), order.end(), [&](const int a, const int b) {
-		return w(a) > w(b);
+		return w[a] > w[b];
 	});
 	//reported parent = the leading structure, as NBO 7 does (ozone's zwitterion, nitromethane's classic form); of a
 	//degenerate lead the one nearest the hybrid. The nearest-hybrid structure anchors the walk only: reported, it picks
 	//the "middle" of a degenerate set (ozone's 1,3 long bond). The search's parent stays in the notes
-	const int head = order.empty() ? 0 : central(w(order[0]) - 5.0e-4);
+	const int head = order.empty() ? 0 : central(w[order[0]] - 5.0e-4);
 	const Topology& shown = cands[head].topo;
 	if (head != 0) {
 		nrt.parent_topo.back().matrix = shown.matrix();
 		nrt.parent_topo.back().multi = shown.mc;
-		nrt.notes.push_back("parent = the leading structure (" + std::to_string(100.0 * w(head)) + " %), " +
-							 change_string(shown, parent, Z) + " of the search parent (" + std::to_string(100.0 * w(0)) + " %)" +
+		nrt.notes.push_back("parent = the leading structure (" + std::to_string(100.0 * w[head]) + " %), " +
+							 change_string(shown, parent, Z) + " of the search parent (" + std::to_string(100.0 * w[0]) + " %)" +
 							 (switches ? ", walk anchor switched " + std::to_string(switches) + " time(s)" : std::string()));
 		log << "NRT" << (spin.empty() ? "" : " " + spin) << ": " << nrt.notes.back() << std::endl;
 	}
@@ -2728,8 +2894,8 @@ void native_nrt(NboNrt& nrt, const NAOResult& nao, const NboLewis& lewis,
 		x.structure = static_cast<int>(r) + 1;
 		x.idxres = i + 1;
 		x.spin = spin;
-		x.weight_percent = 100.0 * w(i);
-		x.weight_fraction = w(i);
+		x.weight_percent = 100.0 * w[i];
+		x.weight_fraction = w[i];
 		x.changes = change_string(cands[i].topo, shown, Z);
 		nrt.weights.push_back(x);
 		NboNrtCandidate c;
@@ -2743,7 +2909,7 @@ void native_nrt(NboNrt& nrt, const NAOResult& nao, const NboLewis& lewis,
 	}
 	//every structure tied for the leading weight
 	for (size_t r = 0; r < order.size(); r++) {
-		if (w(order[r]) < w(order[0]) - 5.0e-4) break;
+		if (w[order[r]] < w[order[0]] - 5.0e-4) break;
 		NboTopo t;
 		t.spin = spin;
 		t.matrix = cands[order[r]].topo.matrix();
@@ -2757,7 +2923,7 @@ void native_nrt(NboNrt& nrt, const NAOResult& nao, const NboLewis& lewis,
 	const double d_w = std::sqrt(std::max(0.0, f)), d_0 = std::sqrt(std::max(0.0, f0));
 	nrt.d_w = std::sqrt(nrt.d_w * nrt.d_w + d_w * d_w);
 	nrt.d_0 = std::sqrt(nrt.d_0 * nrt.d_0 + d_0 * d_0);
-	nrt.spin_d.push_back({ spin, nbo_units(d_0), nbo_units(d_w), 100.0 * w(head) });
+	nrt.spin_d.push_back({ spin, nbo_units(d_0), nbo_units(d_w), 100.0 * w[head] });
 	nrt.deloc_threshold_kcal = options.nrt_e2_kcal;
 	nrt.max_search_cycles = static_cast<int>(nrt.cycles.size());
 	nrt.initial_topo = nc;

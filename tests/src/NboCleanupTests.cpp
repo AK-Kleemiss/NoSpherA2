@@ -1,19 +1,39 @@
 #include "pch.h"
 
 #include "core/nbo/nbo.h"
-#include "core/nbo/nao_eigen.h"
 #include "core/base/constants.h"
 #include "core/wfn/wfn_class.h"
 
+#include <Eigen/Dense>
 #include <bit>
 #include <cstring>
 #include <random>
 
-//to_eigen / to_dmatrix of nao_eigen.h against frozen copies of the anonymous-namespace helpers they replace
-//(master d624d8c4: nbo.cpp, nrt.cpp's to_eigen is the same text, and nao.cpp), compared bit for bit.
+//to_eigen / to_dmatrix as nao_eigen.h had them (the NBO code no longer copies to Eigen, so the header is gone and the
+//pair lives on here) against frozen copies of the anonymous-namespace helpers they replaced (master d624d8c4: nbo.cpp,
+//nrt.cpp's to_eigen is the same text, and nao.cpp), compared bit for bit.
 
 namespace {
 	using Eigen::MatrixXd;
+	MatrixXd to_eigen(const dMatrix2& m)
+	{
+		const int r = static_cast<int>(m.extent(0)), c = static_cast<int>(m.extent(1));
+		MatrixXd out(r, c);
+		for (int i = 0; i < r; i++)
+			for (int j = 0; j < c; j++)
+				out(i, j) = m(i, j);
+		return out;
+	}
+
+	dMatrix2 to_dmatrix(const MatrixXd& m)
+	{
+		dMatrix2 out(m.rows(), m.cols());
+		for (int i = 0; i < m.rows(); i++)
+			for (int j = 0; j < m.cols(); j++)
+				out(i, j) = m(i, j);
+		return out;
+	}
+
 
 	MatrixXd to_eigen_nbo_master_ref(const dMatrix2& m)
 	{

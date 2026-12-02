@@ -59,21 +59,6 @@ namespace
 		return M;
 	}
 
-	double trace(const dMatrix2& M)
-	{
-		double t = 0.0;
-		for (size_t i = 0; i < M.extent(0); i++) t += M(i, i);
-		return t;
-	}
-
-	//squared Frobenius norm
-	double frob2(const dMatrix2& M)
-	{
-		double s = 0.0;
-		for (size_t i = 0; i < M.size(); i++) s += M.data()[i] * M.data()[i];
-		return s;
-	}
-
 	//body of a $SECTION between the keyword and $END
 	std::string section_body(const std::string& text, const std::string& name)
 	{

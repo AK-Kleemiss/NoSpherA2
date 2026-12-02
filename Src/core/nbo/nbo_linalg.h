@@ -109,6 +109,43 @@ namespace nbo_la
 		return a;
 	}
 
+	inline double trace(const dMatrix2 &a)
+	{
+		double t = 0.0;
+		for (size_t i = 0; i < std::min(a.extent(0), a.extent(1)); i++) t += a(i, i);
+		return t;
+	}
+
+	//squared Frobenius norm
+	inline double frob2(const dMatrix2 &a)
+	{
+		double s = 0.0;
+		for (size_t i = 0; i < a.size(); i++) s += a.data()[i] * a.data()[i];
+		return s;
+	}
+
+	//Tr(v^T m v)
+	inline double trace_congruence(const dMatrix2 &v, const dMatrix2 &m)
+	{
+		const dMatrix2 mv_ = mm(m, v);
+		double t = 0.0;
+		for (size_t i = 0; i < v.size(); i++) t += v.data()[i] * mv_.data()[i];
+		return t;
+	}
+
+	//a x + b y
+	inline vec axpby(const double a, const vec &x, const double b, const vec &y)
+	{
+		vec r(x.size());
+		for (size_t i = 0; i < x.size(); i++) r[i] = a * x[i] + b * y[i];
+		return r;
+	}
+
+	inline long count_above(const vec &x, const double cut)
+	{
+		return static_cast<long>(std::count_if(x.begin(), x.end(), [&](const double e) { return e > cut; }));
+	}
+
 	inline double dotv(const vec &a, const vec &b)
 	{
 		double s = 0.0;
@@ -118,29 +155,60 @@ namespace nbo_la
 	inline double norm2(const vec &a) { return dotv(a, a); }
 	inline double norm(const vec &a) { return std::sqrt(dotv(a, a)); }
 
+	//dsyev on the n x n symmetric a, row-major, upper triangle: w ascending; with vectors, eigenvector k in column k of a
+	inline int dsyev_row_major(const bool vectors, int n, double *a, double *w)
+	{
+		int info = 0;
+#if defined(__APPLE__)
+		//column-major: the symmetric input reads the same, the eigenvectors come back transposed
+		char jobz = vectors ? 'V' : 'N', uplo = 'L';
+		int lwork = -1;
+		double work_query = 0.0;
+		dsyev_(&jobz, &uplo, &n, a, &n, w, &work_query, &lwork, &info);
+		lwork = static_cast<int>(work_query);
+		vec work(std::max(1, lwork));
+		if (info == 0) dsyev_(&jobz, &uplo, &n, a, &n, w, work.data(), &lwork, &info);
+		if (info == 0 && vectors)
+			for (int i = 0; i < n; i++)
+				for (int j = i + 1; j < n; j++) std::swap(a[i * n + j], a[j * n + i]);
+#else
+		info = static_cast<int>(LAPACKE_dsyev(LAPACK_ROW_MAJOR, vectors ? 'V' : 'N', 'U', n, a, n, w));
+#endif
+		return info;
+	}
+
 	//Symmetric eigendecomposition (dsyev): w ascending, eigenvector k in column k of v. a is read, not changed.
 	//Returns false if dsyev did not converge.
 	inline bool sym_eig(const dMatrix2 &a, vec &w, dMatrix2 &v)
 	{
 		const int n = nrows(a);
 		w.assign(n, 0.0);
-		v = dMatrix2(n, n);
-		if (n == 0) return true;
-		vec A(a.data(), a.data() + static_cast<size_t>(n) * n);
-		if (!try_make_Eigenvalues(A, w)) return false;
-		std::copy(A.begin(), A.end(), v.data());
-		return true;
+		v = a;
+		return n == 0 || dsyev_row_major(true, n, v.data(), w.data()) == 0;
 	}
 
-	//Eigenvalues only, ascending
+	//The spectrum alone, ascending
 	inline vec sym_eigvals(const dMatrix2 &a)
 	{
 		const int n = nrows(a);
 		vec w(n, 0.0);
 		if (n == 0) return w;
-		vec A(a.data(), a.data() + static_cast<size_t>(n) * n);
-		make_Eigenvalues(A, w);
+		dMatrix2 A = a;
+		const int info = dsyev_row_major(false, n, A.data(), w.data());
+		err_checkf(info == 0, "nbo_la::sym_eigvals: dsyev returned " + std::to_string(info), std::cout);
 		return w;
+	}
+
+	//min ||a x - b||_2 by SVD (dgelsd), the minimum-norm solution for a rank-deficient a; b is rows(a) x m
+	inline dMatrix2 lstsq(const dMatrix2 &a, const dMatrix2 &b, const double rcond = -1.0)
+	{
+		const size_t m = a.extent(0), n = a.extent(1), r = b.extent(1);
+		dMatrix2 x(n, r);
+		if (m == 0 || n == 0 || r == 0) return x;
+		const vec A(a.data(), a.data() + m * n), Bv(b.data(), b.data() + m * r);
+		const vec xs = solve_least_squares_min_norm(A, m, n, Bv, r, rcond);
+		std::copy(xs.begin(), xs.end(), x.data());
+		return x;
 	}
 
 	//v diag(f(w)) v^T
