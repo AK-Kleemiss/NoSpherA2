@@ -497,7 +497,8 @@ void AtomGrid::get_grid(const int num_centers,
 	double grid_aw[],
 	double grid_becke_w[],
 	double grid_TFVC_w[],
-	const vec &chi) const
+	const vec &chi,
+	const bool tfvc_only) const
 {
 
 	if (num_centers > 1) {
@@ -526,6 +527,14 @@ void AtomGrid::get_grid(const int num_centers,
 				grid_y_bohr[ipoint] = atom_grid_y_bohr_[ipoint] + y_coordinates_bohr[center_index];
 				grid_z_bohr[ipoint] = atom_grid_z_bohr_[ipoint] + z_coordinates_bohr[center_index];
 				temp = atom_grid_w_[ipoint];
+				if (tfvc_only) {
+					//A TFVC partition never reads the Becke column, which costs as much again
+					grid_becke_w[ipoint] = 0.0;
+					grid_TFVC_w[ipoint] = temp * get_tfvc_weight(num_centers, x_coordinates_bohr, y_coordinates_bohr, z_coordinates_bohr, center_index,
+						grid_x_bohr[ipoint], grid_y_bohr[ipoint], grid_z_bohr[ipoint], pa_tv, pa_b, chi, dist_ab.data());
+					grid_aw[ipoint] = temp;
+					continue;
+				}
 				result_weights = get_integration_weights(
 					num_centers,
 					proton_charges,

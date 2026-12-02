@@ -643,6 +643,7 @@ void GridManager::generateIntegrationGrids(const WFN &wave, const cell &unit_cel
 	const bool mbis = config_.partition_type == PartitionType::MBIS || config_.partition_type == PartitionType::EMBIS;
 	const bool becke = (config_.partition_type != PartitionType::Hirshfeld && !(mbis && tuning("NOS_MBIS_BECKE") == nullptr)) || config_.debug || config_.all_charges;
 	const int weight_centers = becke ? total_atoms : 1;
+	const bool tfvc_only = config_.partition_type == PartitionType::TFVC && !config_.debug && !config_.all_charges;
 	//One line per atom on either path, so the debug file does not depend on where the weights ran
 	const auto log_grid = [&](const int i) {
 		if (config_.debug) file << "Generated grid for atom " << i + 1 << "/" << num_atoms_with_grids
@@ -719,7 +720,8 @@ void GridManager::generateIntegrationGrids(const WFN &wave, const cell &unit_cel
 			(*grid)[i][GridData::GridIndex::WEIGHT].data(),
 			(*grid)[i][GridData::GridIndex::BECKE_WEIGHT].data(),
 			(*grid)[i][GridData::GridIndex::TFVC_WEIGHT].data(),
-			chi_matrix
+			chi_matrix,
+			tfvc_only
 		);
 		log_grid(i);
 	}
