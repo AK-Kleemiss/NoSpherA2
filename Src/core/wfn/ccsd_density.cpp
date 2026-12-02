@@ -4,7 +4,7 @@
 #include "basis_set.h"
 #include "wfn_class.h"
 #include "wfn_dusk.h"
-#include "dusk_scf.h"
+#include "nos_math.h"
 #include "fchk.h"
 #include <dusk/ecp.hpp>
 #include <dusk/io.hpp>
@@ -44,15 +44,19 @@ static dusk::Wavefunction natural_orbitals(const dusk::Wavefunction& hf, const s
 	err_checkf(hf.nmo == hf.nbf, "-occ: the basis is linearly dependent (" + std::to_string(hf.nmo) + " of " + std::to_string(hf.nbf) + " orbitals kept), its natural orbitals are not written", log);
 	dusk::Wavefunction w = hf;
 	const int n = static_cast<int>(w.nbf);
-	const Mat Sm = eigen_view(S);
+	const dMatrix2 Sm = reshape<dMatrix2>(S.a, Shape2D(n, n));
 	for (int s = 0; s < (w.unrestricted ? 2 : 1); s++) {
-		const Mat P = w.unrestricted ? Mat(eigen_view(D[s])) : Mat(eigen_view(D[0]) + eigen_view(D[1]));
-		const Eigen::GeneralizedSelfAdjointEigenSolver<Mat> es(Sm * P * Sm, Sm);
+		dMatrix2 P = reshape<dMatrix2>(D[w.unrestricted ? s : 0].a, Shape2D(n, n));
+		if (!w.unrestricted)
+			for (size_t i = 0; i < P.size(); i++) P.data()[i] += D[1].a[i];
+		//S P S c = occ S c, eigenvectors as columns of the row-major SPS, ascending
+		vec SPS = dot<dMatrix2>(Sm, dot<dMatrix2>(P, Sm)).container(), Sc = S.a, occ(n);
+		err_checkf(try_make_generalized_Eigenvalues(SPS, Sc, occ), "-occ: the natural orbital eigenproblem could not be solved", log);
 		w.C[s] = dusk::Matrix(n, n);
 		occupations[s].resize(n);
 		for (int k = 0; k < n; k++) {
-			occupations[s][k] = es.eigenvalues()(n - 1 - k);
-			for (int i = 0; i < n; i++) w.C[s](i, k) = es.eigenvectors()(i, n - 1 - k);
+			occupations[s][k] = occ[n - 1 - k];
+			for (int i = 0; i < n; i++) w.C[s](i, k) = SPS[size_t(i) * n + n - 1 - k];
 		}
 		w.eps[s] = occupations[s];
 		w.D[s] = D[s];

@@ -7,7 +7,7 @@
 #include "GTO_ion_delta_coefs.h"
 #include "ECPs_corrections.h"
 #include "constants.h"
-#include <Eigen/Dense>
+#include "nos_math.h"
 
 // Optimized integer power function for small exponents
 // This is much faster than std::pow for integer exponents
@@ -925,8 +925,7 @@ namespace
 	{
 		const int m = n_s + n_r;
 		const double ds = s_max / (n_s - 1), dlnr = std::log(r_max / r_min) / (n_r - 1);
-		Eigen::MatrixXd A(m, n - 1);
-		Eigen::VectorXd y(m);
+		vec A(static_cast<size_t>(m) * (n - 1)), y(m); //A row-major m x (n - 1)
 		vec row(n);
 		for (int j = 0; j < m; j++) {
 			double target;
@@ -940,17 +939,15 @@ namespace
 				for (int i = 0; i < n; i++) row[i] = w * std::pow(fit_exponent(i) / constants::PI, 1.5) * std::exp(-fit_exponent(i) * r * r);
 				target = w * rho[j - n_s];
 			}
-			for (int i = 0; i < n - 1; i++) A(j, i) = row[i] - row[n - 1];
-			y(j) = target - row[n - 1] * f[0];
+			for (int i = 0; i < n - 1; i++) A[static_cast<size_t>(j) * (n - 1) + i] = row[i] - row[n - 1];
+			y[j] = target - row[n - 1] * f[0];
 		}
-		Eigen::BDCSVD<Eigen::MatrixXd> svd(A, Eigen::ComputeThinU | Eigen::ComputeThinV);
-		svd.setThreshold(1e-13);
-		const Eigen::VectorXd x = svd.solve(y);
+		const vec x = solve_least_squares_min_norm(A, m, n - 1, y, 1, 1e-13);
 		vec N(n);
 		N[n - 1] = f[0];
 		for (int i = 0; i < n - 1; i++) {
-			N[i] = x(i);
-			N[n - 1] -= x(i);
+			N[i] = x[i];
+			N[n - 1] -= x[i];
 		}
 		return N;
 	}
