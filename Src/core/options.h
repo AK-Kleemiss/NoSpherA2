@@ -299,7 +299,7 @@ struct options
 	//a run uses depends on the card, so neither path can be pinned. -gpu_fp64 wins if both
 	//are given, the accurate path being the safer thing to fall back to.
 	bool gpu_fp32 = false;
-	//-no_gpu_itensor keeps the XCW grid GEMMs on the CPU (the Fock build is DUSK's, on the CPU). On by
+	//-no_gpu_itensor keeps the XCW grid GEMMs and the XCW J/K build (dusk_solver::use_device_jk) on the CPU. On by
 	//default: it moves the total energy only in the tenth significant figure. Read together with
 	//use_gpu, so -no_gpu turns it off as well.
 	bool gpu_itensor = true;

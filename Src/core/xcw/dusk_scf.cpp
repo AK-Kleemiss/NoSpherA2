@@ -1,6 +1,10 @@
 #include "pch.h"
 #include "dusk_scf.h"
 #include "dense_la.h"
+#include "eri_jk.h"
+#if defined(NOSPHERA2_USE_GPU) || defined(NOSPHERA2_USE_METAL)
+#include "itensor_gpu.h"
+#endif
 
 dusk::Matrix to_dusk(const dMatrix2& A) {
 	dusk::Matrix M(A.extent(0), A.extent(1));
@@ -94,6 +98,62 @@ dusk_solver::dusk_solver(dusk::Input in_, XCW_log_writer& writer, SCF_coupling& 
 		writer_->v = { i.iteration, xcw->lambda, f.criterion, f.GooF2, f.R1, i.energy - penalty, penalty, i.energy, f.criterion_all, f.R1_all, 0.0, false, f.wR2, f.wR2_all };
 		writer_->iteration_line();
 		});
+}
+
+void dusk_solver::use_device_jk(const bite::Basis& ao, const bool allowed, const bool console) {
+	release_device_jk();
+	const dusk::Options& o = in.options;
+	std::string method = o.method;
+	for (char& c : method) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+	std::string why;
+	std::ostringstream what;
+	if (!allowed) why = "the device is switched off";
+	else if (o.jk == dusk::JKMethod::RI || (o.jk == dusk::JKMethod::Auto && !in.aux_basis.empty())) why = "density fitting";
+	else if (method != "hf") why = "method " + o.method + " (the device path is Hartree-Fock only)";
+	else {
+#if defined(NOSPHERA2_USE_GPU) || defined(NOSPHERA2_USE_METAL)
+		const auto t0 = std::chrono::steady_clock::now();
+		packed_eri E;
+		E.screen(ao, o.integral_threshold);
+		const double mb = E.bytes() / 1048576.0;
+		if (mb > o.memory_mb) why = "the integrals (" + std::to_string(static_cast<long long>(mb)) + " MB) exceed memory_mb";
+		else {
+			E.fill(ao, o.integral_threshold);
+			device_jk_ = eri_gpu_hold(E.v.data(), E.n, E.npairs(), E.pa.data(), E.pb.data(), E.first.data(), E.idx.data());
+			if (!device_jk_) why = "no device, an APU without fast fp64, or the integrals too large for the device";
+		}
+		if (device_jk_) {
+			scf.set_jk_builder(jk_callback([](const double* D, double* J, double* K) {
+				if (!eri_gpu_JK(D, J, K)) throw std::runtime_error("XCW: the J/K build on the device failed");
+				}, E.n));
+			what << std::fixed << std::setprecision(1) << mb << " MB of two-electron integrals over " << E.npairs() << " of "
+				<< (size_t)E.n * (E.n + 1) / 2 << " basis-function pairs, computed and uploaded in "
+				<< std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() << " s";
+		}
+#else
+		why = "a build without GPU support";
+#endif
+	}
+	const std::string line = device_jk_ ? "XCW J/K builder: device (" + what.str() + ")" : "XCW J/K builder: dusk (" + why + ")";
+	writer_->log << line << std::endl;
+#if defined(NOSPHERA2_USE_GPU) || defined(NOSPHERA2_USE_METAL)
+	if (console && allowed) std::cerr << "GPU in use: XCW J/K on " << (device_jk_ ? "the device" : "the CPU - " + why) << std::endl;
+#else
+	(void)console;
+#endif
+}
+
+void dusk_solver::release_device_jk() {
+	if (!device_jk_) return;
+#if defined(NOSPHERA2_USE_GPU) || defined(NOSPHERA2_USE_METAL)
+	eri_gpu_release();
+#endif
+	scf.set_jk_builder({});
+	device_jk_ = false;
+}
+
+dusk_solver::~dusk_solver() {
+	release_device_jk();
 }
 
 bool dusk_solver::run(const double lambda, dusk::Wavefunction& wfn, const bool use_guess) {

@@ -360,7 +360,7 @@ void computeRho(const Int3C op, const Int_Params& orb, const Int_Params& aux, co
 							}
 						}
 						const bite::ShellView vp = xb.shell(P);
-						const std::span<const double> blk = coulomb ? e.coulomb(va, vb, vp) : e.overlap(va, vb, vp);
+						const std::span<const double> blk = coulomb ? e.coulomb(va, vb, vp) : e.overlap_3c(va, vb, vp);
 						for (int k = 0; k < dp; k++) {
 							double sum = 0.0;
 							for (int j = 0; j < db; j++)
