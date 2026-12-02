@@ -1,5 +1,4 @@
 #include "pch.h"
-#include <execution>
 #include "nos_math.h"
 
 #if defined(__APPLE__)
@@ -77,13 +76,16 @@ dMatrix2 elementWiseExponentiation(dMatrix2& matrix, double exponent)
 	vec result(matrix.size(), 0.0);
 	dMatrix2 result_m = reshape<dMatrix2>(result, Shape2D({ matrix.extent(0), matrix.extent(1) }));
 
-#if defined(__APPLE__) || defined(__ANDROID__) // libc++ has no std::execution::par
-	std::transform(matrix.container().begin(), matrix.container().end(), result_m.data(), [exponent](double val)
-		{ return std::pow(val, exponent); });
-#else
-	std::transform(std::execution::par, matrix.container().begin(), matrix.container().end(), result_m.data(), [exponent](double val)
-		{ return std::pow(val, exponent); });
-#endif
+	// OpenMP, not std::execution::par: with libstdc++ that policy runs on the TBB backend as soon as
+	// <tbb/tbb.h> is on the include path (the micromamba env's include directory, MKL's), which left
+	// undefined tbb:: symbols in NoSpherA2Core and a second thread pool next to libiomp5. Inside the
+	// callers' parallel regions (SALTED kernels) the nested region runs serially.
+	const double* in = matrix.container().data();
+	double* out = result_m.data();
+	const long long n = static_cast<long long>(matrix.container().size());
+#pragma omp parallel for if (n > 4096)
+	for (long long i = 0; i < n; ++i)
+		out[i] = std::pow(in[i], exponent);
 
 	return result_m;
 }

@@ -736,6 +736,13 @@ if(APPLE)
 elseif(NOSPHERA2_OPENBLAS)
     set(BITE_BLAS NONE CACHE STRING "" FORCE)
     set(BITE_OPENMP SYSTEM CACHE STRING "" FORCE)
+elseif(NOT WIN32)
+    # Linux x86-64: bite's defaults there are BITE_BLAS=NONE (DUSK then wants OpenBLAS) and the
+    # compiler's libomp. Take the MKL::MKL found above and its libiomp5 (OMP_LIBRARY) instead, as on
+    # Windows, so the process holds one MKL and one OpenMP runtime. Windows keeps bite's defaults,
+    # which already are MKL + IOMP.
+    set(BITE_BLAS MKL CACHE STRING "" FORCE)
+    set(BITE_OPENMP IOMP CACHE STRING "" FORCE)
 endif()
 add_subdirectory(bite "${CMAKE_BINARY_DIR}/_deps/bite" EXCLUDE_FROM_ALL)
 add_subdirectory(dusk "${CMAKE_BINARY_DIR}/_deps/dusk" EXCLUDE_FROM_ALL)
