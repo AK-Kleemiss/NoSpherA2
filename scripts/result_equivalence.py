@@ -25,15 +25,11 @@ MASKS = [
 	(re.compile(rb'(<clock>\s+\()[0-9.]+%%\)'), rb'\1<p>)'),
 ]
 
-# occ's SCF iteration table: iter, energy, dE, commutator, seconds - only the seconds column is masked
-OCC_ITER = re.compile(rb'(?m)^(\s*\d+\s+-?\d+\.\d{6,}\s+-?[\d.]+e[-+]\d+\s+-?[\d.]+e[-+]\d+\s+)[\d.]+e[-+]\d+(\s*)$')
-
 # timing fields of the NBO json report ("nao_seconds": 0.12) - only the value is masked
 JSON_T = re.compile(rb'("[A-Za-z0-9_]*seconds"\s*:\s*)[-+0-9.eE]+')
 JSON_TO = re.compile(rb'("seconds"\s*:\s*\{)[^{}]*\}')
 
 def mask(data):
-	data = OCC_ITER.sub(rb'\1<t>\2', data)
 	for rx, rep in MASKS:
 		data = rx.sub(rep, data)
 	return data
@@ -97,7 +93,7 @@ def snapshot(root):
 	return {str(p.relative_to(root)).replace('\\', '/'): (st.st_size, st.st_mtime_ns)
 		for p in root.rglob('*') if p.is_file() for st in [p.stat()]}
 
-def run_group(repo, exe, out, dirname, group, cpus, timeout, occ_threads):
+def run_group(repo, exe, out, dirname, group, cpus, timeout):
 	root = out / 'work' / dirname.replace('/', '_')
 	if root.exists():
 		shutil.rmtree(root)
@@ -112,15 +108,8 @@ def run_group(repo, exe, out, dirname, group, cpus, timeout, occ_threads):
 			dst = root / f
 			dst.parent.mkdir(parents=True, exist_ok=True)
 			shutil.copy2(repo / f, dst)
-	if occ_threads:
-		# occ takes its thread count from the input file, not from -cpus
-		for t in (root / 'tests').rglob('*.toml'):
-			txt = t.read_text(encoding='utf-8')
-			new = re.sub(r'(?m)^threads\s*=\s*\d+', f'threads = {occ_threads}', txt)
-			if new != txt:
-				t.write_text(new, encoding='utf-8')
 	places = [(root, b'<root>'), (Path(exe).parent, b'<exe>')]
-	env = dict(os.environ, OCC_DATA_PATH=str(repo / 'occ' / 'share'))
+	env = dict(os.environ)
 	res = {}
 	cwd = root / 'tests' / dirname
 	for c in group:
@@ -156,7 +145,7 @@ def cmd_run(a):
 	manifest = {}
 	order = sorted(groups, key=lambda d: -len(groups[d]))
 	with cf.ThreadPoolExecutor(a.jobs) as ex:
-		futs = {ex.submit(run_group, repo, exe, out, d, groups[d], a.cpus, a.timeout, a.occ_threads): d for d in order}
+		futs = {ex.submit(run_group, repo, exe, out, d, groups[d], a.cpus, a.timeout): d for d in order}
 		for f in cf.as_completed(futs):
 			r = f.result()
 			manifest.update(r)
@@ -236,14 +225,13 @@ if __name__ == '__main__':
 	sp = ap.add_subparsers(dest='cmd', required=True)
 	r = sp.add_parser('run')
 	r.add_argument('--exe', required=True)
-	r.add_argument('--repo', required=True, help='checkout whose tests/ and occ/share are the inputs')
+	r.add_argument('--repo', required=True, help='checkout whose tests/ are the inputs')
 	r.add_argument('--out', required=True)
 	r.add_argument('--cpus', type=int, default=0, help='prepend -cpus N (0: leave the default)')
 	r.add_argument('--jobs', type=int, default=4)
 	r.add_argument('--full', action='store_true', help='include the full = true cases')
 	r.add_argument('--cases', default='', help='comma-separated subset')
 	r.add_argument('--timeout', type=int, default=7200)
-	r.add_argument('--occ-threads', type=int, default=0, help='rewrite threads = N in the copied occ input files')
 	r.add_argument('--extra-file', default='', help='extra cases toml instead of result_equivalence_extra_cases.toml beside this script')
 	r.add_argument('--plan', default='', help='case plan from the plan command (no git, no tomllib needed)')
 	r.add_argument('--keep', action='store_true', help='keep the work directories')
