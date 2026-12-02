@@ -3104,6 +3104,32 @@ TEST(SaltedChargeCorrectionTests, SaltedCoefsTakesTheCharge)
 	std::filesystem::remove_all(dir);
 }
 
+// -interaction_energy A qA B: A is corrected to its charge, B without one to neutral
+TEST(SaltedChargeCorrectionTests, InteractionEnergyTakesTheChargeAfterEachMolecule)
+{
+	equicomb_set_gpu(false);
+	const auto root = nos_test_repo_root() / "tests";
+	const auto dir = tmp_path("ie_charge"), previous = std::filesystem::current_path();
+	std::filesystem::remove_all(dir);
+	std::filesystem::create_directories(dir);
+	{ std::ofstream out(dir / "b.xyz"); out << "3\nb\nO 3.066334 0.0 0.003701\nH 2.473617 -0.769327 -0.029366\nH 2.473617 0.769327 -0.029366\n"; }
+	std::filesystem::current_path(dir);
+	svec args = { "NoSpherA2", "-no_gpu_salted", "-SALTED", (root / "SALTED" / "Model").string(), "-interaction_energy",
+		(root / "reading_SALTED" / "water_monomer.xyz").string(), "-1", (dir / "b.xyz").string() };
+	std::vector<char*> argv;
+	for (std::string& a : args) argv.push_back(a.data());
+	EXPECT_EQ(run_app(static_cast<int>(argv.size()), argv.data()), 0);
+	std::filesystem::current_path(previous);
+	std::ifstream log(dir / "NoSpherA2.log");
+	const std::string out((std::istreambuf_iterator<char>(log)), std::istreambuf_iterator<char>());
+	log.close();
+	const size_t a = out.find("-> 11.0000 electrons"), b = out.find("-> 10.0000 electrons");
+	EXPECT_NE(a, std::string::npos) << out;
+	EXPECT_NE(b, std::string::npos) << out;
+	EXPECT_LT(a, b) << out;
+	std::filesystem::remove_all(dir);
+}
+
 namespace
 {
 	// run_app() in a directory of its own, so these runs share no log with the toml cases

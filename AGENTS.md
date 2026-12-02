@@ -311,6 +311,8 @@ alternative is one flag away in each case.
 
 ## Current Validation Notes
 
+As of 2026-12-02 (interaction-energy charges), `-interaction_energy <A> [<qA>] <B> [<qB>]` and the `molecule <structure> [<charge>] [<coef.npy>]` lines of `-interaction_energies` take an optional net charge per molecule (0 for an .xyz without one), to which their SALTED prediction is now corrected; two tests are new. `ctest` on the `release-windows-tests` build reports **1515 passed, 0 failed, 12 skipped** (2 disabled) of 1529. See `UNIT_TESTS_STATUS.md`.
+
 As of 2026-12-01 (SALTED charge correction), every SALTED prediction is shifted in its l = 0 coefficients to the exact electron
 count (SALTED's `charge_correction: population`, without its wrong-sign shift of a negative population; `-no_salted_charge_correction`
 turns it off); seven `SaltedChargeCorrectionTests` and `TomlIntegrationTests.SaltedNoChargeCorrection` are new and four SALTED goldens were

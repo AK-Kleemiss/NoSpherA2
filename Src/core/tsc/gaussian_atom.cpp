@@ -49,11 +49,7 @@ namespace {
 		}
 		else if (opt.SALTED) {
 			err_checkf(!opt.salted_model_dir.empty(), "No SALTED model directory specified! Use -SALTED <model-dir> BEFORE the interaction energy flag", std::cout);
-			//the molecules come without a charge and the callers round it from the prediction: no charge correction
-			const bool cc = opt.salted_charge_correction;
-			opt.salted_charge_correction = false;
 			SALTEDPredictor SP(wavy, opt);
-			opt.salted_charge_correction = cc;
 			if (!SP.basis_set_loaded()) load_basis_into_WFN(SP.wavy, BasisSetLibrary::get_basis_set(SP.get_dfbasis_name()));
 			coef = SP.gen_SALTED_densities();
 			err_checkf(SP.wavy.get_ncen() == wavy.get_ncen(), "The SALTED model does not cover every atom of " + wavy.get_path().string(), std::cout);
