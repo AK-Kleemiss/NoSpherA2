@@ -131,14 +131,11 @@ def add_file(zf: zipfile.ZipFile, path: str, arcname: str, executable: bool = Fa
 
 
 def add_dir_to_zip(zf: zipfile.ZipFile, src_dir: str, arc_prefix: str = "", skip_tests: bool = False,
-                   skip_top_dirs=(), exec_no_ext: bool = False) -> int:
+                   exec_no_ext: bool = False) -> int:
     """Add every file under src_dir into zf. Returns number of files added.
-    skip_top_dirs: names of direct sub-directories of src_dir to leave out.
     exec_no_ext: store files without an extension (unix executables) as 0755."""
     count = 0
     for root, dirs, files in os.walk(src_dir):
-        if root == src_dir:
-            dirs[:] = [d for d in dirs if d not in skip_top_dirs]
         for fname in files:
             if skip_tests and _is_test_file(fname):
                 continue
