@@ -1,7 +1,7 @@
 #include "pch.h"
 #include "tuning.h"
 #include "nao.h"
-#include "nao_eigen.h"
+#include "nbo_linalg.h"
 #include "wfn_class.h"
 #include "integration_params.h"
 #include "gto_integrals.h"
@@ -10,24 +10,21 @@
 #include "citations.h"
 #include "convenience.h"
 
-#include <Eigen/Dense>
-
-using Eigen::MatrixXd;
-using Eigen::VectorXd;
+using namespace nbo_la;
 
 namespace
 {
 	//M^p for a symmetric PSD M. For p < 0 eigenvalues below rel_floor * max are dropped (pseudo-inverse),
 	//so a near-linear dependence cannot blow the transform up.
-	MatrixXd sym_power(const MatrixXd &M, const double p, const double rel_floor = 1e-10)
+	dMatrix2 sym_power(const dMatrix2 &M, const double p, const double rel_floor = 1e-10)
 	{
-		Eigen::SelfAdjointEigenSolver<MatrixXd> es(M);
-		VectorXd w = es.eigenvalues();
-		const double cut = rel_floor * std::max(w.maxCoeff(), 1e-300);
-		VectorXd f(w.size());
-		for (int i = 0; i < w.size(); i++)
-			f(i) = (w(i) > cut) ? std::pow(w(i), p) : (p < 0.0 ? 0.0 : std::pow(std::max(w(i), 0.0), p));
-		return es.eigenvectors() * f.asDiagonal() * es.eigenvectors().transpose();
+		vec w;
+		dMatrix2 V;
+		sym_eig(M, w, V);
+		const double cut = rel_floor * std::max(w.empty() ? -1e300 : w.back(), 1e-300);
+		return sym_function(w, V, [&](const double x) {
+			return (x > cut) ? std::pow(x, p) : (p < 0.0 ? 0.0 : std::pow(std::max(x, 0.0), p));
+		});
 	}
 
 	//Diagnostic switches, -tune NAME; off by default and for "0".
@@ -39,19 +36,19 @@ namespace
 
 	//T = W (W S W)^-1/2 (Reed/Weinhold): S^-1/2 for equal weights; strongly occupied orbitals keep their
 	//shape while the diffuse ones absorb the orthogonalisation tails.
-	MatrixXd owso(const MatrixXd &S, const VectorXd &weights)
+	dMatrix2 owso(const dMatrix2 &S, const vec &weights)
 	{
-		VectorXd w = weights;
+		vec w = weights;
 		//ponytail: relative floor on the weights; Rydberg occupancies span decades and make W S W singular.
 		//Drop it only if a case shows the clamping matters.
-		const double wmax = std::max(w.maxCoeff(), 1e-300);
-		for (int i = 0; i < w.size(); i++)
-			w(i) = std::max(w(i), 1e-6 * wmax);
-		const MatrixXd WSW = w.asDiagonal() * S * w.asDiagonal();
+		const double wmax = std::max(*std::max_element(w.begin(), w.end()), 1e-300);
+		for (size_t i = 0; i < w.size(); i++)
+			w[i] = std::max(w[i], 1e-6 * wmax);
+		const dMatrix2 WSW = scale_cols(scale_rows(S, w), w);
 		//W S W carries the weights squared, so its spectrum spans (wmin/wmax)^2 even for a well-conditioned S;
 		//a fixed relative floor would delete the smallest-weight columns, so the floor scales with the weights.
-		const double s = w.minCoeff() / wmax;
-		return w.asDiagonal() * sym_power(WSW, -0.5, 1e-10 * s * s);
+		const double s = *std::min_element(w.begin(), w.end()) / wmax;
+		return scale_rows(sym_power(WSW, -0.5, 1e-10 * s * s), w);
 	}
 
 	int period_of(const int Z)
@@ -96,17 +93,17 @@ namespace
 	}
 
 	//One writer for both dumps, so the comparison script sees a single line format.
-	void dump_c_matrix(const char *tag, const MatrixXd &C, const std::vector<NAO> &orbitals,
-					   const VectorXd &occ)
+	void dump_c_matrix(const char *tag, const dMatrix2 &C, const std::vector<NAO> &orbitals,
+					   const vec &occ)
 	{
-		const int nao = static_cast<int>(C.rows());
+		const int nao = nrows(C);
 		std::cout << tag << " index atom l m shell class occ coefficients[" << nao << "]"
 				  << std::endl;
 		for (int i = 0; i < nao; i++) {
 			const NAO &o = orbitals[i];
 			std::cout << tag << " " << i << " " << o.atom << " " << o.l << " " << o.m << " "
 					  << o.shell << " " << static_cast<int>(o.type) << " " << std::setprecision(10)
-					  << std::fixed << occ(i);
+					  << std::fixed << occ[i];
 			for (int k = 0; k < nao; k++) std::cout << " " << C(k, i);
 			std::cout << std::endl;
 		}
@@ -195,8 +192,8 @@ NAOResult build_naos(const dMatrix2 &P_in, const dMatrix2 &S_in, const std::vect
 				   std::to_string(P_in.extent(0)) + "/" + std::to_string(S_in.extent(0)) + " vs " +
 				   std::to_string(nao) + ")",
 			   std::cout);
-	const MatrixXd P = to_eigen(P_in), S = to_eigen(S_in);
-	const MatrixXd SPS = S * P * S;
+	const dMatrix2 &P = P_in, &S = S_in;
+	const dMatrix2 SPS = mm(S, mm(P, S));
 
 	//index lists per (atom, l) group, split by shell and by m
 	struct Group {
@@ -215,8 +212,8 @@ NAOResult build_naos(const dMatrix2 &P_in, const dMatrix2 &S_in, const std::vect
 	//1. pre-NAOs: within each (atom, l), solve the m-averaged (S P S)c = w S c.
 	//NAO_PRENAO_NET selects the net-density diagnostic.
 	const bool prenao_net = nao_knob("NAO_PRENAO_NET");
-	MatrixXd C = MatrixXd::Zero(nao, nao);
-	VectorXd pre_occ = VectorXd::Zero(nao);
+	dMatrix2 C(nao, nao);
+	vec pre_occ(nao, 0.0);
 	std::vector<NAO> orbitals(static_cast<size_t>(nao));
 	int col = 0;
 	std::map<std::pair<int, int>, ivec> group_columns;  //(atom, l) -> column indices, shell-major
@@ -224,7 +221,7 @@ NAOResult build_naos(const dMatrix2 &P_in, const dMatrix2 &S_in, const std::vect
 		Group &g = kv.second;
 		g.nshell = static_cast<int>(g.idx.size());
 		const int nm = 2 * g.l + 1, ns = g.nshell;
-		MatrixXd Sb = MatrixXd::Zero(ns, ns), Pb = MatrixXd::Zero(ns, ns);
+		dMatrix2 Sb(ns, ns), Pb(ns, ns);
 
 		for (int s1 = 0; s1 < ns; ++s1)
 		{
@@ -244,17 +241,19 @@ NAOResult build_naos(const dMatrix2 &P_in, const dMatrix2 &S_in, const std::vect
 		}
 		//(S P S)^A c = w S^A c becomes the ordinary eigenproblem X (S P S)^A X y = w y with
 		//X = (S^A)^-1/2 and c = X y, which keeps c^T S c = 1
-		const MatrixXd X = sym_power(Sb, -0.5);
-		Eigen::SelfAdjointEigenSolver<MatrixXd> es(X * Pb * X);
+		const dMatrix2 X = sym_power(Sb, -0.5);
+		vec ew;
+		dMatrix2 ev;
+		sym_eig(mm(X, mm(Pb, X)), ew, ev);
+		const dMatrix2 Xev = mm(X, ev);
 		//descending occupancy: the natural order of the shells of a given l
 		for (int k = ns - 1; k >= 0; k--) {
-			const VectorXd c = X * es.eigenvectors().col(k);
-			const double w = es.eigenvalues()(k);
+			const double w = ew[k];
 			const int shell = ns - 1 - k;
 			for (int m = 0; m < nm; m++) {
 				for (int s = 0; s < ns; s++)
-					C(g.idx[s][m], col) = c(s);
-				pre_occ(col) = w;
+					C(g.idx[s][m], col) = Xev(s, k);
+				pre_occ[col] = w;
 
 				NAO& orbital = orbitals.at(static_cast<size_t>(col));
 				orbital.atom = g.atom;
@@ -322,88 +321,94 @@ NAOResult build_naos(const dMatrix2 &P_in, const dMatrix2 &S_in, const std::vect
 	}
     
 	//Use pre-NAO occupancies for core and valence OWSO; Rydberg weights come from step 5.
-	MatrixXd done(nao, 0);  //everything orthonormalised so far, in S
+	dMatrix2 done(nao, 0);  //everything orthonormalised so far, in S
 	for (int cls = 0; cls < 3; cls++) {
 		const ivec &cols = cols_by_class[cls];
 		if (cols.empty()) continue;
-    
-		const int ncols = static_cast<int>(cols.size());
-		MatrixXd B(nao, ncols);
-		VectorXd w(ncols);
-    
-		for (int j = 0; j < ncols; j++) {
+
+		const int nb = static_cast<int>(cols.size());
+		dMatrix2 B(nao, nb);
+		vec w(nb);
+
+		for (int j = 0; j < nb; j++) {
 			const int c = cols.at(static_cast<size_t>(j));
-    
-			B.col(j) = C.col(c);
-			w(j) = std::max(pre_occ(c), 0.0);
+
+			for (int i = 0; i < nao; i++) B(i, j) = C(i, c);
+			w[j] = std::max(pre_occ[c], 0.0);
 		}
-		if (done.cols() > 0) {
-			B -= done * (done.transpose() * S * B);
-    
-			for (int j = 0; j < B.cols(); ++j)
+		if (ncols(done) > 0) {
+			B = add(B, mm(done, mm(done, mm(S, B), true)), -1.0);
+			const dMatrix2 SB = mm(S, B);
+			for (int j = 0; j < nb; ++j)
 			{
-				const double norm2 = B.col(j).dot(S * B.col(j));
-    
-				B.col(j) /= std::sqrt(std::max(norm2, 1e-300));
+				double norm2 = 0.0;
+				for (int i = 0; i < nao; i++) norm2 += B(i, j) * SB(i, j);
+				const double f = std::sqrt(std::max(norm2, 1e-300));
+				for (int i = 0; i < nao; i++) B(i, j) /= f;
 			}
 		}
 		//5. intracenter naturalisation of the NRBs: re-naturalise the Schmidt-projected Rydberg block before its OWSO
 		if (cls == 2 && !legacy_cascade) {
-			const MatrixXd Sloc = B.transpose() * S * B, Ploc = B.transpose() * SPS * B;
-			std::map<std::pair<int, int>, ivec> ryd_blocks;  //(atom, l) -> LOCAL columns of B
+			const dMatrix2 Sloc = congruence(B, S), Ploc = congruence(B, SPS);
+std::map<std::pair<int, int>, ivec> ryd_blocks;  //(atom, l) -> LOCAL columns of B
 			for (size_t j = 0; j < cols.size(); j++)
 				ryd_blocks[{ orbitals[cols[j]].atom, orbitals[cols[j]].l }].push_back(static_cast<int>(j));
-			const MatrixXd Bold = B;  //the combination reads the old vectors while B is overwritten
+			const dMatrix2 Bold = B;  //the combination reads the old vectors while B is overwritten
 			for (const auto &kv : ryd_blocks) {
 				const int nm_r = 2 * kv.first.second + 1;
 				const ivec &grp = kv.second;  //shell-major, m contiguous, descending pre-NAO occupancy
 				const int ns_r = static_cast<int>(grp.size()) / nm_r;
-				MatrixXd Sb = MatrixXd::Zero(ns_r, ns_r), Pb = MatrixXd::Zero(ns_r, ns_r);
+				dMatrix2 Sb(ns_r, ns_r), Pb(ns_r, ns_r);
 				for (int s1 = 0; s1 < ns_r; s1++)
 					for (int s2 = 0; s2 < ns_r; s2++)
 						for (int m = 0; m < nm_r; m++) {
 							Sb(s1, s2) += Sloc(grp[s1 * nm_r + m], grp[s2 * nm_r + m]) / nm_r;
 							Pb(s1, s2) += Ploc(grp[s1 * nm_r + m], grp[s2 * nm_r + m]) / nm_r;
 						}
-				const MatrixXd X = sym_power(Sb, -0.5);
-				Eigen::SelfAdjointEigenSolver<MatrixXd> es(X * Pb * X);
+				const dMatrix2 X = sym_power(Sb, -0.5);
+				vec ew;
+				dMatrix2 ev;
+				sym_eig(mm(X, mm(Pb, X)), ew, ev);
+				const dMatrix2 Xev = mm(X, ev);
 				for (int sh = 0; sh < ns_r; sh++) {
 					const int k = ns_r - 1 - sh;  //descending occupancy, as step 1
-					const VectorXd c = X * es.eigenvectors().col(k);
 					for (int m = 0; m < nm_r; m++) {
-						VectorXd v = VectorXd::Zero(nao);
-						for (int s = 0; s < ns_r; s++) v += c(s) * Bold.col(grp[s * nm_r + m]);
-						B.col(grp[sh * nm_r + m]) = v;
-						w(grp[sh * nm_r + m]) = std::max(es.eigenvalues()(k), 0.0);
+						const int dst = grp[sh * nm_r + m];
+						for (int i = 0; i < nao; i++) {
+							double v = 0.0;
+							for (int s = 0; s < ns_r; s++) v += Xev(s, k) * Bold(i, grp[s * nm_r + m]);
+							B(i, dst) = v;
+						}
+						w[dst] = std::max(ew[k], 0.0);
 					}
 				}
 			}
 		}
 		if (!nao_knob("NAO_OWSO_OFF"))
-			B = B * owso(MatrixXd(B.transpose() * S * B), w);
+			B = mm(B, owso(congruence(B, S), w));
 		//the weighted inverse square root leaves near-zero-weight directions orthonormal only to ~1e-5; one
 		//unweighted Loewdin on I + O(1e-5) cleans that up without moving the occupied orbitals
-		B = B * sym_power(MatrixXd(B.transpose() * S * B), -0.5);
+		B = mm(B, sym_power(congruence(B, S), -0.5));
 
 
-		for (int j = 0; j < ncols; ++j)
-			C.col(cols.at(static_cast<size_t>(j))) = B.col(j);
+		for (int j = 0; j < nb; ++j)
+			for (int i = 0; i < nao; i++) C(i, cols.at(static_cast<size_t>(j))) = B(i, j);
 
-		const int old_cols = static_cast<int>(done.cols());
+		const int old_cols = ncols(done);
 
-		MatrixXd new_done(nao, old_cols + ncols);
+		dMatrix2 new_done(nao, old_cols + nb);
 
-		if (old_cols > 0)
-			new_done.leftCols(old_cols) = done;
+		for (int i = 0; i < nao; i++) {
+			for (int j = 0; j < old_cols; j++) new_done(i, j) = done(i, j);
+			for (int j = 0; j < nb; j++) new_done(i, old_cols + j) = B(i, j);
+		}
 
-		new_done.rightCols(ncols) = B;
-
-		done.swap(new_done);
+		done = std::move(new_done);
 	}
 
 	//4. natural character: re-diagonalise the m-averaged density within each (atom, l) block.
 	//Intra-atomic rotations preserve atomic charges but can change Val/Ryd populations.
-	const MatrixXd Porb = C.transpose() * SPS * C;
+	const dMatrix2 Porb = congruence(C, SPS);
 	//NAO_DUMP_STEP3: the occupancies step 4 inherits
 	if (nao_knob("NAO_DUMP_STEP3")) {
 		std::cout << "STEP3 atom l shell class occ_per_component pre_occ_per_component" << std::endl;
@@ -414,7 +419,7 @@ NAOResult build_naos(const dMatrix2 &P_in, const dMatrix2 &S_in, const std::vect
 				double occ = 0.0, pre = 0.0;
 				for (int m = 0; m < nm; m++) {
 					occ += Porb(cols[sh * nm + m], cols[sh * nm + m]) / nm;
-					pre += pre_occ(cols[sh * nm + m]) / nm;
+					pre += pre_occ[cols[sh * nm + m]] / nm;
 				}
 				std::cout << "STEP3 " << kv.first.first << " " << kv.first.second << " " << sh
 						  << " " << static_cast<int>(orbitals[cols[sh * nm]].type)
@@ -448,33 +453,37 @@ NAOResult build_naos(const dMatrix2 &P_in, const dMatrix2 &S_in, const std::vect
 		const int ns = static_cast<int>(cols.size()) / nm;
 		if (ns <= 1) continue;
 		//cols is shell-major with the m components contiguous
-		MatrixXd B = MatrixXd::Zero(ns, ns);
+		dMatrix2 B(ns, ns);
 		for (int s1 = 0; s1 < ns; s1++)
 			for (int s2 = 0; s2 < ns; s2++)
 				for (int m = 0; m < nm; m++)
 					B(s1, s2) += Porb(cols[s1 * nm + m], cols[s2 * nm + m]) / nm;
-		Eigen::SelfAdjointEigenSolver<MatrixXd> es(B);
-		MatrixXd rot(nao, ns * nm);
+		vec ew;
+		dMatrix2 ev;
+		sym_eig(B, ew, ev);
+		dMatrix2 rot(nao, ns * nm);
 		for (int k = ns - 1; k >= 0; k--) {
 			const int shell = ns - 1 - k;
-			for (int m = 0; m < nm; m++) {
-				VectorXd v = VectorXd::Zero(nao);
-				for (int s = 0; s < ns; s++) v += es.eigenvectors()(s, k) * C.col(cols[s * nm + m]);
-				rot.col(shell * nm + m) = v;
-			}
+			for (int m = 0; m < nm; m++)
+				for (int i = 0; i < nao; i++) {
+					double v = 0.0;
+					for (int s = 0; s < ns; s++) v += ev(s, k) * C(i, cols[s * nm + m]);
+					rot(i, shell * nm + m) = v;
+				}
 		}
-		for (int j = 0; j < ns * nm; j++) C.col(cols[j]) = rot.col(j);
+		for (int j = 0; j < ns * nm; j++)
+			for (int i = 0; i < nao; i++) C(i, cols[j]) = rot(i, j);
 	}
 
-	const MatrixXd Pfin = C.transpose() * SPS * C;
+	const dMatrix2 Pfin = congruence(C, SPS);
 	for (int i = 0; i < nao; i++) orbitals[i].occupation = Pfin(i, i);
 
 	//Dump the AO -> NAO transform for comparison with NBO 7 unit 33.
-	if (nao_knob("NAO_DUMP_C")) dump_c_matrix("NAOC", C, orbitals, Pfin.diagonal());
+	if (nao_knob("NAO_DUMP_C")) dump_c_matrix("NAOC", C, orbitals, diagonal(Pfin));
 	NAOResult res;
-    
-	res.C = to_dmatrix(C);
-	res.orbitals = orbitals;
+
+	res.C = C;
+res.orbitals = orbitals;
 	res.atoms.resize(atoms.size());
 	for (size_t a = 0; a < atoms.size(); a++) {
 		res.atoms[a].index = static_cast<int>(a);
@@ -515,8 +524,7 @@ namespace
 	NAOResult project_spin(const NAOResult &total, const dMatrix2 &P, const dMatrix2 &S)
 	{
 		NAOResult res = total;
-		const MatrixXd C = to_eigen(total.C), Sm = to_eigen(S);
-		const MatrixXd D = C.transpose() * Sm * to_eigen(P) * Sm * C;
+		const dMatrix2 D = congruence(total.C, mm(S, mm(P, S)));
 		res.population = res.core = res.valence = res.rydberg = 0.0;
 		for (NAOAtom &a : res.atoms)
 			a.population = a.core = a.valence = a.rydberg = 0.0;
