@@ -129,3 +129,7 @@ tests/partition/occupied.wfn
 tests/SALTED/SALTED_COEFS.npy
 tests/P1_test/NA2_*
 tests/isosurface/Hirshfeld_surface_i.obj.stage1
+pgo-profiles/*.profraw
+*.profdata
+*.idb
+*.recipe
