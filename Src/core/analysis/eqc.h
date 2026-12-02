@@ -49,4 +49,8 @@ namespace eqc
 
 	//Runs the analysis -eqc asked for; the tables go to std::cout and <stem>.eqc_log
 	int run(const options &opt);
+
+	//A packaged build ships DUSK basis sets as <exe_dir>/basis: points DUSK at them unless DUSK_BASIS_DIR is
+	//set or the directory is missing (then DUSK keeps its compiled-in source-tree default). True when it did.
+	bool use_packaged_basis_dir(const std::filesystem::path &exe_dir);
 }

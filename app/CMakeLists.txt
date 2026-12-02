@@ -42,6 +42,11 @@ set_target_properties(
         PDB_NAME NoSpherA2_exe
 )
 
+#DUSK's basis sets beside the executable (eqc::use_packaged_basis_dir); build/bin is what the distro script zips
+add_custom_command(TARGET NoSpherA2 POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different "${DUSK_BASIS_DIR}" "$<TARGET_FILE_DIR:NoSpherA2>/basis"
+    VERBATIM)
+
 #Everywhere but Android the exe is only a launcher for the shared library (main.cpp), which it
 #loads at run time from its own directory; the library target copies the runtimes into bin.
 #No nosphera2_enable_optimizations for it: on macOS that links OpenMP::OpenMP_CXX, which gave
