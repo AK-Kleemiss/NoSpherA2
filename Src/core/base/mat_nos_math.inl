@@ -306,12 +306,12 @@ template dMatrix2 transpose(const dMatrix2& mat);
 template cMatrix2 transpose(const cMatrix2& mat);
 template iMatrix2 transpose(const iMatrix2& mat);
 
-// mat x Vec
+// mat x vec
 template <typename T, typename T2>
-T dot_BLAS(const T2& Mat, const T& vec, bool transp)
+T dot_BLAS(const T2& A, const T& vec, bool transp)
 {
-	int m = (int)Mat.extent(0);
-	int n = (int)Mat.extent(1);
+	int m = (int)A.extent(0);
+	int n = (int)A.extent(1);
 	using DataType = typename T2::element_type;
 	std::vector<DataType> result(transp ? n : m, 0.0);
 	if constexpr (std::is_same_v<DataType, double>)
@@ -321,7 +321,7 @@ T dot_BLAS(const T2& Mat, const T& vec, bool transp)
 			transp ? CblasTrans : CblasNoTrans,
 			m, n,
 			1.0,
-			Mat.data(), n, // lda is the row length of the stored (row-major) matrix, Trans is only the op
+			A.data(), n, // lda is the row length of the stored (row-major) matrix, Trans is only the op
 			vec.data(), 1,
 			0.0,
 			result.data(), 1);
@@ -334,7 +334,7 @@ T dot_BLAS(const T2& Mat, const T& vec, bool transp)
 			transp ? CblasTrans : CblasNoTrans,
 			m, n,
 			&(one),
-			reinterpret_cast<const cdouble*>(Mat.data()), n,
+			reinterpret_cast<const cdouble*>(A.data()), n,
 			reinterpret_cast<const cdouble*>(vec.data()), 1,
 			&(zero),
 			reinterpret_cast<cdouble*>(result.data()), 1);
@@ -348,8 +348,8 @@ T dot_BLAS(const T2& Mat, const T& vec, bool transp)
 	std::move(result.begin(), result.end(), result_m.data());
 	return result_m;
 }
-template dMatrix1 dot_BLAS(const dMatrix2& Mat, const dMatrix1& vec, bool transp);
-template cMatrix1 dot_BLAS(const cMatrix2& Mat, const cMatrix1& vec, bool transp);
+template dMatrix1 dot_BLAS(const dMatrix2& A, const dMatrix1& vec, bool transp);
+template cMatrix1 dot_BLAS(const cMatrix2& A, const cMatrix1& vec, bool transp);
 
 template <typename T, typename T2>
 T dot(const T2& mat, const T& vec, bool transp)
@@ -511,7 +511,7 @@ void get_submatrix(const T2& full,
 	const int n1 = static_cast<int>(val_indices.size());
 	const int n2 = static_cast<int>(vec_indices.size());
 	err_checkf(n1 > 0, "Val indices list is empty.", std::cout);
-	err_checkf(n2 > 0, "Vec indices list is empty.", std::cout);
+	err_checkf(n2 > 0, "The index list is empty.", std::cout);
 	err_checkf(sub.size() == static_cast<size_t>(n1) * n2, "Submatrix has incorrect size.", std::cout);
 	check_submatrix_indices(val_indices, full.extent(0), "Submatrix row");
 	check_submatrix_indices(vec_indices, full.extent(1), "Submatrix column");
