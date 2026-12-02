@@ -103,6 +103,7 @@ static const std::vector<std::pair<std::string, std::string>> documented_knobs =
 	{"NOS_MBIS_TWIN=<t>", "0.02"},
 	{"NOS_MBIS_SCREEN=<s>", "1e-6"},
 	{"NOS_MBIS_NOAUFBAU", "off"},
+	{"NOS_MBIS_DVAL0=<s>", "0"},
 	{"NOS_MBIS_ANISO=<r>", "20"},
 	{"NOS_EXP_CRT", "off"},
 	{"NOSPHERA2_CHI_DEBUG", "off"},

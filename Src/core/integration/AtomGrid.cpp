@@ -1069,6 +1069,13 @@ std::pair<vec, vec> get_shsig_shpop(const int &atom_type) {
 			const int e = std::min(left, cap[o]);
 			shpop[std::min(n_of[o], static_cast<int>(shpop.size())) - 1] += e, left -= e;
 		}
+		//groups 3-12: all but NOS_MBIS_DVAL0 (default 0) of the ns electrons start in the (n-1) shell; an empty shell never refills
+		const bool dblock = (atom_type >= 21 && atom_type <= 30) || (atom_type >= 39 && atom_type <= 48) || (atom_type >= 71 && atom_type <= 80) || (atom_type >= 103 && atom_type <= 112);
+		const char *dval0 = tuning("NOS_MBIS_DVAL0");
+		if (dblock) {
+			const double seed = dval0 == nullptr ? 0.0 : std::min(atof(dval0), shpop.back());
+			shpop[shpop.size() - 2] += shpop.back() - seed, shpop.back() = seed;
+		}
 	}
 	return std::make_pair(shsig, shpop);
 }
