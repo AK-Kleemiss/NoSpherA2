@@ -35,7 +35,7 @@ namespace DensityFitting
 		vec rows_aux;
 		vec h_factor, h_key;
 		//the Coulomb metric's Cholesky factor, its diagonal and the screening sensitivities, keyed by the aux atoms and basis
-		vec j_factor, j_diag, j_sens, j_key;
+		vec j_factor, j_diag, j_key;
 		bool j_factored = false;
 	};
 

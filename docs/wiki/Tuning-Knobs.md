@@ -81,6 +81,7 @@ first two columns are also the table `-tune list` prints (`documented_knobs` in
 
 | Knob | Default | Effect | Source |
 | --- | --- | --- | --- |
+| `NOSPHERA2_XCW_RI_DIRECT` | off | Contract (mu nu\|P) with D and the fit coefficients on every evaluation (BITE's J-engine) instead of storing it; taken anyway when the store would exceed what `-mem` leaves. | `xcw_ri.cpp` |
 | `NOSPHERA2_XCW_RI_FULL` | off | Keep (mu nu\|P) as the full square instead of mu <= nu (twice the memory). | `xcw_ri.cpp` |
 | `NOSPHERA2_XCW_RI_PACK_CHECK` | off | Compare 2 B^T D of the square and of the packed store at a random symmetric D. | `xcw_ri.cpp` |
 
@@ -88,8 +89,6 @@ first two columns are also the table `-tune list` prints (`documented_knobs` in
 
 | Knob | Default | Effect | Source |
 | --- | --- | --- | --- |
-| `NOS_RI_SCREEN` | `3e-7` | Screening threshold of the three-centre integrals; `0` evaluates every shell triple. | `gto_integrals.cpp` |
-| `NOS_RI_FAR` | `1e-14` | erfc overlap below which an auxiliary shell is treated as a point multipole (far field); `0` turns the far field off. | `gto_integrals.cpp` |
 | `NOSPHERA2_RI_ROWS_NOCUT` | off | Evaluate every shell for the RI rows (the reference the equivalence test compares against). | `integrator.cpp` |
 | `NOSPHERA2_RI_PENALTY_LOOP` | off | Add the penalty rows one by one (`add_penalty_row`) instead of collected; both give the same H to the last bit. | `integrator.cpp` |
 

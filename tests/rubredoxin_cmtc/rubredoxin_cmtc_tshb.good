@@ -33,10 +33,6 @@ Generating densities...
 Normal basis functions: 364
 Auxiliary basis functions: 1303
 Metric: Coulomb
-[                   Calculating Eri3c Matrix                  ]
-[#############################################################] 100% 
-Charge-weighted Schwarz screening (3e-07 e) kept 2524319 of 3158124 shell triplets
-Far field (erfc < 1e-14) took 569677 of 2524319 triplets as point multipoles from 60821 pair-atom sums
 Solving unrestrained linear system...
 ==============================================
 
@@ -72,10 +68,6 @@ Generating densities...
 Normal basis functions: 700
 Auxiliary basis functions: 2504
 Metric: Coulomb
-[                   Calculating Eri3c Matrix                  ]
-[#############################################################] 100% 
-Charge-weighted Schwarz screening (3e-07 e) kept 12231937 of 22122360 shell triplets
-Far field (erfc < 1e-14) took 5727463 of 12231937 triplets as point multipoles from 449972 pair-atom sums
 Solving unrestrained linear system...
 ==============================================
 
@@ -121,10 +113,6 @@ Generating densities...
 Normal basis functions: 700
 Auxiliary basis functions: 2504
 Metric: Coulomb
-[                   Calculating Eri3c Matrix                  ]
-[#############################################################] 100% 
-Charge-weighted Schwarz screening (3e-07 e) kept 12505084 of 22122360 shell triplets
-Far field (erfc < 1e-14) took 5737924 of 12505084 triplets as point multipoles from 452760 pair-atom sums
 Solving unrestrained linear system...
 ==============================================
 
@@ -167,10 +155,6 @@ Generating densities...
 Normal basis functions: 642
 Auxiliary basis functions: 2296
 Metric: Coulomb
-[                   Calculating Eri3c Matrix                  ]
-[#############################################################] 100% 
-Charge-weighted Schwarz screening (3e-07 e) kept 10771541 of 17007718 shell triplets
-Far field (erfc < 1e-14) took 4216429 of 10771541 triplets as point multipoles from 360939 pair-atom sums
 Solving unrestrained linear system...
 ==============================================
 

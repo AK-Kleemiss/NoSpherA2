@@ -141,11 +141,13 @@ public:
 	//so the SCF gets the exact derivative at fixed shares. Nuclear and Sanderson charges are fixed targets (set_ri_targets,
 	//frozen: left out of a response like the anomalous part), Mulliken's 2 Sum_{mu on a} (D S)_mumu linear in D as the grid's
 	struct xcw_ri {
-		bool on = false, frozen = false, response = false, mulliken = false, packed = false;
+		bool on = false, frozen = false, response = false, mulliken = false, packed = false, direct = false;
 		int nbf = 0, naux = 0, lmax = -1, n_mom = 0;
 		//(mu nu|P) at (mu (mu + 1) / 2 + nu, P), mu >= nu, bite's packed store; (mu n + nu, P) unpacked. Row-major, so P runs
-		//fastest: the column-major naux x pairs matrix the BLAS calls take
+		//fastest: the column-major naux x pairs matrix the BLAS calls take. Empty when direct: the J-engine contracts it with
+		//D or the coefficients on every call (orbital basis ao)
 		dMatrix2 B;
+		std::optional<bite::Basis> ao;
 		vec H; //Cholesky factor (cholesky_factor) of the fit metric
 		dMatrix2 R, S;
 		vec s2;

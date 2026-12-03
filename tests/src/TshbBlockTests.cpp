@@ -1010,6 +1010,21 @@ TEST(XcwPartitionTests, RiPartitionPerturbationIsTheTransposeOfFcalc)
 	ASSERT_NE(pk, std::string::npos);
 	EXPECT_LT(std::stod(plain.substr(pk + 46)), 1e-12);
 	check({ "-tune", "NOSPHERA2_XCW_RI_FULL" }, 1e-10);
+	//(mu nu|P) contracted by the J-engine instead of stored (what a tensor over -mem gets): the same lambda table
+	const std::string direct = check({ "-tune", "NOSPHERA2_XCW_RI_DIRECT" }, 1e-10);
+	EXPECT_NE(direct.find("contracted directly"), std::string::npos) << direct;
+	auto row = [](const std::string& text, const std::string& lambda) {
+		const size_t at = text.find("\n" + lambda);
+		EXPECT_NE(at, std::string::npos) << lambda;
+		std::istringstream l(text.substr(at + 1));
+		vec v(4, 0.0);
+		for (int i = 0; i < 4; i++) l >> v[i];
+		return v;
+	};
+	for (const std::string l : { " 0.00000\t", " 0.01000\t" }) {
+		const vec a = row(plain, l), b = row(direct, l);
+		for (int c = 1; c < 4; c++) EXPECT_NEAR(b[c], a[c], 1e-8 * std::max(1.0, std::abs(a[c]))) << l << " column " << c;
+	}
 	check({ "-multipole_moments", "hirshfeld", "2" }, 1e-5);
 	const std::string mbis = check({ "-multipole_moments", "mbis", "1" }, 1e-5);
 	EXPECT_NE(mbis.find("MBIS shares:"), std::string::npos);

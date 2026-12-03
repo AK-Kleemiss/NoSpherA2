@@ -29,10 +29,6 @@ Generating densities...
 Normal basis functions: 251
 Auxiliary basis functions: 2045
 Metric: Coulomb
-[                   Calculating Eri3c Matrix                  ]
-[#############################################################] 100% 
-Charge-weighted Schwarz screening (3e-07 e) kept 2464501 of 3693105 shell triplets
-Far field (erfc < 1e-14) took 1039147 of 2464501 triplets as point multipoles from 70834 pair-atom sums
 Solving unrestrained linear system...
 ==============================================
 

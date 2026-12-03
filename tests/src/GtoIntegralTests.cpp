@@ -559,26 +559,6 @@ TEST(GtoIntegralTests, ComputeRhoCartesianMatchesSphericalForSpBasis)
 	}
 }
 
-// a pair 60 bohr apart has (ab|ab) ~ exp(-1600): with unit sensitivities the Schwarz screen drops its 2 shell pairs x 3
-// aux shells (6 of 18 triplets) and the result still matches the full contraction
-TEST(GtoIntegralTests, ComputeRhoWithScreenedPairMatchesFullContraction)
-{
-	WFN qm = make_wfn({ make_atom("H", 1, 0.0, 0.0, 0.0, { {0, 1.0}, {1, 0.6} }), make_atom("Li", 3, 0.0, 0.0, 60.0, { {0, 0.8} }) });
-	WFN aux = make_wfn({ make_atom("He", 2, 0.0, 0.0, 0.0, { {0, 0.9} }), make_atom("Be", 4, 0.0, 0.0, 60.0, { {0, 1.3}, {1, 0.5} }) });
-	Int_Params pq(qm), pa(aux);
-	const int nao = (int)pq.get_nao(), naok = (int)pa.get_nao();
-	dMatrix2 dm = symmetric_dm(nao);
-	vec rho;
-	const vec sens(naok, 1.0);
-	const vec eri = bite::coulomb_3c(bite_basis(pq, true), bite_basis(pa, true));
-	testing::internal::CaptureStdout();
-	computeRho(Int3C::Coulomb_SPH, pq, pa, dm, rho, &sens);
-	EXPECT_NE(testing::internal::GetCapturedStdout().find("kept 12 of 18 shell triplets"), std::string::npos);
-	const vec expected = contract_eri(eri, dm, nao, naok);
-	ASSERT_EQ((int)rho.size(), naok);
-	for (int k = 0; k < naok; k++) EXPECT_NEAR(rho[k], expected[k], 1e-10) << "k = " << k;
-}
-
 // bite's AO values of the integral basis on three points against normalised real solid harmonics times the Gaussian radial part
 TEST(GtoIntegralTests, AoValuesMatchSolidHarmonicsOnThreePoints)
 {

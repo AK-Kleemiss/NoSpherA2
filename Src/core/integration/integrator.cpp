@@ -925,38 +925,23 @@ vec DensityFitting::density_fit(
 	case METRIC_TYPE::COULOMB: {
 		DensityFitting::PartitionCache* jc = config.partition_cache;
 		const vec& key = aux_key;
-		vec sens;
 		if (jc && jc->j_key == key) {
 			eri2c = jc->j_factor;
 			diag = jc->j_diag;
-			sens = jc->j_sens;
 			factored = jc->j_factored;
 		}
 		else {
 			compute2C(Int2C::Coulomb_SPH, aux_basis, eri2c);
 			for (size_t i = 0; i < n_aux; i++) diag[i] = eri2c[i * (n_aux + 1)];
 			factored = cholesky_factor(eri2c, n_aux) == 0;
-			//row A of X = J^-1 n_A: the change in atom A's population per unit error in rho
-			if (factored) {
-				const vec2 rows = atomic_population_rows(aux_table);
-				vec X(rows.size() * n_aux);
-				for (size_t a = 0; a < rows.size(); a++)
-					for (size_t p = 0; p < n_aux; p++) X[a * n_aux + p] = rows[a][p];
-				cholesky_solve(eri2c, n_aux, X, rows.size());
-				sens.assign(n_aux, 0.0);
-				for (size_t a = 0; a < rows.size(); a++)
-					for (size_t p = 0; p < n_aux; p++) sens[p] = std::max(sens[p], std::abs(X[a * n_aux + p]));
-			}
 			if (jc) {
 				jc->j_factor = eri2c;
 				jc->j_diag = diag;
-				jc->j_sens = sens;
 				jc->j_factored = factored;
 				jc->j_key = key;
 			}
 		}
-		if (!factored) std::cout << "Coulomb metric not positive definite, the fit runs unscreened" << std::endl;
-		computeRho(Int3C::Coulomb_SPH, normal_basis, aux_basis, dm, rho, factored ? &sens : nullptr);
+		computeRho(Int3C::Coulomb_SPH, normal_basis, aux_basis, dm, rho);
 		break;
 	}
 

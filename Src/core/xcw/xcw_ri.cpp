@@ -4,6 +4,7 @@
 #include "integrator.h"
 #include "tuning.h"
 #include <bite/drivers.hpp>
+#include <bite/density_fitting.hpp>
 #include <bite/grid.hpp>
 
 //XCW's per-atom form factors from an RI fit of rho(D) instead of the grid weights, see structure_factors::xcw_ri
@@ -74,8 +75,6 @@ void structure_factors::setup_ri(const bite::Basis& ao, const bite::Basis& aux, 
 	err_checkf(aux.angular() == bite::Angular::Spherical, "-xcw_partition ri: the auxiliary basis has to be spherical", std::cout);
 	XR.aux = aux;
 	const int ng = model_data.ncen, nc = static_cast<int>(XG.inversion_link.size()), n = static_cast<int>(ao.nbf()), na = static_cast<int>(aux.nbf());
-	const size_t bytes = static_cast<size_t>(n) * n * na * sizeof(double);
-	err_checkf(free_memory() == 0 || bytes < free_memory(), "-xcw_partition ri holds (mu nu|P), " + std::to_string(bytes >> 20) + " MB, more than -mem leaves", std::cout);
 	XR.nbf = n;
 	XR.naux = na;
 	XR.lmax = lmax;
@@ -84,11 +83,17 @@ void structure_factors::setup_ri(const bite::Basis& ao, const bite::Basis& aux, 
 	//square; NOSPHERA2_XCW_RI_FULL keeps the square, (P, mu n + nu)
 	XR.packed = tuning("NOSPHERA2_XCW_RI_FULL") == nullptr;
 	const size_t npair = XR.packed ? static_cast<size_t>(n) * (n + 1) / 2 : static_cast<size_t>(n) * n;
-	XR.B = dMatrix2(npair, na);
-	if (XR.packed) bite::coulomb_3c_packed(ao, aux, XR.B.data());
-	else bite::coulomb_3c(ao, aux, XR.B.data());
+	//(mu nu|P) over what -mem leaves (or NOSPHERA2_XCW_RI_DIRECT): contracted on the fly by the J-engine, no store
+	const size_t bytes = npair * na * sizeof(double);
+	XR.direct = tuning("NOSPHERA2_XCW_RI_DIRECT") || (free_memory() != 0 && bytes >= free_memory());
+	XR.ao = ao;
+	if (!XR.direct) {
+		XR.B = dMatrix2(npair, na);
+		if (XR.packed) bite::coulomb_3c_packed(ao, aux, XR.B.data());
+		else bite::coulomb_3c(ao, aux, XR.B.data());
+	}
 	//NOSPHERA2_XCW_RI_PACK_CHECK: 2 B D of the square and of the packed store at a random symmetric D
-	if (XR.packed && tuning("NOSPHERA2_XCW_RI_PACK_CHECK")) {
+	if (XR.packed && !XR.direct && tuning("NOSPHERA2_XCW_RI_PACK_CHECK")) {
 		vec Q(static_cast<size_t>(na) * n * n);
 		bite::coulomb_3c(ao, aux, Q.data());
 		std::mt19937 gen(11);
@@ -211,7 +216,7 @@ void structure_factors::setup_ri(const bite::Basis& ao, const bite::Basis& aux, 
 		set_ri_targets(m);
 	}
 	const char* names[] = { "TFVC", "Hirshfeld", "MBIS", "EMBIS", "Nuclear", "Mulliken", "Sanderson" };
-	std::cout << "XCW partition: RI fit, " << na << " auxiliary functions, (mu nu|P) " << ((XR.B.size() * sizeof(double)) >> 20) << " MB"
+	std::cout << "XCW partition: RI fit, " << na << " auxiliary functions, (mu nu|P) " << (XR.direct ? "contracted directly (" + std::to_string(bytes >> 20) + " MB not stored)" : std::to_string((XR.B.size() * sizeof(double)) >> 20) + " MB")
 		<< (lmax >= 0 ? ", moments restrained to " + std::string(names[static_cast<int>(scheme)]) + "'s through l = " + std::to_string(lmax) : std::string()) << std::endl;
 }
 
@@ -249,12 +254,18 @@ void structure_factors::ri_kernels(const vec& kx, const vec& ky, const vec& kz, 
 cvec structure_factors::ri_sfc(const dMatrix2& D)
 {
 	const int ng = model_data.ncen, nc = static_cast<int>(XG.inversion_link.size()), n = XR.nbf;
-	const int npair = static_cast<int>(XR.B.extent(0));
-	vec Dv(npair);
-	for (int i = 0, k = 0; i < n; i++)
-		for (int j = 0; j < (XR.packed ? i + 1 : n); j++) Dv[XR.packed ? k++ : static_cast<size_t>(i) * n + j] = XR.packed && j != i ? D(i, j) + D(j, i) : D(i, j);
 	vec g(XR.naux);
-	cblas_dgemv(CblasColMajor, CblasNoTrans, XR.naux, npair, 2.0, XR.B.data(), XR.naux, Dv.data(), 1, 0.0, g.data(), 1);
+	if (XR.direct) {
+		bite::contract_3c_density(*XR.ao, *XR.aux, bite::FitMetric::Coulomb, 1, D.data(), g.data());
+		for (int P = 0; P < XR.naux; P++) g[P] *= 2.0;
+	}
+	else {
+		const int npair = static_cast<int>(XR.B.extent(0));
+		vec Dv(npair);
+		for (int i = 0, k = 0; i < n; i++)
+			for (int j = 0; j < (XR.packed ? i + 1 : n); j++) Dv[XR.packed ? k++ : static_cast<size_t>(i) * n + j] = XR.packed && j != i ? D(i, j) + D(j, i) : D(i, j);
+		cblas_dgemv(CblasColMajor, CblasNoTrans, XR.naux, npair, 2.0, XR.B.data(), XR.naux, Dv.data(), 1, 0.0, g.data(), 1);
+	}
 	//g += R^T T
 	const int nrow = static_cast<int>(XR.R.extent(0));
 	auto add_Rt = [&](const vec& T) {
@@ -320,15 +331,19 @@ void structure_factors::ri_contract(const cvec& H, dMatrix2& out)
 	}
 	cholesky_solve(XR.H, XR.naux, u);
 	const vec& w = u;
-	const int npair = static_cast<int>(XR.B.extent(0));
-	vec o(npair);
-	cblas_dgemv(CblasColMajor, CblasTrans, XR.naux, npair, 1.0, XR.B.data(), XR.naux, w.data(), 1, 0.0, o.data(), 1);
 	la::set_zero(out, n, n);
-	for (int i = 0, k = 0; i < n; i++)
-		for (int j = 0; j < (XR.packed ? i + 1 : n); j++) {
-			out(i, j) = o[XR.packed ? k++ : static_cast<size_t>(i) * n + j];
-			if (XR.packed) out(j, i) = out(i, j);
-		}
+	if (XR.direct)
+		bite::contract_3c_coefficients(*XR.ao, *XR.aux, bite::FitMetric::Coulomb, 1, w.data(), out.data());
+	else {
+		const int npair = static_cast<int>(XR.B.extent(0));
+		vec o(npair);
+		cblas_dgemv(CblasColMajor, CblasTrans, XR.naux, npair, 1.0, XR.B.data(), XR.naux, w.data(), 1, 0.0, o.data(), 1);
+		for (int i = 0, k = 0; i < n; i++)
+			for (int j = 0; j < (XR.packed ? i + 1 : n); j++) {
+				out(i, j) = o[XR.packed ? k++ : static_cast<size_t>(i) * n + j];
+				if (XR.packed) out(j, i) = out(i, j);
+			}
+	}
 	if (XR.lmax < 0 || XR.frozen)
 		return;
 	const vec z = la::mv(XR.R, w);
