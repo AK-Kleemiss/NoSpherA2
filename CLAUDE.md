@@ -187,6 +187,16 @@ Whenever an agent adds, removes, modifies, or investigates a test in `tests/test
 - Every command shown on a page must be one that runs. Take it from `tests/tests.toml` rather than composing it.
 - The published copy links pages without the extension (`](Troubleshooting#flag-order-matters)`), the in-repo copy with it. That is the only permitted difference between the two.
 
+### Periodic `-synthetic_sf` input is internal
+
+`-synthetic_sf` also takes a cube of the whole cell instead of a wavefunction (first file `.cube`/`.cub`, e.g. Quantum
+ESPRESSO `pp.x` with `plot_num = 21`, `output_format = 6`), routed to `periodic_form_factors` in `Src/core/tsc/synthetic_sf.cpp`:
+the cube must span the CIF's cell (a repeated last point per axis is dropped), every cube atom is matched to an asymmetric-unit
+atom and operation, its Hirshfeld share against a periodic Thakkar promolecule is Fourier transformed (pocketfft) about the atom
+and averaged over the copies, and DW, f' f'' and symmetry follow as for a wavefunction. The log compares the cube's electrons
+with the nuclear charge (a PAW reconstruction poor at the nuclei shows there) and the static F with the transform of the whole
+cube. This route is internal: it stays out of `docs/wiki` and `-h`, and commits touching it keep minimal messages.
+
 ### Respect submodule boundaries
 
 Do not casually edit vendored submodules. For local parent-side workarounds, prefer generated-source or CMake target augmentation in the parent project. If an OCC source fix is required, commit it inside `occ` first, then update the parent submodule pointer.
@@ -252,6 +262,10 @@ code outside the target writes `core/<folder>/<file>`. The root keeps the CLI fr
 - New libcint parallel call sites should pre-allocate per-thread scratch buffers instead of passing `cache=nullptr` inside TBB parallel regions. Use the existing `three_center_max_cache_size<kind>` and `tbb::enumerable_thread_specific` pattern in OCC.
 
 ## Current Validation Notes
+
+As of 2026-12-03 (periodic `-synthetic_sf` input, internal; see "Periodic `-synthetic_sf` input is internal"), three periodic
+`SyntheticSf*` tests are new. `ctest --preset release-windows -j 8` (HIP build, no device) reports **1560 passed, 0 failed,
+25 skipped** (2 disabled) of 1587. See `UNIT_TESTS_STATUS.md`.
 
 As of 2026-12-03 (`-synthetic_sf`), a wavefunction and a CIF give a synthetic SHELX .hkl (|F| of the CIF model with Hirshfeld form
 factors on the `-hkl_min_max` box) through `structure_factors` built on a given reflection list; four `SyntheticSf*` tests and

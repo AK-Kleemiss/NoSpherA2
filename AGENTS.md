@@ -150,6 +150,16 @@ When touching tests:
 - A `-tune` knob — any literal name read through `tuning()` or its wrappers `tuning_double`, `read_threshold`, `nao_knob` — that is added, renamed, removed or given a new default goes into `docs/wiki/Tuning-Knobs.md`. `python scripts/check_tuning_knobs.py` must then report that page and sources agree; a new wrapper goes into the script's `CALL` pattern, or its knobs stay invisible.
 - `CLAUDE.md` ("Keep the wiki in shape") has the full rules.
 
+### Periodic `-synthetic_sf` input is internal
+
+`-synthetic_sf` also takes a cube of the whole cell instead of a wavefunction (first file `.cube`/`.cub`, e.g. Quantum
+ESPRESSO `pp.x` with `plot_num = 21`, `output_format = 6`), routed to `periodic_form_factors` in `Src/core/tsc/synthetic_sf.cpp`:
+the cube must span the CIF's cell (a repeated last point per axis is dropped), every cube atom is matched to an asymmetric-unit
+atom and operation, its Hirshfeld share against a periodic Thakkar promolecule is Fourier transformed (pocketfft) about the atom
+and averaged over the copies, and DW, f' f'' and symmetry follow as for a wavefunction. The log compares the cube's electrons
+with the nuclear charge (a PAW reconstruction poor at the nuclei shows there) and the static F with the transform of the whole
+cube. This route is internal: it stays out of `docs/wiki` and `-h`, and commits touching it keep minimal messages.
+
 ## Code Style
 
 This codebase is terse, dense and comment-sparse. There is no formatter, so style
@@ -310,6 +320,10 @@ alternative is one flag away in each case.
 - New libcint parallel call sites should pre-allocate per-thread scratch buffers instead of passing `cache=nullptr` inside TBB parallel regions. Use the existing `three_center_max_cache_size<kind>` and `tbb::enumerable_thread_specific` pattern in OCC.
 
 ## Current Validation Notes
+
+As of 2026-12-03 (periodic `-synthetic_sf` input, internal; see "Periodic `-synthetic_sf` input is internal"), three periodic
+`SyntheticSf*` tests are new. `ctest --preset release-windows -j 8` (HIP build, no device) reports **1560 passed, 0 failed,
+25 skipped** (2 disabled) of 1587. See `UNIT_TESTS_STATUS.md`.
 
 As of 2026-12-03 (`-synthetic_sf`), a wavefunction and a CIF give a synthetic SHELX .hkl (|F| of the CIF model with Hirshfeld form
 factors on the `-hkl_min_max` box) through `structure_factors` built on a given reflection list; four `SyntheticSf*` tests and

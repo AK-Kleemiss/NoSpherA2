@@ -1,5 +1,6 @@
 //-synthetic_sf: structure_factors on a given reflection list against the same model read through an -hkl file, the
-//Friedel mates with and without anomalous dispersion, the SHELX writer and the refusal without -hkl_min_max
+//Friedel mates with and without anomalous dispersion, the SHELX writer, the refusal without -hkl_min_max
+//and the form factors of a cube of Gaussian atoms
 #include "pch.h"
 #include <gtest/gtest.h>
 
@@ -159,4 +160,142 @@ TEST(SyntheticSfDeathTest, RefusedWithoutTheBox)
 	opt.synthetic_sf = true;
 	std::stringstream log;
 	EXPECT_EXIT(run_synthetic_sf(opt, nullptr, log), ::testing::ExitedWithCode(ERROR_CHECK_EXIT_CODE), ".*");
+}
+
+namespace
+{
+	//Gaussian atoms Z (alpha / pi)^(3/2) exp(-alpha r^2) on every image of the model's atoms in the cell, as a cube of n points
+	//per axis, one more with the last point repeating the first when dup; scale stretches the grid off the cell
+	const double alpha = 1.5;
+	void gaussian_cube(structure_factors& sf, const std::filesystem::path& path, const int n[3], const bool dup, vec2& frac, ivec& Z, const double scale = 1.0)
+	{
+		frac.clear(), Z.clear();
+		const vec2 trans = sf.unit_cell.get_trans();
+		for (int a = 0; a < sf.model_data.ncen; a++)
+			for (int s = 0; s < static_cast<int>(sf.unit_cell.get_num_syms()); s++) {
+				vec y(3);
+				for (int i = 0; i < 3; i++) {
+					y[i] = trans[i][s];
+					for (int j = 0; j < 3; j++)
+						y[i] += sf.unit_cell.get_sym(j, i, s) * sf.asym_atoms[a].frac_pos[j];
+					y[i] -= std::floor(y[i]);
+				}
+				bool known = false;
+				for (int x = 0; x < frac.size(); x++)
+					known |= std::abs(frac[x][0] - y[0]) + std::abs(frac[x][1] - y[1]) + std::abs(frac[x][2] - y[2]) < 1e-6;
+				if (!known)
+					frac.push_back(y), Z.push_back(sf.asym_atoms[a].type);
+			}
+		const auto cart = [&](const double* d, const int j) { return d[0] * sf.unit_cell.get_cm(0, j) + d[1] * sf.unit_cell.get_cm(1, j) + d[2] * sf.unit_cell.get_cm(2, j); };
+		std::ofstream out(path);
+		out << "Gaussian atoms\ncube\n" << Z.size() << " 0.0 0.0 0.0\n" << std::scientific << std::setprecision(14);
+		for (int i = 0; i < 3; i++)
+			out << n[i] + dup << " " << scale * sf.unit_cell.get_cm(i, 0) / n[i] << " " << scale * sf.unit_cell.get_cm(i, 1) / n[i] << " " << scale * sf.unit_cell.get_cm(i, 2) / n[i] << "\n";
+		for (int x = 0; x < Z.size(); x++)
+			out << Z[x] << " " << double(Z[x]) << " " << cart(frac[x].data(), 0) << " " << cart(frac[x].data(), 1) << " " << cart(frac[x].data(), 2) << "\n";
+		const double norm = std::pow(alpha / constants::PI, 1.5);
+		for (int i = 0; i < n[0] + dup; i++)
+			for (int j = 0; j < n[1] + dup; j++)
+				for (int k = 0; k < n[2] + dup; k++) {
+					double rho = 0.0;
+					for (int x = 0; x < Z.size(); x++)
+						for (int u = -1; u <= 1; u++)
+							for (int v = -1; v <= 1; v++)
+								for (int w = -1; w <= 1; w++) {
+									const double d[3] = { double(i) / n[0] - frac[x][0] - u, double(j) / n[1] - frac[x][1] - v, double(k) / n[2] - frac[x][2] - w };
+									const double r2 = cart(d, 0) * cart(d, 0) + cart(d, 1) * cart(d, 1) + cart(d, 2) * cart(d, 2);
+									if (r2 < 64.0)
+										rho += Z[x] * norm * std::exp(-alpha * r2);
+								}
+					out << rho << "\n";
+				}
+	}
+}
+
+//the static F the model sums from the cube's Hirshfeld atoms is the analytic transform of the Gaussian atoms
+TEST(SyntheticSfTests, PeriodicStaticFIsTheTransformOfTheCube)
+{
+	const auto dir = std::filesystem::temp_directory_path() / ("nosphera2_synthetic_" + test_name());
+	std::filesystem::create_directories(dir);
+	std::stringstream log;
+	std::streambuf* const old_cout = std::cout.rdbuf(log.rdbuf());
+	options opt;
+	opt.cif = epoxide() / "epoxide.cif";
+	const hkl_list hkl = box(2, 3, 3);
+	structure_factors sf(opt, &hkl);
+	std::cout.rdbuf(old_cout);
+	sf.set_phases();
+	const int n[3] = { 36, 64, 50 };
+	vec2 frac;
+	ivec Z;
+	gaussian_cube(sf, dir / "gauss.cube", n, false, frac, Z);
+	periodic_form_factors(sf, dir / "gauss.cube", 2, log);
+	std::filesystem::remove_all(dir);
+	ASSERT_EQ(Z.size(), 4 * sf.model_data.ncen);
+	EXPECT_NE(log.str().find("Hirshfeld charges"), std::string::npos);
+	int r = 0;
+	for (const i3& h : sf.scatter_data.hkl) {
+		const double s = 1.0 / constants::ang2bohr(sf.unit_cell.get_d_of_hkl(h));
+		cdouble F = 0.0;
+		for (int x = 0; x < Z.size(); x++)
+			F += Z[x] * std::exp(-constants::PI * constants::PI * s * s / alpha) * std::polar(1.0, constants::TWO_PI * (h[0] * frac[x][0] + h[1] * frac[x][1] + h[2] * frac[x][2]));
+		EXPECT_NEAR(std::abs(sf.scatter_data.F_calc[r++] - F), 0.0, 1e-6) << h[0] << " " << h[1] << " " << h[2];
+	}
+}
+
+//a cube whose last point of every axis repeats the first gives the form factors of the periodic one, and the run writes the box
+TEST(SyntheticSfTests, PeriodicCubeMayRepeatItsFirstPoint)
+{
+	const auto dir = std::filesystem::temp_directory_path() / ("nosphera2_synthetic_" + test_name());
+	std::filesystem::create_directories(dir);
+	std::stringstream log;
+	std::streambuf* const old_cout = std::cout.rdbuf(log.rdbuf());
+	options opt;
+	opt.cif = epoxide() / "epoxide.cif";
+	const hkl_list hkl = box(1, 2, 2);
+	structure_factors sf(opt, &hkl);
+	sf.set_phases();
+	const int n[3] = { 24, 40, 32 };
+	vec2 frac;
+	ivec Z;
+	gaussian_cube(sf, dir / "periodic.cube", n, false, frac, Z);
+	gaussian_cube(sf, dir / "repeated.cube", n, true, frac, Z);
+	const cvec2 f = periodic_form_factors(sf, dir / "periodic.cube", 1, log), g = periodic_form_factors(sf, dir / "repeated.cube", 1, log);
+	opt.wfn = dir / "repeated.cube";
+	opt.hkl_min_max = { { -1, 1 }, { -2, 2 }, { -2, 2 } };
+	opt.hkl_min_max_given = true;
+	run_synthetic_sf(opt, nullptr, log);
+	std::cout.rdbuf(old_cout);
+	std::ifstream in(dir / "repeated_synthetic.hkl");
+	int lines = 0;
+	for (std::string line; std::getline(in, line);)
+		lines++;
+	in.close();
+	std::filesystem::remove_all(dir);
+	EXPECT_NE(log.str().find("repeated last point"), std::string::npos);
+	EXPECT_EQ(lines, hkl.size() + 1);
+	for (int a = 0; a < f.size(); a++)
+		for (int e = 0; e < f[a].size(); e++)
+			EXPECT_NEAR(std::abs(f[a][e] - g[a][e]), 0.0, 1e-12);
+}
+
+TEST(SyntheticSfDeathTest, PeriodicCubeOfAnotherCellIsRefused)
+{
+	const auto dir = std::filesystem::temp_directory_path() / ("nosphera2_synthetic_" + test_name());
+	const auto stretched = [&]() {
+		std::filesystem::create_directories(dir);
+		std::stringstream log;
+		std::cout.rdbuf(log.rdbuf());
+		options opt;
+		opt.cif = epoxide() / "epoxide.cif";
+		const hkl_list hkl = box(1, 1, 1);
+		structure_factors sf(opt, &hkl);
+		const int n[3] = { 12, 20, 16 };
+		vec2 frac;
+		ivec Z;
+		gaussian_cube(sf, dir / "stretched.cube", n, false, frac, Z, 1.02);
+		periodic_form_factors(sf, dir / "stretched.cube", 1, log);
+	};
+	EXPECT_EXIT(stretched(), testing::ExitedWithCode(ERROR_CHECK_EXIT_CODE), "");
+	std::filesystem::remove_all(dir);
 }
