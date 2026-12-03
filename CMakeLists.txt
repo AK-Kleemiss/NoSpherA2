@@ -240,18 +240,18 @@ if(NOSPHERA2_USE_CUDA)
         #IN_LIST against bare numbers silently matches almost nothing, and in a directory
         #that has seen more than one toolkit it goes stale as well. The version is neither.
         #
-        #CUDA 13 dropped Volta, so 70 appears only on a 12.x toolkit - which is what a V100
-        #needs anyway. Blackwell arrived with 12.8, so a 12.8 or 12.9 toolkit is the one
-        #that covers everything from a V100 to an RTX 50 in a single binary, which is why
-        #the CI release build pins 12.9 (scripts/GpuToolkit.cmake).
+        #CUDA 13 dropped Pascal and Volta, so 61 and 70 appear only on a 12.x toolkit - which
+        #is what a GTX 10 or V100 needs anyway. Blackwell arrived with 12.8, so a 12.8 or 12.9
+        #toolkit is the one that covers everything from a GTX 10 to an RTX 50 in a single
+        #binary, which is why the CI release build pins 12.9 (scripts/GpuToolkit.cmake).
         if(_nosphera2_CUDA_arch_managed)
             if(NOSPHERA2_CUDA_PORTABLE)
                 if(CMAKE_CUDA_COMPILER_VERSION VERSION_GREATER_EQUAL 13)
                     set(_arch_list 75 80 86 89 90 100 120)
                 elseif(CMAKE_CUDA_COMPILER_VERSION VERSION_GREATER_EQUAL 12.8)
-                    set(_arch_list 70 75 80 86 89 90 100 120)
+                    set(_arch_list 61 70 75 80 86 89 90 100 120)
                 else()
-                    set(_arch_list 70 75 80 86 89 90)
+                    set(_arch_list 61 70 75 80 86 89 90)
                 endif()
             else()
                 set(_arch_list native)
