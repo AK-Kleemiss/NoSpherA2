@@ -291,6 +291,15 @@ radius = 0.5
 promol_nci = ["unit.xyz", "surrounding.xyz"]
 promol_nci_single_thread = true
 
+[synthetic_sf]
+directory = "epoxide_gbw"
+good = "synthetic_sf.good"
+actual = "epoxide_synthetic.hkl"
+
+[synthetic_sf.args]
+synthetic_sf = ["epoxide.gbw", "epoxide.cif"]
+hkl_min_max = ["-3", "3", "-5", "5", "-4", "4"]
+
 [ri_fit]
 directory = "epoxide_gbw"
 good = "ri_fit.good"

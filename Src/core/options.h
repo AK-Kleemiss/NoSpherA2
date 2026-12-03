@@ -18,6 +18,7 @@ struct options
 	double efield = 0.005;
 	ivec2 groups;
 	ivec2 hkl_min_max{ {-100, 100}, {-100, 100}, {-100, 100} };
+	bool hkl_min_max_given = false;
 	int hkl_scale = 1;
 	vec2 twin_law;
 	ivec2 combined_tsc_groups;
@@ -400,6 +401,8 @@ struct options
 	bool fba = false;
 	//-partition: charges and atomic dipoles of the selected partition, written to <stem>.xyzq
 	bool partition_run = false;
+	//-synthetic_sf <wfn> <cif>: |F| of the CIF's crystal model on the -hkl_min_max box, written to <wfn stem>_synthetic.hkl
+	bool synthetic_sf = false;
 	bool profiling = false;
 	bool promol_nci = false;
 	bool get_g = false;

@@ -11,7 +11,8 @@ class structure_factors {
 
 public:
 	structure_factors() = default;
-	structure_factors(options& opt_in);
+	//given: the model of that reflection list instead of the -hkl file, without the fit (synthetic data)
+	structure_factors(options& opt_in, const hkl_list* given = nullptr);
 
 	options* opt;
 

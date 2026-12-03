@@ -784,6 +784,12 @@ TEST(TomlIntegrationTests, FukuiPBC)
 	EXPECT_TRUE(result.success) << result.message;
 }
 
+TEST(TomlIntegrationTests, SyntheticSf)
+{
+	const UT_Result result = run_inprocess_test(get_repo_root(), "synthetic_sf");
+	EXPECT_TRUE(result.success) << result.message;
+}
+
 TEST(TomlIntegrationTests, RiFit)
 {
 	const UT_Result result = run_inprocess_test(get_repo_root(), "ri_fit");

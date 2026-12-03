@@ -336,5 +336,9 @@ itsc_block calculate_scattering_factors_from_cube(
 	std::ostream& file);
 
 void read_hkl(const std::filesystem::path& hkl_filename, hkl_list& hkl, const vec2& twin_law, cell& unit_cell, std::ostream& file, bool debug = false);
+//hkl and its images h R under every operation of unit_cell
+hkl_list enlarge_hkl(const hkl_list& hkl, const cell& unit_cell, std::ostream& file, bool debug = false);
 hkl_list read_hkl_full(const std::filesystem::path& hkl_filename, hkl_list& hkl, const vec2& twin_law, cell& unit_cell, std::ostream& file, scatter_data& obs, bool debug = false);
 void read_mask(const std::filesystem::path& mask_filename, const hkl_list& hkl, const hkl_list& hkl_enlarged, const cell& unit_cell, std::ostream& file, vec2& mask_info, const int& n_r, bool debug = false);
+//|F| of every reflection in hkl order as a SHELX HKLF 3 file without sigma
+void write_shelx_hkl(const std::filesystem::path& path, const hkl_list& hkl, const cvec& F, std::ostream& file);

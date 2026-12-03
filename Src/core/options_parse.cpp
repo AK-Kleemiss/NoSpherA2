@@ -578,6 +578,7 @@ bool options::digest_run_options(const std::string &temp, int &i)
 		int l_min(stoi(arguments[i + 5]));
 		int l_max(stoi(arguments[i + 6]));
 		hkl_min_max = { {h_min, h_max}, {k_min, k_max}, {l_min, l_max} };
+		hkl_min_max_given = true;
 	}
 	else if (temp == "-hkl_scale")
 	{
@@ -1170,6 +1171,16 @@ bool options::digest_property_options(const std::string &temp, int &i)
 		else
 			line_wfn(temp, i);
 		partition_run = true;
+	}
+	else if (temp == "-synthetic_sf") {
+		if (i + 2 < argc && arguments[i + 1][0] != '-' && arguments[i + 2][0] != '-') {
+			wfn = arguments[++i];
+			cif = arguments[++i];
+		}
+		else
+			line_wfn(temp, i);
+		err_checkf(std::filesystem::exists(wfn), "-synthetic_sf: wavefunction does not exist: " + wfn.string(), std::cout);
+		synthetic_sf = true;
 	}
 	//Runs inline rather than setting a flag: it has no cube or basin output to schedule
 	else if (temp == "-eli_family") {
@@ -2643,7 +2654,7 @@ void options::loadXCWsettings() {
 		xcw_settings.method_apply_shift = false;
 	}
 
-	if (basis_set_name == "Undefined") {
+	if (basis_set_name == "Undefined" && !synthetic_sf) {
 		throw std::runtime_error("Basis set name not specified in settings file! Aborting run!");
 	}
 	xcw_settings.basis_set_name = basis_set_name;
@@ -2663,7 +2674,8 @@ void options::loadXCWsettings() {
 	if (n_params != 32768) xcw_settings.n_params = n_params;
 	else {
 		xcw_settings.n_params = 1;
-		std::cout << "Warning: Number of crystallographic parameters not set (use the params keyword)! Continuing with a default value of 1..." << std::endl;
+		if (!synthetic_sf)
+			std::cout << "Warning: Number of crystallographic parameters not set (use the params keyword)! Continuing with a default value of 1..." << std::endl;
 	}
 	xcw_settings.extinction_model = extinction_model;
 	xcw_settings.extinction_aniso = extinction_aniso;

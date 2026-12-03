@@ -250,6 +250,56 @@ void read_hkl(const std::filesystem::path& hkl_filename,
 	file << "Nr of reflections to be used: " << hkl.size() << std::endl;
 }
 
+//The reflections and their images h R under every operation of the cell
+hkl_list enlarge_hkl(const hkl_list& hkl, const cell& unit_cell, std::ostream& file, bool debug)
+{
+	ivec3 sym(3);
+	for (int i = 0; i < 3; i++)
+		sym[i].resize(3);
+	sym = unit_cell.get_sym();
+
+	if (debug)
+	{
+		file << "Read " << sym[0][0].size() << " symmetry elements!" << std::endl;
+		for (int i = 0; i < sym[0][0].size(); i++)
+		{
+			for (int x = 0; x < 3; x++)
+			{
+				for (int y = 0; y < 3; y++)
+					file << std::setw(3) << sym[y][x][i];
+				file << "\n";
+			}
+			file << "\n";
+		}
+	}
+	else
+		file << "Number of symmetry operations: " << sym[0][0].size() << std::endl;
+
+	i3 tempv;
+	hkl_list hkl_enlarged;
+	hkl_enlarged = hkl;
+	for (int s = 0; s < sym[0][0].size(); s++)
+	{
+		if (sym[0][0][s] == 1 && sym[1][1][s] == 1 && sym[2][2][s] == 1 &&
+			sym[0][1][s] == 0 && sym[0][2][s] == 0 && sym[1][2][s] == 0 &&
+			sym[1][0][s] == 0 && sym[2][0][s] == 0 && sym[2][1][s] == 0)
+		{
+			continue;
+		}
+		for (const i3& hkl__ : hkl)
+		{
+			tempv = { 0, 0, 0 };
+			for (int h = 0; h < 3; h++)
+			{
+				for (int j = 0; j < 3; j++)
+					tempv[j] += hkl__[h] * sym[j][h][s];
+			}
+			hkl_enlarged.emplace(tempv);
+		}
+	}
+	return hkl_enlarged;
+}
+
 hkl_list read_hkl_full(const std::filesystem::path& hkl_filename,
 	hkl_list& hkl,
 	const vec2& twin_law,
@@ -352,53 +402,34 @@ hkl_list read_hkl_full(const std::filesystem::path& hkl_filename,
 	if (twin_law.size() > 0)
 		file << "Reflections in the table with " << twin_law.size() << " twin law(s): " << obs.hkl_table.size() << std::endl;
 
-	ivec3 sym(3);
-	for (int i = 0; i < 3; i++)
-		sym[i].resize(3);
-	sym = unit_cell.get_sym();
-
-	if (debug)
-	{
-		file << "Read " << sym[0][0].size() << " symmetry elements!" << std::endl;
-		for (int i = 0; i < sym[0][0].size(); i++)
-		{
-			for (int x = 0; x < 3; x++)
-			{
-				for (int y = 0; y < 3; y++)
-					file << std::setw(3) << sym[y][x][i];
-				file << "\n";
-			}
-			file << "\n";
-		}
-	}
-	else
-		file << "Number of symmetry operations: " << sym[0][0].size() << std::endl;
-
-	i3 tempv;
-	hkl_list hkl_enlarged;
-	hkl_enlarged = obs.hkl_table;
-	for (int s = 0; s < sym[0][0].size(); s++)
-	{
-		if (sym[0][0][s] == 1 && sym[1][1][s] == 1 && sym[2][2][s] == 1 &&
-			sym[0][1][s] == 0 && sym[0][2][s] == 0 && sym[1][2][s] == 0 &&
-			sym[1][0][s] == 0 && sym[2][0][s] == 0 && sym[2][1][s] == 0)
-		{
-			continue;
-		}
-		for (const i3& hkl__ : obs.hkl_table)
-		{
-			tempv = { 0, 0, 0 };
-			for (int h = 0; h < 3; h++)
-			{
-				for (int j = 0; j < 3; j++)
-					tempv[j] += hkl__[h] * sym[j][h][s];
-			}
-			hkl_enlarged.emplace(tempv);
-		}
-	}
-
+	hkl_list hkl_enlarged = enlarge_hkl(obs.hkl_table, unit_cell, file, debug);
 	file << "Nr of reflections to be used: " << hkl.size() << std::endl;
 	return hkl_enlarged;
+}
+
+//SHELX HKLF 3 without sigma: 3I4,F8.2 per reflection and the 0 0 0 line; |F| scaled by a power of ten below 10000, so a space
+//separates it from l
+void write_shelx_hkl(const std::filesystem::path& path, const hkl_list& hkl, const cvec& F, std::ostream& file)
+{
+	err_checkf(hkl.size() == F.size(), "write_shelx_hkl: " + std::to_string(hkl.size()) + " reflections but " + std::to_string(F.size()) + " structure factors", file);
+	double max_F = 0.0, scale = 1.0;
+	for (int r = 0; r < F.size(); r++)
+		max_F = std::max(max_F, std::abs(F[r]));
+	while (max_F * scale >= 9999.995)
+		scale *= 0.1;
+	std::ofstream out(path);
+	err_checkf(out.good(), "Cannot write " + path.string(), file);
+	char line[40];
+	int r = 0;
+	for (const i3& h : hkl) {
+		std::snprintf(line, sizeof(line), "%4d%4d%4d%8.2f\n", h[0], h[1], h[2], std::abs(F[r++]) * scale);
+		out << line;
+	}
+	out << "   0   0   0    0.00\n";
+	file << "Wrote " << hkl.size() << " reflections to " << path.string() << ", max |F| " << std::fixed << std::setprecision(2) << max_F;
+	if (scale != 1.0)
+		file << ", written times " << std::scientific << std::setprecision(0) << scale << std::fixed;
+	file << std::endl;
 }
 
 // Basically a clone of the read_hkl_full function but for reading masks, can be collapsed into a template function in the future

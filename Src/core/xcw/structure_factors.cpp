@@ -6,14 +6,15 @@
 #include <numeric>
 
 
-structure_factors::structure_factors(options& opt_in) {
+structure_factors::structure_factors(options& opt_in, const hkl_list* given) {
 	opt = &opt_in;
 
 	// Load the settings from the options object
 	model_data.n_params = opt_in.xcw_settings.n_params;
 	extinction_settings.extinction_model = opt_in.xcw_settings.extinction_model;
-	orbital_basis = opt_in.xcw_settings.basis_overrides.empty() ? BasisSetLibrary::get_basis_set(opt_in.xcw_settings.basis_set_name) :
-		BasisSetLibrary::get_basis_set_with_overrides(opt_in.xcw_settings.basis_set_name, opt_in.xcw_settings.basis_overrides);
+	if (!given)
+		orbital_basis = opt_in.xcw_settings.basis_overrides.empty() ? BasisSetLibrary::get_basis_set(opt_in.xcw_settings.basis_set_name) :
+			BasisSetLibrary::get_basis_set_with_overrides(opt_in.xcw_settings.basis_set_name, opt_in.xcw_settings.basis_overrides);
 	extinction_settings.aniso = opt_in.xcw_settings.extinction_aniso;
 	extinction_settings.refine = opt_in.xcw_settings.extinction_refine;
 	extinction_settings.start = opt_in.xcw_settings.extinction_start;
@@ -27,8 +28,13 @@ structure_factors::structure_factors(options& opt_in) {
 	std::ifstream cif_input(cif.c_str(), std::ios::in);
 
 	// Read the hkl and cif file and generate the unit cell
-	unit_cell = cell(cif, std::cout, opt_in.debug, opt_in.do_XCW);
-	scatter_data.hkl_enlarged = read_hkl_full(hkl_filename, scatter_data.hkl, opt_in.twin_law, unit_cell, std::cout, scatter_data, opt_in.debug);
+	unit_cell = cell(cif, std::cout, opt_in.debug, opt_in.do_XCW || given);
+	if (given) {
+		scatter_data.hkl = scatter_data.hkl_table = *given;
+		scatter_data.hkl_enlarged = enlarge_hkl(scatter_data.hkl, unit_cell, std::cout, opt_in.debug);
+	}
+	else
+		scatter_data.hkl_enlarged = read_hkl_full(hkl_filename, scatter_data.hkl, opt_in.twin_law, unit_cell, std::cout, scatter_data, opt_in.debug);
 	double wavelength_ = read_CIF(cif_input, unit_cell, model_data.ncen, asym_atoms, ADPs, opt_in.debug);
 	// The ADPs as the CIF gives them, for the model summary; U_cif2U_star below rescales them in place
 	std::ostringstream adp_summary;
@@ -169,7 +175,7 @@ structure_factors::structure_factors(options& opt_in) {
 	// occ only finds this inside the first SCF, and its message names neither the atom count nor the charge
 	int n_electrons = -opt_in.xcw_settings.charge;
 	for (int at = 0; at < model_data.ncen; at++) n_electrons += asym_atoms[at].type;
-	err_checkf(n_electrons > 0 && (n_electrons + opt_in.xcw_settings.multiplicity - 1) % 2 == 0,
+	err_checkf(given || (n_electrons > 0 && (n_electrons + opt_in.xcw_settings.multiplicity - 1) % 2 == 0),
 		"The XCW model has " + std::to_string(model_data.ncen) + " atoms and " + std::to_string(n_electrons) +
 		" electrons at charge " + std::to_string(opt_in.xcw_settings.charge) + ", which cannot have multiplicity " +
 		std::to_string(opt_in.xcw_settings.multiplicity) + ". Check the charge and multiplicity, missing H atoms and disorder parts; a molecule on a special position needs the grown model (keyword grown and -xyz).",
@@ -185,6 +191,13 @@ structure_factors::structure_factors(options& opt_in) {
 		make_k_pts(false, false, unit_cell, scatter_data.hkl_tsc, k_pt_tsc, std::cout, opt_in.debug);
 	else
 		scatter_data.hkl_tsc = scatter_data.hkl_enlarged;
+	// Initialize DW factors and phase factors, so that F_calc can be calculated without DW factors or phase factors if they are not requested
+	DW_facts.resize(model_data.ncen, cvec(model_data.nr_enlarged, 1));
+	phase_facts.resize(model_data.ncen, cvec(model_data.nr_enlarged, 1));
+	translation_phase_facts.resize(model_data.nr, cvec(unit_cell.get_trans()[0].size(), 1));
+	//a model of a given reflection list (synthetic data) has no observations: no fit set, no extinction
+	if (given)
+		return;
 
 	// Find all reflections that are above the I/sigma cutoff
 	const double i_sigma_cutoff = opt_in.xcw_settings.i_sigma_cutoff;
@@ -200,12 +213,6 @@ structure_factors::structure_factors(options& opt_in) {
 	setup_extinction(cif);
 	err_checkf(model_data.nr_fit > n_params(), "Fewer reflections above the I/sigma cutoff than parameters", std::cout);
 	std::cout << "XCW: I/sigma(I) >= " << i_sigma_cutoff << " (F/sigma(F) >= " << 2 * i_sigma_cutoff << "): " << model_data.nr_fit << " of " << model_data.nr << " reflections in the fit; R1 and Criterion are over these, R1(all) and Crit(all) over all" << std::endl;
-
-	// Initialize DW factors and phase factors, so that F_calc can be calculated without DW factors or phase factors if they are not requested
-	DW_facts.resize(model_data.ncen, cvec(model_data.nr_enlarged, 1));
-	phase_facts.resize(model_data.ncen, cvec(model_data.nr_enlarged, 1));
-	translation_phase_facts.resize(model_data.nr, cvec(unit_cell.get_trans()[0].size(), 1));
-
 }
 
 void structure_factors::setup_extinction(const std::filesystem::path& cif) {

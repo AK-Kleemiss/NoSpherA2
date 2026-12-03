@@ -12,6 +12,7 @@
 #include "citations.h"
 #include "section_log.h"
 #include "GridManager.h"
+#include "synthetic_sf.h"
 #include <future>
 
 //Conceptual-DFT reactivity analysis; its table goes to stdout, not the log
@@ -226,6 +227,7 @@ const std::vector<analysis>& analyses()
 		{[](const options& o) -> const char* { return o.eqc ? "-eqc" : nullptr; }, true, run_eqc},
 		{[](const options& o) -> const char* { return o.fba ? "-fba" : nullptr; }, false, run_fba},
 		{[](const options& o) -> const char* { return o.partition_run ? "-partition" : nullptr; }, true, run_partition},
+		{[](const options& o) -> const char* { return o.synthetic_sf ? "-synthetic_sf" : nullptr; }, false, run_synthetic_sf},
 		{[](const options& o) -> const char* { return !o.eli_analysis_run ? nullptr : o.qtaim_only ? "-qtaim" : "-eli_analysis"; }, false, run_basins}};
 	return list;
 }

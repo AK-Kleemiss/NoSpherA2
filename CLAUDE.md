@@ -253,6 +253,11 @@ code outside the target writes `core/<folder>/<file>`. The root keeps the CLI fr
 
 ## Current Validation Notes
 
+As of 2026-12-03 (`-synthetic_sf`), a wavefunction and a CIF give a synthetic SHELX .hkl (|F| of the CIF model with Hirshfeld form
+factors on the `-hkl_min_max` box) through `structure_factors` built on a given reflection list; four `SyntheticSf*` tests and
+`TomlIntegrationTests.SyntheticSf` are new. `ctest --preset release-windows -j 8` (HIP build, no device) reports **1557 passed,
+0 failed, 25 skipped** (2 disabled) of 1584. See `UNIT_TESTS_STATUS.md`.
+
 As of 2026-11-29 (CI-XCW prototype, production TD-DFT), XCW's coupling is pinned to occ's restricted (half) density for CI
 densities, `CI_XCW_solver` (no flag) fits CI weights at fixed orbitals and `fit_population` an excited-state population;
 `-occ` TD methods write `<stem>.molden` + `<stem>.td_dens` (transition and difference densities), take `td_solver` and
