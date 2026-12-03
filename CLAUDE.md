@@ -253,6 +253,8 @@ code outside the target writes `core/<folder>/<file>`. The root keeps the CLI fr
 
 ## Current Validation Notes
 
+As of 2026-12-03 (`salted-charge-correction` rebased onto master `d16ca416`: chemical-space CI, CI/TD densities through occ, balanced tsc grids, spherical fill of empty `-mtc` parts), `ctest --preset release-windows-tests -j 8` on a CUDA build (GPU present) reports **1577 passed, 0 failed, 14 skipped** (2 disabled) of 1593; the `SALTED_fill_tshb` and `SALTED_disorder_tshb` goldens, changed on both sides, pass. See `UNIT_TESTS_STATUS.md`.
+
 As of 2026-12-02 (interaction-energy charges), `-interaction_energy <A> [<qA>] <B> [<qB>]` and the `molecule <structure> [<charge>] [<coef.npy>]` lines of `-interaction_energies` take an optional net charge per molecule (0 for an .xyz without one), to which their SALTED prediction is now corrected; two tests are new. `ctest` on the `release-windows-tests` build reports **1515 passed, 0 failed, 12 skipped** (2 disabled) of 1529. See `UNIT_TESTS_STATUS.md`.
 
 As of 2026-12-01 (SALTED charge correction), every SALTED prediction is shifted in its l = 0 coefficients to the exact electron
