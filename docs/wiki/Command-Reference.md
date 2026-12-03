@@ -120,30 +120,38 @@ written as `<stem>.owf.<ext>`), `dft_grid_max_angular` (`302`, picks DUSK's grid
 `dft_grid_min_angular` and `dft_grid_radial_precision` are read and ignored; any other key stops the run, and so do ECP
 atoms and `rohf`/`roks`. The iterations go to `NoSpherA2_OCC.log` (`<stem>.log` for a `-mtc` part).
 
-### Correlated densities: MP2, CCSD, CCSD(T)
+### Correlated densities: MP2, MP3, MP4, CCSD, CCSD(T)
 
 `-occ` with a correlated `method` runs DUSK's HF (RHF, or UHF for a multiplicity above 1) with exact integrals and then
-the density of that method (`dusk/mp2.hpp`, `dusk/cc.hpp`); its natural orbitals go on to the scattering factors like any
-other wavefunction, and `output = "fchk"` writes them with the correlated density as `Total SCF Density` and the
-natural occupations in place of the orbital energies.
+the density of that method (`dusk/mp2.hpp`, `dusk/mpn.hpp`, `dusk/cc.hpp`, `dusk/local.hpp`); its natural orbitals go on
+to the scattering factors like any other wavefunction, and `output = "fchk"` writes them with the correlated density as
+`Total SCF Density` and the natural occupations in place of the orbital energies.
 
 | `method` | density |
 | --- | --- |
 | `"mp2"` | relaxed MP2: MP2 Lagrangian with the Z-vector orbital response. |
-| `"ccsd"` | unrelaxed CCSD from the Lambda equations. |
-| `"ccsd(t)"` | refused: needs the (T) density from DUSK, not available yet. |
+| `"mp3"`, `"mp4(sdq)"`, `"mp4"` | unrelaxed MPn, the definition of ORCA's AutoCI `density unrelaxed`. |
+| `"ccsd"` | unrelaxed CCSD from the Lambda equations; `ccsd_density = "relaxed"` the orbital-relaxed one; `ccsd_local = true` local CCSD (closed shell). |
+| `"ccsd(t)"` | unrelaxed CCSD(T): the Fock-matrix derivative at fixed orbitals (PySCF `ccsd_t_rdm_slow`, `for_grad=False`), so (T) adds nothing to the occupied-occupied and virtual-virtual off-diagonal blocks. ORCA AutoCI's CCSD(T) density keeps them; on water cc-pVDZ the two differ by 6e-5 relative in the density. `ccsd_density = "relaxed"` the orbital-relaxed one. |
 
-MP3, MP4, SCS/SOS-MP2, local CCSD (`ccsd_local = true`) and density-fitted correlation (`df-`/`ri-` prefixes,
-`ccsd_backend = "df"`) are refused; a `df-basis` is ignored for correlated methods.
+SCS/SOS-MP2, local CCSD on an open shell and density-fitted correlation (`df-`/`ri-` prefixes, `ccsd_backend = "df"`)
+are refused; a `df-basis` is ignored for correlated methods. The CCSD(T) density and every relaxed CC density take
+DUSK's full spin-orbital equations, which need two (2 nmo)^4 arrays (25 GB at nmo = 100).
+
+A basis with an effective core potential (def2 on Rb-Rn) takes the ECP of DUSK's basis file of the same name; its core
+electrons are the atoms' ECP cores in the wavefunction, as `-ECP 1` declares them for a read file.
 
 **`[scf]` keys**:
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `ccsd_frozen_core` | `-1` | `-1` chemical core (1s for Li-Ne, [Ne] for Na-Ar, [Ar]3d beyond), `0` all electrons, `n` the n lowest occupied per spin. At least one occupied orbital stays correlated. |
+| `ccsd_frozen_core` | `-1` | `-1` chemical core (1s for Li-Ne, [Ne] for Na-Ar, [Ar]3d beyond) less the orbitals an ECP replaces, `0` all electrons, `n` the n lowest occupied per spin. At least one occupied orbital stays correlated. |
 | `ccsd_backend` | `exact` | only `exact`. |
 | `ccsd_max_memory_gb` | | read and ignored. |
 | `ccsd_tol` | DUSK's `1e-10` | CCSD and Lambda convergence: largest element of the amplitude residual. |
+| `ccsd_density` | `unrelaxed` | `relaxed`: the orbital-relaxed CCSD or CCSD(T) density, whose dipole is the finite-field derivative of the energy. |
+| `ccsd_local` | `false` | `true`: local CCSD in clusters of local natural orbitals (`method = "ccsd"`, closed shell); with `lno_threshold = 0` it is canonical CCSD. |
+| `lno_threshold` | DUSK's `1e-6` | local CCSD: local natural orbitals with occupation below it are dropped. |
 
 **Densities from ORCA** (all read with `-wfn`; CASSCF, full CI, PySCF molden files, Gaussian and what each analysis means on them: [Correlated wavefunctions](Correlated-Wavefunctions.md)):
 

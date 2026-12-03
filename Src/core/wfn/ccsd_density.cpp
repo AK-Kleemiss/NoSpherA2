@@ -10,6 +10,8 @@
 #include <dusk/io.hpp>
 #include <dusk/mp2.hpp>
 #include <dusk/cc.hpp>
+#include <dusk/mpn.hpp>
+#include <dusk/local.hpp>
 
 //"key = value" lines, [table] headers, # comments and double-quoted strings: the part of TOML the -occ inputs use
 static std::map<std::string, std::string> read_toml(const std::filesystem::path& file, std::ostream& log) {
@@ -84,17 +86,20 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 	std::string m = method;
 	const bool fitted = m.starts_with("df-") || m.starts_with("ri-");
 	if (fitted) m = m.substr(3);
-	//MP2 is the relaxed density, CCSD the unrelaxed one from the Lambda equations, both on an RHF/UHF reference with exact integrals
-	const bool corr = m == "mp2" || m == "ccsd";
-	err_checkf(m != "ccsd(t)", "-occ: method = \"" + method + "\" needs the (T) density from DUSK, not available yet", log);
+	//MP2 is the relaxed density, CCSD and CCSD(T) the unrelaxed (or relaxed) ones from the Lambda equations, MPn ORCA AutoCI's
+	//unrelaxed one, all on an RHF/UHF reference with exact integrals
+	const bool mpn = m == "mp3" || m == "mp4(sdq)" || m == "mp4", corr = m == "mp2" || m == "ccsd" || m == "ccsd(t)" || mpn;
 	err_checkf(corr || !(m.starts_with("mp") || m.starts_with("ccsd") || m.starts_with("scs-") || m.starts_with("sos-") || m.starts_with("lccsd")),
-		"-occ: method = \"" + method + "\" needs DUSK correlated densities, not available yet; mp2 and ccsd have them", log);
+		"-occ: method = \"" + method + "\" needs DUSK correlated densities, not available yet; mp2, mp3, mp4(sdq), mp4, ccsd and ccsd(t) have them", log);
 	err_checkf(!corr || !fitted, "-occ: method = \"" + method + "\" needs density-fitted correlation in DUSK, not available yet; " + m + " runs on exact integrals", log);
 	const int frozen = integer("scf.ccsd_frozen_core", "-1");
 	const std::string backend = to_lower(take("scf.ccsd_backend", "exact")), tol = take("scf.ccsd_tol", "");
 	take("scf.ccsd_max_memory_gb", "");
 	err_checkf(backend == "exact", "-occ: ccsd_backend = \"" + backend + "\" needs density-fitted correlation in DUSK, not available yet", log);
-	err_checkf(to_lower(take("scf.ccsd_local", "false")) == "false", "-occ: ccsd_local needs the local CCSD of DUSK, not available yet", log);
+	const bool local = to_lower(take("scf.ccsd_local", "false")) != "false", relaxed = to_lower(take("scf.ccsd_density", "unrelaxed")) == "relaxed";
+	const std::string lno = take("scf.lno_threshold", "");
+	err_checkf(!local || m == "ccsd", "-occ: ccsd_local is local CCSD; method = \"" + method + "\" has none", log);
+	err_checkf(!relaxed || ((m == "ccsd" || m == "ccsd(t)") && !local), "-occ: ccsd_density = \"relaxed\" is for canonical ccsd and ccsd(t)", log);
 	err_checkf(m != "rohf" && m != "roks", "-occ: method = \"" + method + "\" needs ROHF from DUSK, not available yet", log);
 	err_checkf(to_lower(take("scf.spherical", "true")) == "true", "-occ: spherical = false needs cartesian basis functions from DUSK, not available yet", log);
 	err_checkf(!name.empty(), "-occ: " + toml.string() + " names no basis", log);
@@ -102,11 +107,14 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 	err_checkf(!xyz.empty(), "-occ: " + toml.string() + " names no input geometry", log);
 	if (xyz.is_relative() && !std::filesystem::exists(xyz)) xyz = toml.parent_path() / xyz;
 	const int charge = integer("scf.charge", "0"), mult = integer("scf.multiplicity", "1");
+	err_checkf(!local || mult == 1, "-occ: ccsd_local needs a closed-shell RHF reference", log);
 	const int threads = std::max(0, integer("scf.threads", take("threads", "0"))), max_angular = integer("scf.dft_grid_max_angular", "302");
-	double conv = 0.0;
-	if (!tol.empty())
-		try { conv = std::stod(tol); }
-		catch (const std::exception&) { err_checkf(false, "-occ: ccsd_tol = " + tol + " in " + toml.string() + " is not a number", log); }
+	const auto real = [&](const std::string& key, const std::string& v) {
+		try { return std::stod(v); }
+		catch (const std::exception&) { err_checkf(false, "-occ: " + key + " = " + v + " in " + toml.string() + " is not a number", log); }
+		return 0.0;
+	};
+	const double conv = tol.empty() ? 0.0 : real("ccsd_tol", tol);
 	//the level follows the largest Lebedev rule; radial precision and smallest angular rule are read and ignored
 	take("scf.dft_grid_min_angular", "");
 	take("scf.dft_grid_radial_precision", "");
@@ -121,11 +129,25 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 			pos.push_back(mol.atoms[a].position);
 		}
 		dusk::Input in = dusk_input(Z, pos, charge, mult, *BasisSetLibrary::get_basis_set(name));
-		//a basis name DUSK has no file for carries no ECP there; beyond Kr the library's sets may be valence only
-		bool ecp = std::any_of(Z.begin(), Z.end(), [](const int z) { return z > 36; });
-		try { ecp = !dusk::load_ecp(mol, name).empty(); }
-		catch (const std::exception&) {}
-		err_checkf(!ecp, "-occ: basis " + name + " has ECP atoms here; needs ECP cores in the DUSK wavefunction, not available yet", log);
+		//the ECP of the basis is the one of DUSK's file of the same name (def2 on Rb-Rn); for a name DUSK has no file for it is
+		//unknown, and beyond Kr the library's sets may be valence only
+		std::vector<bite::EcpCenter> ecp;
+		try { ecp = dusk::load_ecp(mol, name); }
+		catch (const std::exception&) {
+			err_checkf(std::none_of(Z.begin(), Z.end(), [](const int z) { return z > 36; }), "-occ: DUSK has no file for basis " + name + ", so the ECP of its atoms beyond Kr is not known", log);
+		}
+		const auto terms = [](const std::vector<bite::EcpTerm>& t) {
+			std::vector<dusk::EcpTerm> d(t.size());
+			for (int i = 0; i < static_cast<int>(t.size()); i++) d[i] = { t[i].power, t[i].exponent, t[i].coefficient };
+			return d;
+		};
+		for (int c = 0; c < static_cast<int>(ecp.size()); c++) {
+			dusk::ElementEcp& e = in.ecp[Z[ecp[c].atom]];
+			e.ncore = ecp[c].potential.ncore;
+			e.local = terms(ecp[c].potential.local);
+			e.semilocal.clear();
+			for (int l = 0; l < static_cast<int>(ecp[c].potential.semilocal.size()); l++) e.semilocal.push_back(terms(ecp[c].potential.semilocal[l]));
+		}
 		in.options.method = (m == "rhf" || m == "uhf" || corr) ? "hf" : m;
 		in.options.reference = (m == "uhf" || mult != 1) ? dusk::Reference::Unrestricted : dusk::Reference::Restricted;
 		in.options.grid_level = max_angular <= 110 ? 1 : max_angular <= 194 ? 2 : max_angular <= 302 ? 3 : max_angular <= 434 ? 4 : 5;
@@ -158,17 +180,42 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 			return wavy;
 		}
 		err_checkf(output.empty() || output == "fchk", "-occ: output = \"" + output + "\" of a correlated density is not written; fchk is", log);
-		//chemical core (1s for Li-Ne, [Ne] for Na-Ar, [Ar]3d beyond), at least one occupied orbital correlated
+		//chemical core (1s for Li-Ne, [Ne] for Na-Ar, [Ar]3d beyond) less the orbitals an ECP replaces, at least one occupied
+		//orbital correlated
 		int core = frozen;
 		if (core < 0) {
 			core = 0;
-			for (int a = 0; a < static_cast<int>(Z.size()); a++) core += Z[a] >= 21 ? 9 : Z[a] >= 11 ? 5 : Z[a] >= 3 ? 1 : 0;
+			for (int a = 0; a < static_cast<int>(Z.size()); a++)
+				core += std::max(0, (Z[a] >= 21 ? 9 : Z[a] >= 11 ? 5 : Z[a] >= 3 ? 1 : 0) - (in.ecp.count(Z[a]) ? in.ecp.at(Z[a]).ncore / 2 : 0));
 		}
 		core = std::max(0, std::min(core, std::min(r.wfn.nalpha, r.wfn.nbeta) - 1));
+		std::string M = m;
+		for (int i = 0; i < static_cast<int>(M.size()); i++) M[i] = static_cast<char>(std::toupper(M[i]));
 		std::array<dusk::Matrix, 2> D;
 		double E = 0.0;
 		const std::string space = "  correlated: " + std::to_string(r.wfn.nalpha - core) + " occupied, " + std::to_string(r.wfn.nmo - r.wfn.nalpha) + " virtual; frozen core: " + std::to_string(core) + " orbitals\n";
-		if (m == "mp2") {
+		if (mpn) {
+			dusk::MPnOptions po;
+			po.method = m == "mp3" ? dusk::MPnMethod::MP3 : m == "mp4" ? dusk::MPnMethod::MP4 : dusk::MPnMethod::MP4SDQ;
+			po.frozen_core = core;
+			const dusk::MPnResult c = dusk::mpn(scf, r, po);
+			D = c.D;
+			E = c.e_total;
+			log << "\n" << M << " density (unrelaxed, ORCA AutoCI), exact integrals\n" << space << std::fixed << std::setprecision(10) << "  E(" << M << " correlation) = " << c.e_corr << "\n";
+		}
+		else if (local) {
+			dusk::LocalCorrelationOptions lo;
+			lo.frozen_core = core;
+			lo.ccsd = lo.density = true;
+			if (!lno.empty()) lo.lno_threshold = real("lno_threshold", lno);
+			if (conv > 0) lo.conv_residual = conv;
+			const dusk::LocalCorrelationResult c = dusk::local_correlation(scf, r, lo);
+			D = c.D_ccsd;
+			E = c.e_hf + c.e_ccsd_corrected;
+			log << "\nLocal CCSD density (unrelaxed, LNO threshold " << lo.lno_threshold << "), exact integrals\n" << space << std::fixed << std::setprecision(10)
+				<< "  E(CCSD correlation, MP2-corrected) = " << c.e_ccsd_corrected << "\n";
+		}
+		else if (m == "mp2") {
 			dusk::MP2Options mo;
 			mo.frozen_core = core;
 			const dusk::MP2Result c = dusk::mp2(scf, r, mo);
@@ -179,13 +226,16 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 		else {
 			dusk::CCOptions co;
 			co.frozen_core = core;
-			co.triples = false;
+			co.triples = co.triples_density = m == "ccsd(t)";
+			co.relaxed_density = relaxed;
 			if (conv > 0) co.conv_residual = conv;
 			const dusk::CCResult c = dusk::cc(scf, r, co);
-			D = c.D;
+			D = relaxed ? c.D_relaxed : c.D;
 			E = c.e_total;
-			log << "\nCCSD density (unrelaxed, Lambda equations), exact integrals\n" << space << std::fixed << std::setprecision(10) << "  E(CCSD correlation) = "
-				<< c.e_ccsd_corr << "  (" << c.iterations << " iterations)\n  Lambda equations converged in " << c.iterations_lambda << " iterations\n";
+			log << "\n" << M << " density (" << (relaxed ? "orbital-relaxed" : "unrelaxed") << ", Lambda equations), exact integrals\n" << space << std::fixed << std::setprecision(10)
+				<< "  E(CCSD correlation) = " << c.e_ccsd_corr << "  (" << c.iterations << " iterations)\n";
+			if (co.triples) log << "  E((T)) = " << c.e_triples << "\n";
+			log << "  Lambda equations converged in " << c.iterations_lambda << " iterations\n";
 		}
 		std::array<vec, 2> occupations;
 		dusk::Result nat = r;

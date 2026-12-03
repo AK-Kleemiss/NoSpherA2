@@ -1,0 +1,6 @@
+[scf]
+input = "hi.xyz"
+method = "rhf"
+basis = "def2-svp"
+multiplicity = 1
+output = "fchk"

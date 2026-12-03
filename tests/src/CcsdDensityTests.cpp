@@ -14,6 +14,7 @@
 #include "core/base/dense_la.h"
 #include <dusk/cc.hpp>
 #include <dusk/mp2.hpp>
+#include <dusk/mpn.hpp>
 #undef I
 
 #include <algorithm>
@@ -113,6 +114,30 @@ namespace
 	{
 		return water_dir() / "water_ccsd.mdci.nat";
 	}
+
+	//a water cc-pVDZ -occ input in the temp directory, all electrons correlated
+	std::filesystem::path water_toml(const std::string &name, const std::string &method, const std::string &extra)
+	{
+		const std::filesystem::path tmp = std::filesystem::temp_directory_path() / "nos_ccsd_tomls";
+		std::filesystem::create_directories(tmp);
+		const std::filesystem::path f = tmp / (name + ".toml");
+		std::ofstream(f) << "[scf]\ninput = \"" << (water_dir() / "water.xyz").generic_string() << "\"\nmethod = \"" << method
+			<< "\"\nbasis = \"cc-pvdz\"\nccsd_frozen_core = 0\n" << extra;
+		return f;
+	}
+
+	//largest |rho_a / rho_b - 1| at nine points around the atoms of b
+	double density_deviation(const WFN &a, const WFN &b)
+	{
+		double dev = 0.0;
+		for (unsigned at = 0; at < static_cast<unsigned>(b.get_ncen()); at++)
+			for (const d3 &shift : { d3{ 0.02, 0.0, 0.03 }, d3{ 0.6, 0.0, 0.3 }, d3{ 0.0, 0.4, -0.4 } })
+			{
+				const d3 p{ b.get_atom_coordinate(at, 0) + shift[0], b.get_atom_coordinate(at, 1) + shift[1], b.get_atom_coordinate(at, 2) + shift[2] };
+				dev = std::max(dev, std::abs(a.compute_dens(p) / b.compute_dens(p) - 1.0));
+			}
+		return dev;
+	}
 }
 
 //the amplitudes of the Lambda equations are not exposed by dusk::cc, so only energy and density are pinned
@@ -197,13 +222,43 @@ TEST(CcsdDensity, DuskAndOrcaGiveTheSameDensity)
 	EXPECT_GT(hf_dev, 1e-3);
 }
 
-//E(T) against PySCF's and ORCA's (T); TODO: the (T) terms in Lambda and in the density (ref_t_occ) need the CCSD(T)
-//density from DUSK, which the -occ driver refuses until then (CcsdDensityDeathTest)
+//E(T) against PySCF's and ORCA's (T)
 TEST(CcsdDensity, DuskTriplesEnergyMatchesPyscf)
 {
 	const dusk::CCResult &r = dusk_ccsd();
 	EXPECT_NEAR(r.e_ccsd_corr, ref_e_corr, 1e-8);
 	EXPECT_NEAR(r.e_triples, ref_e_t, 1e-9);
+}
+
+//the CCSD(T) density of -occ is DUSK's triples_density, PySCF's ccsd_t_rdm_slow with for_grad=False: (T) adds nothing to
+//the occupied-occupied and virtual-virtual off-diagonal blocks. ref_t_occ and ORCA AutoCI are the for_grad=True form,
+//which has them; on water cc-pVDZ the two differ by 1.1e-4 in the occupations and 6.1e-5 in the density, a tenth of
+//what (T) itself moves
+TEST(CcsdDensity, DuskTriplesDensityIsTheFixedOrbitalOne)
+{
+	water_hf &w = tight_rhf();
+	dusk::CCOptions co;
+	co.frozen_core = 0;
+	co.triples_density = true;
+	const vec occ = natural_occupations(dusk::cc(w.scf, w.r, co).D);
+	ASSERT_EQ(occ.size(), ref_t_occ.size());
+	double dev = 0.0, sum = 0.0;
+	for (size_t k = 0; k < ref_t_occ.size(); k++)
+	{
+		dev = std::max(dev, std::abs(occ[k] - ref_t_occ[k]));
+		sum += occ[k];
+	}
+	EXPECT_NEAR(sum, 10.0, 1e-10);
+	EXPECT_GT(dev, 5e-5);
+	EXPECT_LT(dev, 2e-4);
+	const std::filesystem::path json = water_dir() / "water_ccsdt_autoci.json";
+	if (!std::filesystem::exists(json)) GTEST_SKIP() << "fixture missing: " << json.string();
+	WFN orca;
+	std::ostringstream log;
+	ASSERT_TRUE(orca.read_orca_json_density(json, log));
+	const WFN triples = from_toml(water_dir() / "water_ccsdt.toml");
+	EXPECT_LT(density_deviation(triples, orca), 1e-4);
+	EXPECT_GT(density_deviation(from_toml(water_dir() / "water_ccsd.toml"), triples), 2.0 * density_deviation(triples, orca));
 }
 
 //ORCA's CCSD(T) density is AutoCI's unrelaxed one (MDCI keeps the CCSD density), exported by orca_2json and read as
@@ -286,9 +341,14 @@ TEST(CcsdDensity, OrcaMp2NatMatchesDuskRelaxedMp2)
 }
 
 //ORCA AutoCI's unrelaxed MP4 density (water_mp4_autoci.inp; that job's MOs are bit-identical to water_ccsdt_autoci's,
-//so its gbw serves the MP4 json too) still reads; TODO: compare it with DUSK's MP4 density once DUSK has MPn densities
-TEST(CcsdDensity, OrcaMp4AutociDensityReads)
+//so its gbw serves the MP4 json too) against the MP4 density of -occ; MP4(SDQ) is another density
+TEST(CcsdDensity, DuskMp4DensityMatchesOrcaAutoci)
 {
+	water_hf &w = tight_rhf();
+	dusk::MPnOptions po;
+	po.method = dusk::MPnMethod::MP4;
+	po.density = false;
+	EXPECT_NEAR(dusk::mpn(w.scf, w.r, po).e_corr, -0.204003540949 - 0.006789427245 - 0.005233365840, 1e-7);
 	const std::filesystem::path dir = water_dir(), json = dir / "water_mp4_autoci.json";
 	if (!std::filesystem::exists(json)) GTEST_SKIP() << "fixture missing: " << json.string();
 	const std::filesystem::path tmp = std::filesystem::temp_directory_path() / "nos_mp4_autoci";
@@ -300,24 +360,49 @@ TEST(CcsdDensity, OrcaMp4AutociDensityReads)
 	ASSERT_TRUE(orca.read_orca_json_density(tmp / json.filename(), log));
 	EXPECT_EQ(orca.get_nmo(), 24);
 	std::filesystem::remove_all(tmp);
+	EXPECT_LT(density_deviation(from_toml(water_dir() / "water_mp4.toml"), orca), 1e-5);
+	EXPECT_GT(density_deviation(from_toml(water_toml("mp4sdq", "mp4(sdq)", "")), orca), 1e-4);
 }
 
-//MP3, MP4, CCSD(T) densities and local CCSD are not in DUSK: the -occ driver refuses them by name instead of returning
-//another density
+//local CCSD keeping every LNO is canonical CCSD; the orbital-relaxed CCSD density is another one
+TEST(CcsdDensity, LocalAndRelaxedCcsdDensities)
+{
+	const WFN canonical = from_toml(water_toml("canonical", "ccsd", ""));
+	EXPECT_LT(density_deviation(from_toml(water_toml("local", "ccsd", "ccsd_local = true\nlno_threshold = 0\n")), canonical), 1e-8);
+	std::ostringstream log;
+	const WFN relaxed = wavefunction_from_toml(water_toml("relaxed", "ccsd", "ccsd_density = \"relaxed\"\n"), 0, std::filesystem::temp_directory_path() / "nos_relaxed_scf.log", log);
+	EXPECT_NE(log.str().find("CCSD density (orbital-relaxed"), std::string::npos) << log.str();
+	EXPECT_GT(density_deviation(relaxed, canonical), 1e-5);
+}
+
+//HI def2-SVP: DUSK's def2 ECP on iodine gives ORCA 6.1's RHF energy, its 28 core electrons are the atom's ECP core, and the
+//written fchk reads back as the same ECP wavefunction
+TEST(CcsdDensity, EcpCoresReachTheWavefunction)
+{
+	const std::filesystem::path dir = nos_test_repo_root() / "tests" / "hi_occ", tmp = std::filesystem::temp_directory_path() / "nos_hi_ecp";
+	std::filesystem::create_directories(tmp);
+	std::filesystem::copy_file(dir / "hi.toml", tmp / "hi.toml", std::filesystem::copy_options::overwrite_existing);
+	std::filesystem::copy_file(dir / "hi.xyz", tmp / "hi.xyz", std::filesystem::copy_options::overwrite_existing);
+	const std::filesystem::path old_cwd = std::filesystem::current_path();
+	std::filesystem::current_path(tmp);
+	const WFN hi = from_toml(tmp / "hi.toml");
+	std::filesystem::current_path(old_cwd);
+	EXPECT_NEAR(hi.get_total_energy(), -297.231531663263, 1e-7);
+	EXPECT_TRUE(hi.get_has_ECPs());
+	EXPECT_EQ(hi.get_nr_ECP_electrons(), 28u);
+	EXPECT_EQ(hi.get_nr_electrons(), 54u);
+	const WFN back(tmp / "hi.owf.fchk");
+	EXPECT_EQ(back.get_nr_ECP_electrons(), 28u);
+	EXPECT_LT(density_deviation(back, hi), 1e-6);
+	std::filesystem::remove_all(tmp);
+}
+
+//local CCSD needs a closed shell and is CCSD only; a relaxed density is for canonical CC
 TEST(CcsdDensityDeathTest, CorrelatedDensitiesDuskLacksAreRefused)
 {
-	const std::filesystem::path tmp = std::filesystem::temp_directory_path() / "nos_ccsd_refusals";
-	std::filesystem::create_directories(tmp);
-	const auto toml = [&](const std::string &name, const std::string &method, const std::string &extra) {
-		const std::filesystem::path f = tmp / (name + ".toml");
-		std::ofstream(f) << "[scf]\ninput = \"" << (water_dir() / "water.xyz").generic_string() << "\"\nmethod = \"" << method
-			<< "\"\nbasis = \"cc-pvdz\"\nccsd_frozen_core = 0\n" << extra;
-		return f;
-	};
-	const std::filesystem::path log = tmp / "scf.log";
-	EXPECT_EXIT(wavefunction_from_toml(water_dir() / "water_ccsdt.toml", 0, log, std::cerr), ::testing::ExitedWithCode(ERROR_CHECK_EXIT_CODE), ".T. density from DUSK");
-	EXPECT_EXIT(wavefunction_from_toml(water_dir() / "water_mp4.toml", 0, log, std::cerr), ::testing::ExitedWithCode(ERROR_CHECK_EXIT_CODE), "needs DUSK correlated densities");
-	EXPECT_EXIT(wavefunction_from_toml(toml("mp3", "mp3", ""), 0, log, std::cerr), ::testing::ExitedWithCode(ERROR_CHECK_EXIT_CODE), "needs DUSK correlated densities");
-	EXPECT_EXIT(wavefunction_from_toml(toml("local", "ccsd", "ccsd_local = true\n"), 0, log, std::cerr), ::testing::ExitedWithCode(ERROR_CHECK_EXIT_CODE), "local CCSD of DUSK");
-	std::filesystem::remove_all(tmp);
+	const std::filesystem::path log = std::filesystem::temp_directory_path() / "nos_ccsd_refusals_scf.log";
+	EXPECT_EXIT(wavefunction_from_toml(water_toml("local_mp2", "mp2", "ccsd_local = true\n"), 0, log, std::cerr), ::testing::ExitedWithCode(ERROR_CHECK_EXIT_CODE), "has none");
+	EXPECT_EXIT(wavefunction_from_toml(water_toml("local_uhf", "ccsd", "ccsd_local = true\nmultiplicity = 3\n"), 0, log, std::cerr), ::testing::ExitedWithCode(ERROR_CHECK_EXIT_CODE), "closed-shell RHF");
+	EXPECT_EXIT(wavefunction_from_toml(water_toml("relaxed_mp3", "mp3", "ccsd_density = \"relaxed\"\n"), 0, log, std::cerr), ::testing::ExitedWithCode(ERROR_CHECK_EXIT_CODE), "canonical ccsd");
+	EXPECT_EXIT(wavefunction_from_toml(water_toml("mp5", "mp5", ""), 0, log, std::cerr), ::testing::ExitedWithCode(ERROR_CHECK_EXIT_CODE), "needs DUSK correlated densities");
 }

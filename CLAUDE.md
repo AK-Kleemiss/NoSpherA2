@@ -240,9 +240,10 @@ code outside the target writes `core/<folder>/<file>`. The root keeps the CLI fr
   nlohmann_json 3.11.3 and libxc 6.2.2 with `FetchContent`. oneTBB, spdlog and toml++
   are gone; the `-occ` input is read by a small TOML subset reader in `ccsd_density.cpp`.
 - DUSK is the quantum-chemistry dependency and BITE its integral library. Check whether they already provide the needed
-  functionality before implementing new logic in `Src/core`; what NoSpherA2 refuses "until DUSK has it" (ccsd(t), MP3/MP4,
-  local CCSD, ROHF in `-occ`, ECP cores in a DUSK wavefunction, D4, EEQ, CE polarizabilities, density-fitted Hessian
-  products) belongs in DUSK.
+  functionality before implementing new logic in `Src/core`; what NoSpherA2 refuses "until DUSK has it" (ROHF in `-occ`,
+  density-fitted correlation, local CCSD on an open shell) belongs in DUSK. DUSK already has D4 dispersion
+  (`dusk/d4.hpp`), CE polarisabilities (`dusk/ce.hpp`) and in-process electric fields (`dusk/perturbation.hpp`), which
+  `-interaction_energy` and `-polarizabilities` do not use yet.
 - Most dependencies are linked statically. The runtime files beside packaged executables are the OpenMP runtime
   (`libiomp5md.dll` with MKL on Windows, which BITE shares) and the GPU libraries; there is no TBB to ship.
 - DUSK has no GPU Fock build of its own. In GPU builds the XCW SCF hands DUSK a J/K builder (`SCF::set_jk_builder`, `dusk_solver::use_device_jk` in `Src/core/xcw/dusk_scf.cpp`) that contracts the four-centre integrals the device holds (`eri_gpu_*`, packed by `packed_eri` in `Src/core/xcw/eri_jk.cpp`) for conventional Hartree-Fock; density fitting, other methods, `-no_gpu`, `-no_gpu_itensor`, `-tune NOSPHERA2_XCW_GPU_JK=0`, no device or integrals over `memory_mb`/device memory keep DUSK's own builder. SCF.log names the builder that ran (`XCW J/K builder:`).

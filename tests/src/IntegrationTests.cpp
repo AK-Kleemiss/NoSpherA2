@@ -489,6 +489,12 @@ TEST(TomlIntegrationTests, CcsdOrcaNat)
 	EXPECT_TRUE(result.success) << result.message;
 }
 
+TEST(TomlIntegrationTests, CcsdTOccWater)
+{
+	const UT_Result result = run_inprocess_test(get_repo_root(), "ccsd_t_occ_water");
+	EXPECT_TRUE(result.success) << result.message;
+}
+
 TEST(TomlIntegrationTests, CcsdTOrcaAutoci)
 {
 	const UT_Result result = run_inprocess_test(get_repo_root(), "ccsd_t_orca_autoci");
@@ -504,6 +510,12 @@ TEST(TomlIntegrationTests, Mp2OccWater)
 TEST(TomlIntegrationTests, Mp2OrcaNat)
 {
 	const UT_Result result = run_inprocess_test(get_repo_root(), "mp2_orca_nat");
+	EXPECT_TRUE(result.success) << result.message;
+}
+
+TEST(TomlIntegrationTests, Mp4OccWater)
+{
+	const UT_Result result = run_inprocess_test(get_repo_root(), "mp4_occ_water");
 	EXPECT_TRUE(result.success) << result.message;
 }
 

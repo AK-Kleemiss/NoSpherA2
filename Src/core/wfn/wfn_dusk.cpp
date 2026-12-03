@@ -42,7 +42,6 @@ static int gaussian_index(const int l, const int i) {
 }
 
 WFN wfn_from_dusk(const dusk::Result& r, const dusk::Input& in, const std::array<vec, 2>* occupations) {
-	err_checkf(in.ecp.empty(), "DUSK wavefunction: ECP cores are not carried into the WFN yet", std::cout);
 	const dusk::Wavefunction& w = r.wfn;
 	const bite::Basis basis = dusk_bite_basis(in);
 	const int nbf = static_cast<int>(w.nbf), nmo = static_cast<int>(w.nmo), ns = w.unrestricted ? 2 : 1, ncen = static_cast<int>(in.atomic_numbers.size()), nsh = static_cast<int>(basis.nshell());
@@ -51,8 +50,12 @@ WFN wfn_from_dusk(const dusk::Result& r, const dusk::Input& in, const std::array
 	wavy.set_multi(in.multiplicity);
 	wavy.set_total_energy(r.energy - (r.components.count("perturbation") ? r.components.at("perturbation") : 0.0));
 	wavy.set_is_unrestricted(w.unrestricted);
-	for (int a = 0; a < ncen; a++)
+	for (int a = 0; a < ncen; a++) {
 		wavy.push_back_atom(constants::atnr2letter(in.atomic_numbers[a]), in.positions[a][0], in.positions[a][1], in.positions[a][2], in.atomic_numbers[a]);
+		if (in.ecp.count(in.atomic_numbers[a])) wavy.set_atom_ECP_electrons(a, in.ecp.at(in.atomic_numbers[a]).ncore);
+	}
+	//DUSK's ECPs are the def2 ones of its basis files
+	if (!in.ecp.empty()) wavy.set_has_ECPs(true, false, 1);
 	//dusk::basis lays the shells out atom by atom, a per-atom list replacing the element's
 	ivec shell_atom;
 	for (int a = 0; a < ncen; a++) {
