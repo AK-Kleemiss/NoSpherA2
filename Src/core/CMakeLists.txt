@@ -229,6 +229,12 @@ endif()
 if(NOSPHERA2_USE_CUDA)
     target_compile_definitions(NoSpherA2CoreBuild INTERFACE $<$<COMPILE_LANGUAGE:CUDA>:NOSPHERA2_USE_CUDA>)
     set_target_properties(NoSpherA2Core_gpu PROPERTIES CUDA_SEPARABLE_COMPILATION ON)
+    #The library's nvcc -dlink -dlto pulls no LTO members out of this archive, so on Linux its
+    #device link came out empty and libNoSpherA2.so missed __cudaRegisterLinkedBinary_*.
+    #The archive resolves its own device code; the Windows build links fine without it.
+    if(NOT MSVC)
+        set_target_properties(NoSpherA2Core_gpu PROPERTIES CUDA_RESOLVE_DEVICE_SYMBOLS ON)
+    endif()
     #No cuBLAS to link, delay-load or ship: the GEMMs are ours. cudart is static. cuBLAS can
     #still be opened by name at run time under -gpu_cublas, which needs no more from the
     #build than the major version to look for.
