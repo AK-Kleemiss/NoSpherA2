@@ -1449,10 +1449,11 @@ std::vector<std::pair<vec, vec>> make_MBIS_vectors(
 				if (crt_exp)
 					for (int k = 0; k < ns; k++)
 						ex[k] = exp(ag[k]);
-				else
+				else {
 #pragma omp simd
 					for (int k = 0; k < ns; k++)
 						ex[k] = exp_kernel(ag[k]);
+				}
 				double rho0 = 0.0;
 				m = 0;
 				for (int k = 0; k < ns; k++) {
@@ -2107,10 +2108,11 @@ std::vector<std::pair<vec2, vec>> make_EMBIS_tensors(
 				if (crt_exp)
 					for (int k = 0; k < ns; k++)
 						ex[k] = exp(-gq[k]);
-				else
+				else {
 #pragma omp simd
 					for (int k = 0; k < ns; k++)
 						ex[k] = exp_kernel(-gq[k]);
+				}
 				rho0 = 0.0, m = 0;
 				for (int k = 0; k < ns; k++) {
 					const int s = sl[k];
