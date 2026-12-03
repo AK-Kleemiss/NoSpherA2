@@ -9,7 +9,9 @@ description: Use when working in the NoSpherA2 repository on CMake presets, depe
 
 Treat `CMakePresets.json`, the top-level `CMakeLists.txt`, and `.github/workflows/c-cpp_all.yml` as the current sources of truth. Older notes may mention removed preset names such as `windows-msvc-release-full`, `linux-gcc`, `macos-release-full-arm64`, or `windows-msvc-debug`; verify against the live preset file before using them.
 
-For a fresh checkout, bootstrap dependencies first:
+One command from a fresh clone: `make`, `build.bat` (double-click works) or `build.ps1` on Windows, `./build.sh` on Linux/macOS, optional preset argument (`make PRESET=...`). They fetch micromamba to `.mambaenv/bootstrap` (the path `MicromambaEnvironment.cmake` reuses), put `cmake>=3.29,<4` into `.mambaenv/tools` (cmake 4 rejects the fetched libxc's `cmake_minimum_required(3.1)`), set up vcvarsall on Windows, then run the three steps below with that cmake.
+
+For a fresh checkout by hand, bootstrap dependencies first:
 
 ```sh
 cmake -P scripts/BootstrapMicromamba.cmake
@@ -37,7 +39,7 @@ The top-level CMake project configures dependencies and then builds project targ
 
 - `libcint`, `occ`, `mdspan`, and `featomic/featomic` are consumed with `add_subdirectory`.
 - `BasisSetGenerator` builds `BasisSetConverter`, which generates `Src/basis_data.cpp`.
-- `Src/core` builds the static `NoSpherA2Core` target and alias `NoSpherA2::Core`. Its sources sit in subsystem folders (`base`, `wfn`, `integration`, `tsc`, `xcw`, `salted`, `nbo`, `analysis`, `properties`, `gpu`), all on the PUBLIC include path (`NOSPHERA2_CORE_INCLUDE_DIRS`, also handed to the MSVC-host HIP compile), so a new folder goes into that list; the sources are ordered by file name, as in the flat folder.
+- `Src/core` builds one static library per subsystem folder, `NoSpherA2Core_<folder>` for `base`, `wfn`, `integration`, `tsc`, `xcw`, `salted`, `nbo`, `analysis`, `properties`, `gpu`, plus `NoSpherA2Core_driver` for the files at the top of `Src/core`. `NoSpherA2Core` (alias `NoSpherA2::Core`) is an INTERFACE target over all of them, so every object still lands in the one DLL/exe and IPO sees the whole core. The folders include each other both ways, so the archives are cyclic: GNU ld gets them in `$<LINK_GROUP:RESCAN>`, link.exe and Apple ld rescan by themselves. What consumers need (C++20, include path, MKL/OpenBLAS, occ, libcint, featomic) goes on `NoSpherA2CoreUsage`; what only the core is compiled with (GPU/CUDA/HIP/Metal defines, generated include dir) on `NoSpherA2CoreBuild`. `base` owns the PCH, the others `REUSE_FROM` it, `gpu` has its own. A new folder goes into `NOSPHERA2_CORE_FOLDERS` (which also feeds `NOSPHERA2_CORE_INCLUDE_DIRS`, handed to the MSVC-host HIP compile) and into the link order next to `NOSPHERA2_CORE_LIBS`.
 - `Src/dll` builds the shared library (`NoSpherA2.dll`, `libNoSpherA2.so`, `libNoSpherA2.dylib`) into `bin`; it carries all the code.
 - `app` builds the `NoSpherA2` executable, a launcher that loads that library from its own directory (`nosphera2_main`), so the exe never runs without it. Android links one static exe instead.
 - `tests/src` builds `NoSpherA2_Tests` when `NOSPHERA2_BUILD_TESTS=ON`.

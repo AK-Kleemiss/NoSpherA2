@@ -357,6 +357,8 @@ bool WFN::read_molden(const std::filesystem::path &filename, std::ostream &file,
 	//write; the format's documentation describes the other convention and nothing in a file says which. A norm-based
 	//detector does not work, the contracted self-overlap depends on which cartesian component the writer normalised; only
 	//MO orthonormality discriminates (MoldenConventionTests). A file in the other convention gives a density off by orders of magnitude.
+	//occ names itself in the title and writes coefficients of normalised primitives: times (2a/pi)^(3/4) (4a)^(l/2), bare
+	const bool normprim = comment.find("Written by occ") != string::npos;
 	int atoms_with_basis = 0;
 	while (atoms_with_basis < ncen && (read_line_or_fail(rf, line, "the basis set", file), line.find("[") == string::npos))
 	{
@@ -382,6 +384,8 @@ bool WFN::read_molden(const std::filesystem::path &filename, std::ostream &file,
 				vec v;
 				append_numbers(line, v, where, file);
 				err_checkf(v.size() == 2, "Expected 'exponent coefficient' in " + where + " but found: '" + line + "'", file);
+				if (normprim)
+					v[1] *= pow(2.0 * v[0] / constants::PI, 0.75) * pow(4.0 * v[0], 0.5 * (shell_type - 1));
 				err_checkf(atoms[atom_based].push_back_basis_set(v[0], v[1], static_cast<int>(shell_type), shell), "Error pushing back basis", file);
 			}
 			shell++;

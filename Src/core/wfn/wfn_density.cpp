@@ -317,18 +317,21 @@ void WFN::compute_dens_batch(const int n, const double* x, const double* y, cons
 		for (int m = 0; m < nocc; m++) C[(size_t)a * nocc + m] = coef_ao_major[(size_t)a * nmo + occ_mo[m]];
 	constexpr int B = 64;
 	const int nblk = (n + B - 1) / B;
+	//blocks of spatial neighbours share most functions, whatever order the caller's points come in
+	const ivec ord = morton_order(n, x, y, z);
 #pragma omp parallel
 	{
-		vec d((size_t)ncen * 16), exps(group_exponent.size()), X((size_t)B * nao), Cg, Phi((size_t)B * nocc);
+		vec d((size_t)ncen * 16), exps(group_exponent.size()), X((size_t)B * nao), Cg, Phi((size_t)B * nocc), r(B);
 		Cg.reserve((size_t)nao * nocc);
 		ivec col(nao, -1), cols;
 		const int* group = prim_exp_group.data();
 #pragma omp for schedule(dynamic)
 		for (int b = 0; b < nblk; b++) {
 			const int p0 = b * B, nb = std::min(B, n - p0);
+			const int* o = ord.data() + p0;
 			cols.clear();
 			for (int p = 0; p < nb; p++) {
-				const d3 Pos{ x[p0 + p], y[p0 + p], z[p0 + p] };
+				const d3 Pos{ x[o[p]], y[o[p]], z[o[p]] };
 				for (int c = 0; c < ncen; c++) cart_powers(d.data() + 16 * c, Pos, atoms[c]);
 				exp_table([&d](const int c) { return d[16 * c + 3]; }, exps.data());
 				for (int j = 0; j < nex; j++) {
@@ -345,9 +348,11 @@ void WFN::compute_dens_batch(const int n, const double* x, const double* y, cons
 				}
 			}
 			const int ncol = (int)cols.size();
-			double* r = rho + p0;
-			std::fill(r, r + nb, 0.0);
-			if (ncol == 0) continue;
+			std::fill_n(r.data(), nb, 0.0);
+			if (ncol == 0) {
+				for (int p = 0; p < nb; p++) rho[o[p]] = 0.0;
+				continue;
+			}
 			Cg.resize((size_t)ncol * nocc);
 			for (int c = 0; c < ncol; c++) {
 				std::copy_n(C.data() + (size_t)cols[c] * nocc, nocc, Cg.data() + (size_t)c * nocc);
@@ -359,6 +364,7 @@ void WFN::compute_dens_batch(const int n, const double* x, const double* y, cons
 				const double* f = Phi.data() + (size_t)m * B;
 				for (int p = 0; p < nb; p++) r[p] += occ[m] * f[p] * f[p];
 			}
+			for (int p = 0; p < nb; p++) rho[o[p]] = r[p];
 		}
 	}
 }

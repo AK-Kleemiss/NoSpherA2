@@ -29,6 +29,10 @@ public:
 	virtual void restore_F_calc() = 0;
 	// Whether the grid blocks are on the device, for the timing record
 	virtual bool grid_on_device() const = 0;
+	// F_calc of a density, and the criteria of a given F_calc with the scale refitted, for fits in which F_calc is
+	// linear in their parameter; false where F_calc is not linear in D (density-following shares)
+	virtual bool F_calc_of(const dMatrix2&, cvec&) { return false; }
+	virtual void evaluate_cryst_crit_from(const cvec&) {}
 };
 
 // The SCF of one lambda step of the X-ray constrained wavefunction fit: it minimises

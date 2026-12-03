@@ -47,6 +47,7 @@ std::string NoSpherA2_message(bool no_date)
 		t.append("TFVC partitioning at        : Gimferrer et al. TBA.\n");
 		t.append("MBIS partitioning at        : Verstraelen et al. J. Chem. Theory Comput. 2016, 12, 3894 - 3912.\n");
 		t.append("EMBIS partitioning at       : Nielsen & Jensen, J. Chem. Theory Comput. 2025, 21, 8753 - 8761.\n");
+		t.append("(E)MBIS in NoSpherA2 at     : Nielsen, Kleemiss, Iversen & Jensen, IUCrJ 2026, 14, doi:10.1107/S2052252526010808.\n");
 	}
 	return t;
 }

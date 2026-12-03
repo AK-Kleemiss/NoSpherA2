@@ -3,6 +3,7 @@
 #include <bit>
 #include <unordered_map>
 #include <numeric>
+#include <cstring>
 
 namespace
 {
@@ -137,8 +138,73 @@ double ci_on_top_ab(const WFN& wave, const CiRdm2& r, const d3& p, double rho[2]
 	return core * core + core * act[1] + act[0] * core + ot;
 }
 
+//"NOS2RDM1", first, n, then g1 alpha, g1 beta, G, Gab as doubles: the CI of occ (-occ with method casci/fci), which
+//leaves no printed determinants. Native byte order; written and read on the same machine
+static const char rdm2_magic[8] = { 'N', 'O', 'S', '2', 'R', 'D', 'M', '1' };
+
+bool write_ci_rdm2(const std::filesystem::path& path, const CiRdm2& r)
+{
+	std::ofstream o(path, std::ios::binary);
+	const int32_t head[2] = { r.first, r.n };
+	o.write(rdm2_magic, 8);
+	o.write(reinterpret_cast<const char*>(head), sizeof(head));
+	for (const vec* v : { &r.g1[0], &r.g1[1], &r.G, &r.Gab }) o.write(reinterpret_cast<const char*>(v->data()), static_cast<std::streamsize>(v->size() * sizeof(double)));
+	return bool(o);
+}
+
+static bool read_ci_rdm2(const std::filesystem::path& path, CiRdm2& r)
+{
+	std::ifstream in(path, std::ios::binary);
+	char magic[8];
+	int32_t head[2];
+	if (!in.read(magic, 8) || std::memcmp(magic, rdm2_magic, 8) != 0 || !in.read(reinterpret_cast<char*>(head), sizeof(head))) return false;
+	if (head[1] <= 0 || head[1] > 64 || head[0] < 0) return false;
+	r.first = head[0];
+	r.n = head[1];
+	const size_t n2 = static_cast<size_t>(r.n) * r.n;
+	r.g1[0].resize(n2);
+	r.g1[1].resize(n2);
+	r.G.resize(n2 * n2);
+	r.Gab.resize(n2 * n2);
+	for (vec* v : { &r.g1[0], &r.g1[1], &r.G, &r.Gab })
+		if (!in.read(reinterpret_cast<char*>(v->data()), static_cast<std::streamsize>(v->size() * sizeof(double)))) return false;
+	r.source = path;
+	return true;
+}
+
 bool load_ci_rdm2(const WFN& wave, CiRdm2& r, std::ostream& log)
 {
+	//occ's CI beside the wavefunction it wrote; the same checks as a printed CI below, past the print-only ones
+	std::filesystem::path side = wave.get_path();
+	side.replace_extension(".ci_rdm2");
+	if (std::filesystem::exists(side))
+	{
+		auto refuse = [&](const std::string& why) {
+			log << "  no 2-RDM from " << side.filename().string() << ": " << why << "\n";
+			return false;
+		};
+		if (!read_ci_rdm2(side, r)) return refuse("not a 2-RDM file of this build");
+		for (int mo = 0; mo < wave.get_nmo(); mo++)
+			if (wave.get_MO_op(mo) == 1) return refuse("an unrestricted wavefunction; the CI belongs to one restricted orbital set");
+		if (r.first + r.n > wave.get_nmo()) return refuse("internal + active orbitals exceed the " + std::to_string(wave.get_nmo()) + " MOs read");
+		double dev = 0.0;
+		for (int mo = 0; mo < wave.get_nmo(); mo++)
+		{
+			const int t = mo - r.first;
+			if (t < 0) dev = std::max(dev, std::abs(wave.get_MO_occ(mo) - 2.0));
+			else if (t >= r.n) dev = std::max(dev, std::abs(wave.get_MO_occ(mo)));
+			else
+				for (int u = 0; u < r.n; u++)
+					dev = std::max(dev, std::abs(r.g1[0][size_t(t) * r.n + u] + r.g1[1][size_t(t) * r.n + u] - (t == u ? wave.get_MO_occ(mo) : 0.0)));
+		}
+		if (dev > 1e-4)
+			return refuse("its 1-RDM differs from the orbital occupations by " + std::to_string(dev) + ": the CI is not in these orbitals");
+		std::ostringstream s;
+		s << "  2-RDM: occ CI from " << side.filename().string() << ", " << r.first << " internal + " << r.n << " active orbitals, 1-RDM vs occupations "
+			<< std::scientific << std::setprecision(1) << dev << "\n";
+		log << s.str();
+		return true;
+	}
 	std::filesystem::path out;
 	for (const char* ext : { ".out", ".log" })
 	{

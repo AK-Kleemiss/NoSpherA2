@@ -1115,6 +1115,8 @@ void fukui_analysis(options &opt, std::ostream &log2)
 	WFN wavy(opt.wfn);
 	log2 << "\nConceptual-DFT reactivity analysis of " << opt.wfn.string() << endl;
 	citations::cite(citations::Method::Fukui, log2);
+	for (const citations::Method m : { citations::Method::Hirshfeld, citations::Method::TFVC, citations::Method::MBIS, citations::Method::EMBIS })
+		citations::cite(m, log2);
 	log2 << "Read " << wavy.get_ncen() << " atoms and " << wavy.get_nmo()
 		 << " molecular orbitals (" << wavy.get_nmo(true) << " occupied)." << endl;
 

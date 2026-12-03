@@ -1,0 +1,11 @@
+threads = 2
+
+[scf]
+input = "mol.xyz"
+method = "hf"
+basis = "def2-svp"
+charge = -2
+multiplicity = 1
+spherical = true
+output = ["fchk"]
+df-basis = "def2-universal-jkfit"

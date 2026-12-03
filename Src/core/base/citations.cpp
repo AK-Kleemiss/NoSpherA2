@@ -18,6 +18,7 @@ namespace citations
 			{Method::BeckeGrid, "Becke grid", "Becke, J. Chem. Phys. 88 (1988) 2547", "10.1063/1.454033"},
 			{Method::TFVC, "TFVC", "Salvador & Ramos-Cordoba, J. Chem. Phys. 139 (2013) 071103", "10.1063/1.4818751"},
 			{Method::MBIS, "MBIS", "Verstraelen et al., J. Chem. Theory Comput. 12 (2016) 3894", "10.1021/acs.jctc.6b00456"},
+			{Method::MBIS, "MBIS", "Nielsen, Kleemiss, Iversen & Jensen, IUCrJ 14 (2026)", "10.1107/S2052252526010808"},
 			//The E is "ellipsoidal": this is the anisotropic sigma tensor, not a variant name of ours.
 			{Method::EMBIS, "EMBIS", "Nielsen & Jensen, J. Chem. Theory Comput. 21 (2025) 8753", "10.1021/acs.jctc.5c00788"},
 			{Method::ECP, "ECP", "Kleemiss et al., J. Appl. Cryst. 58 (2025) 374", "10.1107/S1600576725000901"},

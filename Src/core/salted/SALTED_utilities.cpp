@@ -273,14 +273,15 @@ static metatensor::TensorMap get_feats_projs(featomic::SimpleSystem featomic_sys
 	//featomic's rayon pool is built on first use from RAYON_NUM_THREADS and otherwise
 	//takes every logical core, ignoring -cpus and OMP_NUM_THREADS
 #ifdef _OPENMP
-	if (std::getenv("RAYON_NUM_THREADS") == nullptr) { // Flawfinder: ignore
-		const std::string n = std::to_string(omp_get_max_threads());
 #ifdef _WIN32
-		_putenv_s("RAYON_NUM_THREADS", n.c_str());
+	//the process block, which rayon reads: a static CRT's getenv is the snapshot from DLL load,
+	//and Olex2 sets this after loading the DLL
+	if (GetEnvironmentVariableA("RAYON_NUM_THREADS", nullptr, 0) == 0)
+		SetEnvironmentVariableA("RAYON_NUM_THREADS", std::to_string(omp_get_max_threads()).c_str());
 #else
-		setenv("RAYON_NUM_THREADS", n.c_str(), 1);
+	if (std::getenv("RAYON_NUM_THREADS") == nullptr) // Flawfinder: ignore
+		setenv("RAYON_NUM_THREADS", std::to_string(omp_get_max_threads()).c_str(), 1);
 #endif
-	}
 #endif
 	const auto t0 = std::chrono::steady_clock::now();
 	auto calculator = featomic::Calculator("spherical_expansion", modif_param.to_json().c_str());

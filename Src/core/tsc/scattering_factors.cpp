@@ -164,22 +164,46 @@ static void add_ECP_contribution(const ivec& asym_atom_list,
 			}
 		}
 
-#pragma omp parallel for private(k)
-		for (int s = 0; s < (int)stl.size(); s++)
+		//both terms depend on |k| and (charge, core electrons) only: evaluate once per distinct stl and kind, then add
+		ivec order(stl.size()), u_of(stl.size()), kind(asym_atom_list.size(), -1);
+		iota(order.begin(), order.end(), 0);
+		sort(order.begin(), order.end(), [&](const int a, const int b) { return stl[a] < stl[b]; });
+		vec stl_u;
+		for (int s = 0; s < (int)order.size(); s++)
 		{
-			int n_el = 0, charge = 0;
-			k = constants::FOUR_PI * constants::bohr2ang(stl[s]);
-			for (int i = 0; i < asym_atom_list.size(); i++)
+			if (s == 0 || stl[order[s]] != stl_u.back())
+				stl_u.push_back(stl[order[s]]);
+			u_of[order[s]] = (int)stl_u.size() - 1;
+		}
+		vector<pair<int, int>> kinds;
+		for (int i = 0; i < asym_atom_list.size(); i++)
+		{
+			const pair<int, int> ck(wave.get_atom_charge(asym_atom_list[i]), wave.get_atom_ECP_electrons(asym_atom_list[i]));
+			if (ck.second == 0)
+				continue;
+			kind[i] = int(find(kinds.begin(), kinds.end(), ck) - kinds.begin());
+			if (kind[i] == kinds.size())
+				kinds.push_back(ck);
+		}
+		vec2 f_G(kinds.size(), vec(stl_u.size())), f_core(kinds.size(), vec(stl_u.size()));
+#pragma omp parallel for private(k)
+		for (int u = 0; u < (int)stl_u.size(); u++)
+		{
+			k = constants::FOUR_PI * constants::bohr2ang(stl_u[u]);
+			for (int t = 0; t < kinds.size(); t++)
 			{
-				n_el = wave.get_atom_ECP_electrons(asym_atom_list[i]);
-				charge = wave.get_atom_charge(asym_atom_list[i]);
-				if (n_el != 0)
-				{
-					sf[i][s] += temp_G.at(charge).get_form_factor(k); // This bit will correct for the error of the valence denisty of ECP atoms
-					sf[i][s] += temp.at(charge).get_core_form_factor(k, n_el);
-				}
+				f_G[t][u] = temp_G.at(kinds[t].first).get_form_factor(k); // This bit will correct for the error of the valence denisty of ECP atoms
+				f_core[t][u] = temp.at(kinds[t].first).get_core_form_factor(k, kinds[t].second);
 			}
 		}
+#pragma omp parallel for
+		for (int s = 0; s < (int)stl.size(); s++)
+			for (int i = 0; i < asym_atom_list.size(); i++)
+				if (kind[i] >= 0)
+				{
+					sf[i][s] += f_G[kind[i]][u_of[s]];
+					sf[i][s] += f_core[kind[i]][u_of[s]];
+				}
 	}
 	else
 	{
@@ -564,6 +588,7 @@ int make_atomic_grids_wrapper(
 	config.pbc = opt.pbc;
 	config.debug = opt.debug;
 	config.all_charges = opt.all_charges;
+	config.balanced = true;
 
 	GridManager local_manager(config);
 	GridManager& grid_manager = opt.grid_cache ? *opt.grid_cache : local_manager;
@@ -670,6 +695,7 @@ itsc_block calculate_scattering_factors_from_cube(
 	config.pbc = opt.pbc;
 	config.debug = opt.debug;
 	config.all_charges = opt.all_charges;
+	config.balanced = true;
 	config.no_density_eval = true;
 
 	GridManager grid_manager(config);

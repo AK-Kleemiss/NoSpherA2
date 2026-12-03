@@ -82,12 +82,17 @@ function(nosphera2_copy_runtime_libraries target)
         )
     endif()
 
-    # ArmPL is linked statically and OpenMP is the compiler's (libomp, vcomp): only TBB to ship, so
-    # the OpenMP copy below repeats the TBB one, which copy_if_different skips
+    # static TBB (the top-level CMakeLists.txt) is inside the binary: nothing to ship for it
+    get_target_property(_tbb_type TBB::tbb TYPE)
+    unset(_copy_commands)
+    if(NOT _tbb_type STREQUAL "STATIC_LIBRARY")
+        # the real file under its runtime SONAME, e.g. libtbb.so.12.16 -> libtbb.so.12
+        list(APPEND _copy_commands COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+            "$<TARGET_FILE:TBB::tbb>" "$<TARGET_FILE_DIR:${target}>/${_tbb_destination_name}")
+    endif()
+
+    # ArmPL is linked statically and OpenMP is the compiler's (libomp, vcomp): no OpenMP copy
     if(NOSPHERA2_ARMPL)
-        set(_openmp_source "$<TARGET_FILE:TBB::tbb>")
-        set(_openmp_real_source "${_openmp_source}")
-        set(_openmp_destination_name "${_tbb_destination_name}")
         unset(_extra_runtime_source)
         if(NOSPHERA2_ARMPL_DLL)
             # Windows Debug links the ArmPL DLL instead (see CMakeLists.txt)
@@ -111,6 +116,8 @@ function(nosphera2_copy_runtime_libraries target)
             "${_openmp_source}"
             _openmp_real_source
         )
+        list(APPEND _copy_commands COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+            "${_openmp_real_source}" "$<TARGET_FILE_DIR:${target}>/${_openmp_destination_name}")
     endif()
 
     # Windows searches the executable directory automatically.
@@ -124,30 +131,16 @@ function(nosphera2_copy_runtime_libraries target)
         )
     endif()
 
-    add_custom_command(
-        TARGET "${target}"
-        POST_BUILD
-
-        # TBB: copy the real file under its runtime SONAME.
-        #
-        # Example:
-        #   libtbb.so.12.16 -> libtbb.so.12
-        COMMAND
-            "${CMAKE_COMMAND}" -E copy_if_different
-            "$<TARGET_FILE:TBB::tbb>"
-            "$<TARGET_FILE_DIR:${target}>/${_tbb_destination_name}"
-
-        # OpenMP: copy the real file under its public runtime name.
-        COMMAND
-            "${CMAKE_COMMAND}" -E copy_if_different
-            "${_openmp_real_source}"
-            "$<TARGET_FILE_DIR:${target}>/${_openmp_destination_name}"
-
-        COMMENT
-            "Copying TBB and OpenMP runtimes for ${target}"
-
-        VERBATIM
-    )
+    if(_copy_commands)
+        add_custom_command(
+            TARGET "${target}"
+            POST_BUILD
+            ${_copy_commands}
+            COMMENT
+                "Copying TBB and OpenMP runtimes for ${target}"
+            VERBATIM
+        )
+    endif()
 
     # clang's -fopenmp links LLVM's libomp where gcc's linked the system libgomp, and no distribution
     # installs libomp by default: it travels with the binary

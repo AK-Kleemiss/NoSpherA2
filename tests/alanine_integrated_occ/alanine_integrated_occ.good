@@ -33,83 +33,30 @@ GridManager: Setting up prototype grids for atom types...
 GridManager: Generating integration grids for atoms...
 GridManager: Generated total of 21648 grid points.
 Starting MBIS iterations...
-MBIS iteration: 1 max change: 0.67
-MBIS iteration: 2 max change: 0.10
-MBIS iteration: 3 max change: 0.07
-MBIS iteration: 4 max change: 0.05
-MBIS iteration: 5 max change: 0.04
-MBIS iteration: 6 max change: 0.04
-MBIS iteration: 7 max change: 0.03
-MBIS iteration: 8 max change: 0.03
-MBIS iteration: 9 max change: 0.02
-MBIS iteration: 10 max change: 0.02
-MBIS iteration: 11 max change: 0.02
-MBIS iteration: 12 max change: 0.01
-MBIS converged after 12 iterations with max charge change: 0.01 and max sig change: 0.00
+MBIS converged with max charge change: 3.43e-07, max sig change: 3.66e-08, residual: 3.67e-07 and L: -88.6974004
 Promolecular charges:
-Atom   0: -0.09
+Atom   0: -0.07
 Atom   1: 0.12
-Atom   2: 0.66
+Atom   2: 0.67
 Atom   3: -0.68
 Atom   4: -0.65
-Atom   5: -0.49
-Atom   6: -0.30
-Atom   7: 0.07
-Atom   8: 0.16
-Atom   9: 0.10
-Atom  10: 0.37
-Atom  11: 0.38
-Atom  12: 0.34
+Atom   5: -0.55
+Atom   6: -0.37
+Atom   7: 0.09
+Atom   8: 0.18
+Atom   9: 0.12
+Atom  10: 0.39
+Atom  11: 0.39
+Atom  12: 0.36
 Starting EMBIS iterations...
-EMBIS iteration:    1 max charge/alpha change: 2.05/0.68
-EMBIS iteration:    2 max charge/alpha change: 0.86/0.02
-EMBIS iteration:    3 max charge/alpha change: 0.45/0.02
-EMBIS iteration:    4 max charge/alpha change: 0.28/0.01
-EMBIS iteration:    5 max charge/alpha change: 0.21/0.01
-EMBIS iteration:    6 max charge/alpha change: 0.17/0.01
-EMBIS iteration:    7 max charge/alpha change: 0.16/0.01
-EMBIS iteration:    8 max charge/alpha change: 0.13/0.01
-EMBIS iteration:    9 max charge/alpha change: 0.11/0.01
-EMBIS iteration:   10 max charge/alpha change: 0.09/0.01
-EMBIS iteration:   11 max charge/alpha change: 0.09/0.01
-EMBIS iteration:   12 max charge/alpha change: 0.09/0.01
-EMBIS iteration:   13 max charge/alpha change: 0.09/0.01
-EMBIS iteration:   14 max charge/alpha change: 0.09/0.01
-EMBIS iteration:   15 max charge/alpha change: 0.09/0.00
-EMBIS iteration:   16 max charge/alpha change: 0.09/0.00
-EMBIS iteration:   17 max charge/alpha change: 0.08/0.00
-EMBIS iteration:   18 max charge/alpha change: 0.08/0.00
-EMBIS iteration:   19 max charge/alpha change: 0.07/0.00
-EMBIS iteration:   20 max charge/alpha change: 0.07/0.00
-EMBIS iteration:   21 max charge/alpha change: 0.06/0.00
-EMBIS iteration:   22 max charge/alpha change: 0.06/0.00
-EMBIS iteration:   23 max charge/alpha change: 0.06/0.00
-EMBIS iteration:   24 max charge/alpha change: 0.05/0.00
-EMBIS iteration:   25 max charge/alpha change: 0.05/0.00
-EMBIS iteration:   26 max charge/alpha change: 0.05/0.00
-EMBIS iteration:   27 max charge/alpha change: 0.04/0.00
-EMBIS iteration:   28 max charge/alpha change: 0.04/0.00
-EMBIS iteration:   29 max charge/alpha change: 0.04/0.00
-EMBIS iteration:   30 max charge/alpha change: 0.03/0.00
-EMBIS iteration:   31 max charge/alpha change: 0.03/0.00
-EMBIS iteration:   32 max charge/alpha change: 0.03/0.00
-EMBIS iteration:   33 max charge/alpha change: 0.03/0.00
-EMBIS iteration:   34 max charge/alpha change: 0.03/0.00
-EMBIS iteration:   35 max charge/alpha change: 0.02/0.00
-EMBIS iteration:   36 max charge/alpha change: 0.02/0.00
-EMBIS iteration:   37 max charge/alpha change: 0.02/0.00
-EMBIS iteration:   38 max charge/alpha change: 0.02/0.00
-EMBIS iteration:   39 max charge/alpha change: 0.02/0.00
-EMBIS iteration:   40 max charge/alpha change: 0.02/0.00
-EMBIS iteration:   41 max charge/alpha change: 0.02/0.00
-EMBIS converged after 41 iterations with max charge change: 0.00 and max sig change: 0.02
+EMBIS converged with max charge change: 1.89e-07, max alpha change: 1.01e-05, residual: 2.66e-07 and L: -88.6676971
 Promolecular charges:
-Atom   0: 0.03
+Atom   0: 0.04
 Atom   1: 0.13
-Atom   2: 0.51
-Atom   3: -0.59
+Atom   2: 0.50
+Atom   3: -0.58
 Atom   4: -0.60
-Atom   5: -0.66
+Atom   5: -0.67
 Atom   6: -0.37
 Atom   7: 0.10
 Atom   8: 0.17
@@ -117,27 +64,28 @@ Atom   9: 0.13
 Atom  10: 0.40
 Atom  11: 0.39
 Atom  12: 0.36
+GridManager: Grid pruned from 21648 to 21648 points (100%)
 Table of Charges in electrons
       Atom     Becke Hirshfeld      TFVC      MBIS     EMBIS
-        C1    -0.156     0.001     0.547    -0.093     0.029
-        H1     0.111     0.060    -0.090     0.123     0.127
-        C2    -0.284     0.083     2.041     0.663     0.511
-        O3    -0.258    -0.406    -1.338    -0.680    -0.590
-        O4    -0.242    -0.395    -1.278    -0.651    -0.600
-        N5     0.164     0.061    -1.388    -0.499    -0.659
-        C6    -0.137    -0.100     0.274    -0.306    -0.367
-       H6b     0.054     0.033    -0.139     0.076     0.103
-       H6a     0.110     0.074    -0.004     0.162     0.168
-       H6c     0.080     0.048    -0.102     0.107     0.126
-       H5a     0.194     0.180     0.510     0.374     0.399
-       H5b     0.199     0.191     0.501     0.381     0.391
-       H5c     0.166     0.170     0.461     0.345     0.362
+        C1    -0.156     0.001     0.547    -0.069     0.042
+        H1     0.111     0.060    -0.090     0.123     0.125
+        C2    -0.284     0.083     2.041     0.669     0.495
+        O3    -0.258    -0.406    -1.338    -0.682    -0.585
+        O4    -0.242    -0.395    -1.278    -0.654    -0.595
+        N5     0.164     0.061    -1.388    -0.548    -0.665
+        C6    -0.137    -0.100     0.274    -0.370    -0.373
+       H6b     0.054     0.033    -0.139     0.092     0.104
+       H6a     0.110     0.074    -0.004     0.177     0.170
+       H6c     0.080     0.048    -0.102     0.123     0.128
+       H5a     0.194     0.180     0.510     0.387     0.400
+       H5b     0.199     0.191     0.501     0.393     0.392
+       H5c     0.166     0.170     0.461     0.358     0.362
 Total number of electrons:
  Becke:      47.997474
  Hirshfeld:  47.999427
  TVFC:       48.006245
- MBIS:       48.000105
- EMBIS:      48.000214
+ MBIS:       48.000058
+ EMBIS:      48.000213
 [                Calculating Scattering Factors               ]
 [=============================================================] 100% 
 Writing tsc file...  ... done!

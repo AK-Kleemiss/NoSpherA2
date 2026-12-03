@@ -168,6 +168,8 @@ TEST(StoredEriTests, SavedIntegralsReadBackExactlyAndOnlyForTheirBasis)
 TEST(StoredEriTests, DeviceContractionMatchesTheCpu)
 {
 	if (!itensor_gpu_available()) GTEST_SKIP() << "no device";
+	//eri_gpu_hold declines on an APU with consumer fp64, the integrals stay on its cores
+	if (itensor_gpu_integrated() && sf_gpu_fp64_ratio() > 4) GTEST_SKIP() << "integrated device with slow fp64";
 	for (const char* xyz : { water, two_waters }) {
 		const scf_case c = run(xyz, "def2-SVP", occ::qm::SpinorbitalKind::Restricted);
 		stored_eri eri;
