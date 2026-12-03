@@ -61,7 +61,7 @@ The rules that follow from that:
 | `-radius`, `-resolution` | `-rho_cube` | the defaults 2.0 / 0.1 are used |
 | `-no_gpu_salted` | `-SALTED_COEFS` | the GPU path runs anyway (the globals are set later) |
 | `-old_tsc`, `-tsc_block` | `-merge`, `-tscb` | silently ignored |
-| `-repulsion_exchange`, `-repulsion_overlap`, `-no_gpu_density` | `-interaction_energy` | never read |
+| `-repulsion_exchange`, `-repulsion_overlap`, `-d4`, `-no_gpu_density` | `-interaction_energy` | never read |
 | `-nbo` / `-nbo_external` / `-nbo_parse` / `-convert_to_47` | every `-nbo_*` and `-nrt*` sub-option | the sub-options are ignored, with a warning on stderr |
 
 `-acc` can go anywhere: `-eli_analysis`, `-qtaim` and `-fba` run after the

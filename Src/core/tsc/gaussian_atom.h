@@ -110,7 +110,7 @@ public:
 	//sf[atom][k] of the listed atoms (all when empty) at k_pt[3][nk] in bohr^-1; a streaming caller passes its own bar
 	cvec2 scattering_factors(const vec2& k_pt, ivec atoms = {}, ProgressBar* progress = nullptr) const;
 	//Interaction with B, computed once per B.uuid() and kept
-	const Interaction_Energy& interaction(const Gaussian_Molecule& B, const double repulsion_K = 0.0, const int x_fun = 0);
+	const Interaction_Energy& interaction(const Gaussian_Molecule& B, const double repulsion_K = 0.0, const int x_fun = 0, const std::string& d4 = "pbe");
 	const std::map<std::string, Interaction_Energy>& interactions() const { return energies; }
 	//A new molecule at R x + t (bohr), the coefficients rotated with the atoms
 	Gaussian_Molecule transformed(const vec2& R, const vec& t) const;

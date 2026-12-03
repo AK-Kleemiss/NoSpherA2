@@ -331,12 +331,12 @@ to come first:
 .\NoSpherA2.exe -wfn mol.xyz -SALTED .\salted_model -SALTED_COEFS
 ```
 
-## 17. Electrostatic interaction energy between two molecules
+## 17. Interaction energy between two molecules
 
 Both densities are RI-fitted (or SALTED-predicted, if `-SALTED` is given), then
-their electrostatic interaction is evaluated; polarization and dispersion are 0
-until DUSK has them. `-interaction_energy` runs inside the parser and stops it,
-so it goes **last**.
+their electrostatic interaction, repulsion, CE polarization and D4 dispersion
+(`-d4 <functional>` picks the damping, default `pbe`) are evaluated.
+`-interaction_energy` runs inside the parser and stops it, so it goes **last**.
 
 ```powershell
 .\NoSpherA2.exe -ri_fit def2-universal-jkfit -repulsion_exchange pbe -repulsion_overlap 0.1 -interaction_energy A.gbw B.gbw

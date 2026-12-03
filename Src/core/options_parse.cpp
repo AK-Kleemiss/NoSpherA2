@@ -1815,17 +1815,20 @@ bool options::digest_ri_options(const std::string &temp, int &i)
 		repulsion_exchange = f == "dirac" ? 0 : f == "pbe" ? 1 : f == "b88" ? 2 : f == "r2scan" ? 3 : -1;
 		err_checkf(repulsion_exchange >= 0, "-repulsion_exchange takes dirac, pbe, b88 or r2scan", std::cout);
 	}
+	else if (temp == "-d4") {
+		err_checkf(i + 1 < argc, "-d4 needs a functional", std::cout);
+		d4_functional = arguments[++i];
+	}
 	else if (temp == "-interaction_energy") {
 		//-interaction_energy <A> <B>: electrostatics between two fitted densities. With -SALTED <model-dir> both are predicted
 		//from the model, otherwise A and B are wavefunctions and each is RI-fitted with the -ri_fit basis.
 		//<A> <A.npy> <B> <B.npy> takes coefficient files in the fitted_multipoles layout instead
 		err_checkf(i + 2 < argc, "-interaction_energy needs two structure files", std::cout);
 		const bool from_files = i + 4 < argc && std::filesystem::path(arguments[i + 2]).extension() == ".npy";
-		std::cerr << "Warning: -interaction_energy: polarization needs the CE polarizabilities and dispersion needs D4 from DUSK, not available yet; both are 0" << std::endl;
 		if (SALTED && !from_files) std::cout << "Predicting both densities with the SALTED model in " << salted_model_dir << std::endl;
 		Gaussian_Molecule A(WFN(arguments[i + 1]), *this, from_files ? arguments[i + 2] : "");
 		Gaussian_Molecule B(WFN(arguments[from_files ? i + 3 : i + 2]), *this, from_files ? arguments[i + 4] : "");
-		DensityFitting::print_interaction_energy(A.interaction(B, repulsion_overlap, repulsion_exchange), A.basis(), B.basis(), std::cout);
+		DensityFitting::print_interaction_energy(A.interaction(B, repulsion_overlap, repulsion_exchange, d4_functional), A.basis(), B.basis(), std::cout);
 		finished = true; return true;
 	}
 	else if (temp == "-interaction_energies") {

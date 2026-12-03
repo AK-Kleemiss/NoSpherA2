@@ -389,6 +389,8 @@ struct options
 	double repulsion_overlap = 0.0;
 	//-repulsion_exchange: exchange functional of the Gordon-Kim repulsion, 0 Dirac, 1 PBE, 2 B88, 3 r2SCAN-L
 	int repulsion_exchange = 0;
+	//-d4: functional whose D4 damping parameters the dispersion of -interaction_energy takes
+	std::string d4_functional = "pbe";
 	unsigned int mult = 0;
 	hkl_list m_hkl_list;
 

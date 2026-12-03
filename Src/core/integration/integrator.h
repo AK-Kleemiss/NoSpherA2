@@ -76,8 +76,8 @@ namespace DensityFitting
 	void analyze_density_fit_quality(const vec& coefficients, const WFN& wavy_aux, const aux_density_table& aux_density, const vec& expected_charges = vec());
 	// Interaction energy of two fitted densities and their nuclei in Hartree, from the coefficients and the aux basis
 	// alone (RI or SALTED). pair[a][b] over the atoms, rank[i][j] with 0 the nuclei and l+1 the aux functions of rank l.
-	// pol_X (-1/2 sum alpha_a F_a^2 in the partner's field) and disp (D4 dimer minus monomers) stay 0 until DUSK
-	// provides the CE polarizabilities and D4, overlap = Int rhoA rhoB; rep = K * overlap when K > 0, else Gordon-Kim rep_kin + rep_x, the
+	// pol_X = -1/2 sum alpha_a F_a^2 with DUSK's CE polarisabilities in the partner's field (unscaled), disp = D4 of the
+	// dimer minus the monomers with the damping of functional d4, overlap = Int rhoA rhoB; rep = K * overlap when K > 0, else Gordon-Kim rep_kin + rep_x, the
 	// Thomas-Fermi kinetic and the exchange (x_fun: 0 Dirac, 1 PBE, 2 B88, 3 r2SCAN-L) energy of the dimer minus the
 	// monomers on a Becke grid that integrates the densities to n_A, n_B; rep_vw is the 1/9 von Weizsaecker term, reported only.
 	struct Interaction_Energy {
@@ -93,7 +93,7 @@ namespace DensityFitting
 	};
 	// Coulomb potential Int chi(r)/|r-R| of one aux primitive centred at the origin, Y_lm(R^) included
 	double aux_potential(const double exponent, const double coef, const int l, const int m, const double* R);
-	Interaction_Energy interaction_energy(const vec& coef_A, const WFN& aux_A, const vec& coef_B, const WFN& aux_B, const double repulsion_K = 0.0, const int x_fun = 0);
+	Interaction_Energy interaction_energy(const vec& coef_A, const WFN& aux_A, const vec& coef_B, const WFN& aux_B, const double repulsion_K = 0.0, const int x_fun = 0, const std::string& d4 = "pbe");
 	// Exchange energy density of the closed-shell rho with |grad rho|^2 = g2 and Laplacian lap: x_fun 0 Dirac, 1 PBE, 2 B88,
 	// 3 r2SCAN-L, the meta-GGA r2SCAN with its kinetic energy density deorbitalised through PC07opt, which needs lap
 	double exchange_density(const double rho, const double g2, const int x_fun, const double lap = 0.0);

@@ -257,4 +257,33 @@ namespace aux_density
 		}
 		return esp;
 	}
+	//Electric field -grad esp_at. With P = primitive_potential the boundary terms of its two radial integrals cancel,
+	//dP/dr = l P / r - (2l+1) r^(l+1) G / 2, and dY/du is projected onto the sphere as in at_deriv
+	AUX_HD inline void field_at(const double x, const double y, const double z, const int n_at,
+		const double* cx, const double* cy, const double* cz, const int* Z,
+		const int* sh_start, const int* sh_l, const int* pr_start, const int* coef_off,
+		const double* pr_exp, const double* pr_norm, const double* coefs, double* F)
+	{
+		F[0] = F[1] = F[2] = 0.0;
+		for (int a = 0; a < n_at; a++) {
+			const double dx = x - cx[a], dy = y - cy[a], dz = z - cz[a], r2 = dx * dx + dy * dy + dz * dz;
+			const double r = sqrt(r2), ux = dx / r, uy = dy / r, uz = dz / r, fn = Z[a] / (r2 * r);
+			F[0] += fn * dx, F[1] += fn * dy, F[2] += fn * dz;
+			for (int s = sh_start[a]; s < sh_start[a + 1]; s++) {
+				const int l = sh_l[s];
+				double rl = 1.0, P = 0.0, G = 0.0;
+				for (int i = 0; i < l; i++) rl *= r;
+				for (int p = pr_start[s]; p < pr_start[s + 1]; p++) {
+					const double xp = pr_exp[p] * r2, ex = xp > 746.0 ? 0.0 : exp(-xp), g = lower_gamma_scaled(l, xp, ex);
+					P += pr_norm[p] * 0.5 * rl * (r2 * g + ex / pr_exp[p]);
+					G += pr_norm[p] * g;
+				}
+				const dual Y = constants::spherical_harmonic(l, dual(ux, 1.0, 0.0, 0.0), dual(uy, 0.0, 1.0, 0.0), dual(uz, 0.0, 0.0, 1.0), coefs + coef_off[s]);
+				const double c = 4.0 * constants::PI / (2 * l + 1), fr = c * (l * P / r2 - 0.5 * (2 * l + 1) * rl * G) * Y.v, fa = c * P / r, ud = ux * Y.x + uy * Y.y + uz * Y.z;
+				F[0] += fr * dx + fa * (Y.x - ux * ud);
+				F[1] += fr * dy + fa * (Y.y - uy * ud);
+				F[2] += fr * dz + fa * (Y.z - uz * ud);
+			}
+		}
+	}
 }

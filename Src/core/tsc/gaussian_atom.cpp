@@ -147,11 +147,11 @@ cvec2 Gaussian_Molecule::scattering_factors(const vec2& k_pt, ivec atoms, Progre
 	return sf;
 }
 
-const Interaction_Energy& Gaussian_Molecule::interaction(const Gaussian_Molecule& B, const double repulsion_K, const int x_fun)
+const Interaction_Energy& Gaussian_Molecule::interaction(const Gaussian_Molecule& B, const double repulsion_K, const int x_fun, const std::string& d4)
 {
 	auto it = energies.find(B.id);
 	if (it == energies.end())
-		it = energies.emplace(B.id, DensityFitting::interaction_energy(coefs, aux, B.coefs, B.aux, repulsion_K, x_fun)).first;
+		it = energies.emplace(B.id, DensityFitting::interaction_energy(coefs, aux, B.coefs, B.aux, repulsion_K, x_fun, d4)).first;
 	return it->second;
 }
 

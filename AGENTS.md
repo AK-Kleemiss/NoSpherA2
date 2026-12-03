@@ -235,9 +235,10 @@ code outside the target writes `core/<folder>/<file>`. The root keeps the CLI fr
   are gone; the `-occ` input is read by a small TOML subset reader in `ccsd_density.cpp`.
 - DUSK is the quantum-chemistry dependency and BITE its integral library. Check whether they already provide the needed
   functionality before implementing new logic in `Src/core`; what NoSpherA2 refuses "until DUSK has it" (ROHF in `-occ`,
-  density-fitted correlation, local CCSD on an open shell) belongs in DUSK. DUSK already has D4 dispersion
-  (`dusk/d4.hpp`), CE polarisabilities (`dusk/ce.hpp`) and in-process electric fields (`dusk/perturbation.hpp`), which
-  `-interaction_energy` and `-polarizabilities` do not use yet.
+  density-fitted correlation, local CCSD on an open shell) belongs in DUSK. `-interaction_energy` takes its dispersion
+  from DUSK's D4 (`dusk/d4.hpp`, `-d4 <functional>`) and its polarisation from DUSK's CE polarisabilities (`dusk/ce.hpp`)
+  in the field of the fitted density (`aux_density::field_at`); DUSK's in-process electric fields
+  (`dusk/perturbation.hpp`) are not used by `-polarizabilities` yet.
 - Most dependencies are linked statically. The runtime files beside packaged executables are the OpenMP runtime
   (`libiomp5md.dll` with MKL on Windows, which BITE shares) and the GPU libraries; there is no TBB to ship.
 - DUSK has no GPU Fock build of its own. In GPU builds the XCW SCF hands DUSK a J/K builder (`SCF::set_jk_builder`, `dusk_solver::use_device_jk` in `Src/core/xcw/dusk_scf.cpp`) that contracts the four-centre integrals the device holds (`eri_gpu_*`, packed by `packed_eri` in `Src/core/xcw/eri_jk.cpp`) for conventional Hartree-Fock; density fitting, other methods, `-no_gpu`, `-no_gpu_itensor`, `-tune NOSPHERA2_XCW_GPU_JK=0`, no device or integrals over `memory_mb`/device memory keep DUSK's own builder. SCF.log names the builder that ran (`XCW J/K builder:`).
@@ -316,6 +317,8 @@ alternative is one flag away in each case.
 - When local tests pass but CI fails, compare `.github/workflows/c-cpp_all.yml` step-by-step with local commands, especially `NOS_EXE`, `DUSK_BASIS_DIR`, and CMake options.
 
 ## Current Validation Notes
+
+As of 2026-12-03 (later, branch `interaction-dusk-d4-ce`), `-interaction_energy` and `-interaction_energies` fill E_pol from DUSK's CE polarisabilities in the analytic field of the fitted density and E_disp from DUSK's D4 (`-d4 <functional>`, default pbe); `ctest` on a CUDA `release-windows-tests` build reports **1504 passed, 0 failed, 12 skipped** (2 disabled) of 1518. See `UNIT_TESTS_STATUS.md`.
 
 As of 2026-12-03 (branch `dusk-bite`, DUSK fd57504 and BITE f3438fc), `-occ` gives MP3/MP4, CCSD(T), local and relaxed CCSD densities and handles ECP bases, XCW takes `hessian_df_basis`, SALTED fill charges are DUSK's EEQ, AutoAux matches DUSK's, and the RI fit projects the density on BITE's J-engine (0.40 of the fit time on malbac). `ctest` on a CUDA `release-windows-tests` build (GPU present) reports **1503 passed, 0 failed, 12 skipped** (2 disabled) of 1517. See `UNIT_TESTS_STATUS.md`.
 

@@ -28,6 +28,7 @@
 #include "core/tsc/tsc_label_converter.h"
 #include "core/base/sphere_lebedev_rule.h"
 #include <random>
+#include <dusk/d4.hpp>
 #undef I
 #ifdef NOSPHERA2_USE_GPU
 #include "core/gpu/blas_gpu.h"
@@ -781,14 +782,35 @@ namespace NoSpherA2UnitTests
 		EXPECT_EQ(E.rank[0].size(), 2);
 		const DensityFitting::Interaction_Energy F = DensityFitting::interaction_energy(coef_B, wavy_B, coef_A, aux_A, 2.0);
 		EXPECT_NEAR(F.electrostatic(), E.electrostatic(), 1e-12);
-		//interim: DUSK has no CE polarisabilities and no D4 yet, so polarisation and dispersion are exactly 0; with them
-		//pol_B < -1e-8 and disp < 0 here, and F swaps pol_A and pol_B
-		EXPECT_EQ(E.pol_A, 0.0);
-		EXPECT_EQ(E.pol_B, 0.0);
-		EXPECT_EQ(F.pol_A, 0.0);
-		EXPECT_EQ(F.pol_B, 0.0);
-		EXPECT_EQ(E.disp, 0.0);
-		EXPECT_EQ(F.disp, 0.0);
+		//the neutral point-like Li has no field outside its nucleus, OH's polarises it; F swaps the two
+		EXPECT_LT(E.pol_B, -1e-8);
+		EXPECT_LT(std::abs(E.pol_A), 1e-6 * std::abs(E.pol_B));
+		EXPECT_NEAR(F.pol_A, E.pol_B, 1e-14);
+		EXPECT_NEAR(F.pol_B, E.pol_A, 1e-14);
+		EXPECT_LT(E.disp, 0.0);
+		EXPECT_NEAR(F.disp, E.disp, 1e-12);
+		//D4 of the pair minus the monomers, each at the rounded charge of its fitted density
+		const auto molecule = [](const WFN& w, const vec& c) {
+			dusk::Molecule m;
+			const vec pop = calc_atomic_density(w.get_atoms(), c);
+			double q = 0.0;
+			for (int a = 0; a < w.get_ncen(); a++)
+				m.atoms.push_back({ w.get_atom_charge(a), { w.get_atom_coordinate(a, 0), w.get_atom_coordinate(a, 1), w.get_atom_coordinate(a, 2) } }), q += w.get_atom_charge(a) - pop[a];
+			m.charge = (int)std::round(q);
+			return m;
+		};
+		const dusk::Molecule mA = molecule(aux_A, coef_A), mB = molecule(wavy_B, coef_B);
+		dusk::Molecule mAB = mA;
+		mAB.atoms.insert(mAB.atoms.end(), mB.atoms.begin(), mB.atoms.end());
+		mAB.charge += mB.charge;
+		const dusk::D4Parameters p = dusk::d4_parameters("pbe");
+		EXPECT_EQ(mB.charge, 0);
+		EXPECT_NEAR(E.disp, dusk::d4_dispersion(mAB, p).energy - dusk::d4_dispersion(mA, p).energy - dusk::d4_dispersion(mB, p).energy, 1e-12);
+		const DensityFitting::Interaction_Energy D = DensityFitting::interaction_energy(coef_A, aux_A, coef_B, wavy_B, 2.0, 0, "B3LYP");
+		EXPECT_LT(D.disp, 0.0);
+		EXPECT_GT(std::abs(D.disp - E.disp), 1e-8);
+		EXPECT_EQ(D.pol_B, E.pol_B);
+		EXPECT_EXIT(DensityFitting::interaction_energy(coef_A, aux_A, coef_B, wavy_B, 2.0, 0, "no_such_functional"), ::testing::ExitedWithCode(ERROR_CHECK_EXIT_CODE), ".*");
 		EXPECT_NEAR(F.overlap, E.overlap, 1e-10);
 		EXPECT_NEAR(F.rep, 2.0 * F.overlap, 1e-14);
 		EXPECT_EQ(F.n_A, 0.0);
@@ -1121,6 +1143,14 @@ namespace NoSpherA2UnitTests
 				aux.get_atoms()
 			).n_coef;
 		}
+		//every atom of the made-up density neutral, so a one-atom molecule takes the neutral CE polarisability
+		void neutralise(vec& c, const WFN& aux)
+		{
+			const aux_density_table t(aux.get_atoms());
+			const vec pop = calc_atomic_density(aux.get_atoms(), c);
+			for (int s = 0; s < t.n_sh; s++)
+				for (int m = 0; m < 2 * t.sh_l[s] + 1; m++) c[t.coef_off[s] + m] *= aux.get_atom_charge(t.sh_atom[s]) / pop[t.sh_atom[s]];
+		}
 		WFN oh_molecule(const double z)
 		{
 			WFN wavy(e_origin::NOT_YET_DEFINED);
@@ -1197,13 +1227,36 @@ namespace NoSpherA2UnitTests
 			const DensityFitting::Interaction_Energy F = DensityFitting::interaction_energy(ca, a, cb, b);
 			EXPECT_NEAR(F.electrostatic(), E.electrostatic(), 1e-8) << improper;
 			EXPECT_NEAR(F.overlap, E.overlap, 1e-8) << improper;
-			//interim: 0 until DUSK provides CE polarisabilities and D4, so the invariance below holds trivially
-			EXPECT_EQ(E.disp, 0.0);
+			EXPECT_LT(E.disp, 0.0);
+			EXPECT_LT(E.pol_A + E.pol_B, 0.0);
 			EXPECT_NEAR(F.disp, E.disp, 1e-8) << improper;
 			EXPECT_NEAR(F.pol_A, E.pol_A, 1e-7) << improper;
 			EXPECT_NEAR(F.pol_B, E.pol_B, 1e-7) << improper;
 			//the repulsion is a grid quadrature and the grids do not turn with the atoms
 			EXPECT_NEAR(F.rep, E.rep, 1e-2 * std::abs(E.rep)) << improper;
+		}
+	}
+
+	//The analytic field of nuclei and fitted density is minus the central difference of its potential, near the atoms
+	//(the series of the incomplete gamma) and far out (its erf recurrence), for every l of the basis
+	TEST(RiInteractionTests, FieldIsMinusTheGradientOfThePotential)
+	{
+		std::vector<std::shared_ptr<BasisSet>> basis{ BasisSetLibrary::get_basis_set("combo_basis_fit") };
+		const WFN aux = generate_aux_wfn(oh_molecule(0.0), basis);
+		vec c(aux_size(aux));
+		for (int i = 0; i < (int)c.size(); i++) c[i] = 0.3 * std::sin(1.0 + i);
+		const aux_density_table t(aux.get_atoms());
+		ASSERT_GT(*std::max_element(t.sh_l.begin(), t.sh_l.end()), 2);
+		const double P[4][3] = { { 0.3, -0.2, 0.4 }, { 1.1, 0.9, -0.6 }, { -2.0, 3.0, 1.5 }, { 7.0, -5.0, 9.0 } }, h = 1e-4;
+		for (int k = 0; k < 4; k++) {
+			double F[3];
+			t.field(P[k][0], P[k][1], P[k][2], c.data(), F);
+			for (int x = 0; x < 3; x++) {
+				double p[3] = { P[k][0], P[k][1], P[k][2] }, m[3] = { P[k][0], P[k][1], P[k][2] };
+				p[x] += h, m[x] -= h;
+				const double fd = -(t.esp(p[0], p[1], p[2], c.data()) - t.esp(m[0], m[1], m[2], c.data())) / (2 * h);
+				EXPECT_NEAR(F[x], fd, 1e-6 * std::max(1.0, std::abs(fd))) << k << " " << x;
+			}
 		}
 	}
 
@@ -1218,6 +1271,7 @@ namespace NoSpherA2UnitTests
 		const aux_density_table tA(aux_A.get_atoms()), tB(aux_B.get_atoms());
 		for (int s = 0; s < tA.n_sh; s++) if (tA.sh_l[s] == 0) c_A[tA.coef_off[s]] += 1.0;
 		for (int s = 0; s < tB.n_sh; s++) if (tB.sh_l[s] == 0) c_B[tB.coef_off[s]] += 1.0;
+		neutralise(c_A, aux_A), neutralise(c_B, aux_B);
 		Gaussian_Molecule A(aux_A, c_A), B(aux_B, c_B);
 		EXPECT_EQ(A.n_atoms(), 2);
 		EXPECT_EQ(A.n_aux(), (int)c_A.size());
@@ -1659,6 +1713,7 @@ namespace NoSpherA2UnitTests
 		const WFN aux_A = generate_aux_wfn(WFN(xyz), basis);
 		vec coef(aux_size(aux_A));
 		for (int i = 0; i < (int)coef.size(); i++) coef[i] = 0.2 * std::sin(1.0 + i);
+		neutralise(coef, aux_A);
 		const unsigned long shape[1] = { (unsigned long)coef.size() };
 		npy::SaveArrayAsNumpy(npy, false, 1, shape, coef);
 		{ std::ofstream out(job); out << "# test job\ncif p1bar.cif\ncutoff 10.5\noutput ie.txt\nmolecule o.xyz o.npy\n"; }

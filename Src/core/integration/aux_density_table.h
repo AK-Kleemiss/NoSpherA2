@@ -30,6 +30,8 @@ struct aux_density_table
 	double operator()(const double x, const double y, const double z, const double* coefs, double& gx, double& gy, double& gz, double* H) const;
 	//Electrostatic potential of nuclei and fitted density, see aux_density::esp_at
 	double esp(const double x, const double y, const double z, const double* coefs) const;
+	//Electric field -grad esp into F[3], see aux_density::field_at
+	void field(const double x, const double y, const double z, const double* coefs, double* F) const;
 	double lap(const double x, const double y, const double z, const double* coefs) const;
 	double eli(const double x, const double y, const double z, const double* coefs) const;
 

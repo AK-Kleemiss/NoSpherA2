@@ -10,6 +10,8 @@
 #include "nao.h"
 #include "citations.h"
 #include "tuning.h"
+#include <dusk/ce.hpp>
+#include <dusk/d4.hpp>
 
 
 vec einsum_ijk_ij_p(const dMatrix3& v1, const dMatrix2& v2)
@@ -1290,7 +1292,38 @@ double DensityFitting::exchange_density(const double rho, const double g2, const
 	return C_X * r43;
 }
 
-DensityFitting::Interaction_Energy DensityFitting::interaction_energy(const vec& coef_A, const WFN& aux_A, const vec& coef_B, const WFN& aux_B, const double repulsion_K, const int x_fun)
+namespace {
+	//The full nuclear charges in bohr, the net charge of the fitted density rounded
+	dusk::Molecule dusk_molecule(const WFN& aux, const vec& coef)
+	{
+		dusk::Molecule m;
+		const vec pop = calc_atomic_density(aux.get_atoms(), coef);
+		double q = 0.0;
+		for (int a = 0; a < aux.get_ncen(); a++) {
+			m.atoms.push_back({ aux.get_atom_charge(a), { aux.get_atom_coordinate(a, 0), aux.get_atom_coordinate(a, 1), aux.get_atom_coordinate(a, 2) } });
+			q += aux.get_atom_charge(a) - pop[a];
+		}
+		m.charge = (int)std::round(q);
+		return m;
+	}
+	//-1/2 sum alpha_a |F_a|^2 over the atoms of m in the field of the partner's nuclei and fitted density, the ion value
+	//of alpha only for a single atom as in the CE model
+	double polarisation(const dusk::Molecule& m, const aux_density_table& partner, const vec& coef)
+	{
+		double e = 0.0;
+		for (int a = 0; a < (int)m.atoms.size(); a++) {
+			const int Z = m.atoms[a].Z, q = m.atoms.size() == 1 ? m.charge : 0;
+			double alpha = 0.0, F[3];
+			try { alpha = dusk::ce_polarisability(Z, q); }
+			catch (const std::exception&) { err_checkf(false, std::string("DUSK has no CE polarisability for ") + constants::atnr2letter(Z) + (q ? " with charge " + std::to_string(q) : ""), std::cout); }
+			partner.field(m.atoms[a].position[0], m.atoms[a].position[1], m.atoms[a].position[2], coef.data(), F);
+			e -= 0.5 * alpha * (F[0] * F[0] + F[1] * F[1] + F[2] * F[2]);
+		}
+		return e;
+	}
+}
+
+DensityFitting::Interaction_Energy DensityFitting::interaction_energy(const vec& coef_A, const WFN& aux_A, const vec& coef_B, const WFN& aux_B, const double repulsion_K, const int x_fun, const std::string& d4)
 {
 	const aux_density_table table_A(aux_A.get_atoms());
 	const aux_density_table table_B(aux_B.get_atoms());
@@ -1378,6 +1411,17 @@ DensityFitting::Interaction_Energy DensityFitting::interaction_energy(const vec&
 		E.rep_kin = gk[0], E.rep_vw = gk[1], E.rep_x = gk[2], E.n_A = gk[3], E.n_B = gk[4], E.x_fun = x_fun;
 		E.rep = E.rep_kin + E.rep_x;
 	}
+	const dusk::Molecule mA = dusk_molecule(aux_A, coef_A), mB = dusk_molecule(aux_B, coef_B);
+	E.pol_A = polarisation(mA, table_B, coef_B);
+	E.pol_B = polarisation(mB, table_A, coef_A);
+	dusk::Molecule mAB = mA;
+	mAB.atoms.insert(mAB.atoms.end(), mB.atoms.begin(), mB.atoms.end());
+	mAB.charge += mB.charge;
+	try {
+		const dusk::D4Parameters p = dusk::d4_parameters(d4);
+		E.disp = dusk::d4_dispersion(mAB, p).energy - dusk::d4_dispersion(mA, p).energy - dusk::d4_dispersion(mB, p).energy;
+	}
+	catch (const std::exception& e) { err_checkf(false, std::string("D4: ") + e.what(), std::cout); }
 	return E;
 }
 
@@ -1391,7 +1435,8 @@ void DensityFitting::print_interaction_energy(const Interaction_Energy& E, const
 	file << "\nElectrostatic interaction energy of the fitted densities\n";
 	for (int i = 0; i < (KS ? 12 : 13); i++) {
 		if (i == 5) {
-			file << "\nBeyond electrostatics: polarization and D4 dispersion need DUSK, not available yet (0 below), density overlap S = Int rhoA rhoB\n";
+			file << "\nBeyond electrostatics: CE polarisabilities in the partner's field (no k_pol), D4 dispersion, density overlap S = Int rhoA rhoB\n";
+			citations::cite(citations::Method::D4, file);
 			if (!KS) citations::cite(citations::Method::GordonKim, file);
 			file << "  S                " << std::scientific << std::setprecision(6) << std::setw(14) << E.overlap << " e^2/bohr^3" << std::fixed;
 			if (KS) file << "  (repulsion K*S)\n";
