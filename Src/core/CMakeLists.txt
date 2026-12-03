@@ -191,6 +191,10 @@ foreach(_lib driver ${NOSPHERA2_CORE_FOLDERS})
     nosphera2_enable_optimizations(NoSpherA2Core_${_lib})
     target_link_libraries(NoSpherA2Core_${_lib} PUBLIC NoSpherA2CoreUsage PRIVATE NoSpherA2CoreBuild)
 endforeach()
+#IPO gives the HIP sources -flto=thin too; ROCm's clang writes bitcode of its own LLVM, which the lld 19 linking the library need not read
+if(NOSPHERA2_USE_HIP AND NOT NOSPHERA2_HIP_CLANG)
+    set_property(TARGET NoSpherA2Core_gpu PROPERTY INTERPROCEDURAL_OPTIMIZATION_RELEASE FALSE)
+endif()
 add_dependencies(NoSpherA2Core_driver NoSpherA2GitCommit)
 
 #One precompiled header, built once and reused; the GPU library builds its own, as its
