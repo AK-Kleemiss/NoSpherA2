@@ -1010,12 +1010,11 @@ TEST(FittingIoCoverageBasisTests, AutoAuxLithiumWithSpShells)
 	EXPECT_NE(log.find("Beta for Element 3 and l 2 : 1.8 with 1 Functions."), std::string::npos) << log;
 }
 
-//A contracted s shell whose second primitive carries a 1e-5 coefficient has an effective
-//exponent of ~1e10 for that primitive, so the aux-derived maximum exceeds 1e7 for l = 0 and
-//l = 1. l = 0 is capped by the primitive maximum (4.0, beta 1.8, 4 functions); l = 1 takes the
-//>1e7 guard and falls back to the primitive maximum 2.8 with beta 2.0 (3 functions: 5.2, 2.6,
-//1.3); l = 2 keeps its aux value 2.2635 with beta 2.2 (2 functions: 3.52, 1.6).
-TEST(FittingIoCoverageBasisTests, AutoAuxTinyContractionTriggersLargeExponentGuard)
+//A contracted s shell whose second primitive carries a 1e-5 coefficient: a_eff comes from <r> of the contraction, so the
+//tiny primitive leaves it at its dominant exponent 2.0, and a single primitive's a_eff is its exponent (0.8 for the p).
+//l = 0 is capped by the primitive maximum (4.0, beta 1.8, 4 functions); l = 1 takes a_eff(s) + a_eff(p) = 2.8 with
+//beta 2.0 (3 functions: 5.2, 2.6, 1.3); l = 2 takes 2 a_eff(p) = 1.6, its smallest exponent (1 function).
+TEST(FittingIoCoverageBasisTests, AutoAuxTinyContractionKeepsItsDominantExponent)
 {
 	atom h("H", atomID(), 1, 0.0, 0.0, 0.0, 1);
 	ASSERT_TRUE(h.push_back_basis_set(2.0, 1.0, 1, 0));
@@ -1024,12 +1023,12 @@ TEST(FittingIoCoverageBasisTests, AutoAuxTinyContractionTriggersLargeExponentGua
 	BasisSet bs;
 	StreamCapture out(std::cout);
 	bs.gen_auto_aux_for_element(h);
-	ASSERT_EQ(bs.get_owned_primitive_count(), 9u);
+	ASSERT_EQ(bs.get_owned_primitive_count(), 8u);
 	const auto span = bs[0];
-	ASSERT_EQ(span.size(), 9u);
-	const vec exps{ 5.832, 3.24, 1.8, 1.0, 5.2, 2.6, 1.3, 3.52, 1.6 };
-	const ivec types{ 0, 0, 0, 0, 1, 1, 1, 2, 2 };
-	for (size_t i = 0; i < 9; i++)
+	ASSERT_EQ(span.size(), 8u);
+	const vec exps{ 5.832, 3.24, 1.8, 1.0, 5.2, 2.6, 1.3, 1.6 };
+	const ivec types{ 0, 0, 0, 0, 1, 1, 1, 2 };
+	for (size_t i = 0; i < 8; i++)
 	{
 		EXPECT_NEAR(span[i].exp, exps[i], 1e-9) << i;
 		EXPECT_EQ(span[i].type, types[i]) << i;
@@ -1037,7 +1036,7 @@ TEST(FittingIoCoverageBasisTests, AutoAuxTinyContractionTriggersLargeExponentGua
 	const std::string log = out.str();
 	EXPECT_NE(log.find("Beta for Element 1 and l 0 : 1.8 with 4 Functions."), std::string::npos) << log;
 	EXPECT_NE(log.find("Beta for Element 1 and l 1 : 2 with 3 Functions."), std::string::npos) << log;
-	EXPECT_NE(log.find("Beta for Element 1 and l 2 : 2.2 with 2 Functions."), std::string::npos) << log;
+	EXPECT_NE(log.find("Beta for Element 1 and l 2 : 2.2 with 1 Functions."), std::string::npos) << log;
 }
 
 //Potassium (l_occ = 2) with the same s, s, p shells: l_max_aux = min(4, 2) = 2, so the aux set

@@ -7,6 +7,7 @@
 #include "core/wfn/basis_set.h"
 #include "core/integration/integration_params.h"
 #include "core/wfn/wfn_dusk.h"
+#include <dusk/autoaux.hpp>
 #undef I
 
 #include <algorithm>
@@ -652,10 +653,8 @@ TEST(BasisConstantsLibraryTests, LoadBasisCompleteFillsPrimitiveArrays)
 
 //AutoAux on an s-only hydrogen: one even-tempered s series with beta 1.8 starting at twice the
 //smallest orbital exponent, and a second call leaves the generated set alone.
-//Series length by hand: the top is min(20 a_eff, 2 a_max). a_eff = 2/(pi r_i^2) with
-//r_i = c_i sum_j c_j G(2, e_i + e_j) over the normalised contraction, so sum_i r_i = c^T G c = 1
-//and the smallest r_i <= 1/3 (all three STO-3G coefficients are positive), which puts
-//20 a_eff >= 20 * 18/pi = 115 above 2 a_max = 6.85. Hence the cap is 2 a_max, the ratio to
+//Series length by hand: the top is min(20 a_eff, 2 a_max). a_eff = 2/(pi <r>^2) with <r> = 1.21 bohr
+//of the STO-3G 1s (1.5/zeta, zeta = 1.24), which puts 20 a_eff = 8.7 above 2 a_max = 6.85. Hence the cap is 2 a_max, the ratio to
 //2 a_min is 20.29, log_1.8 of that is 5.12, ceil + 1 = 7 functions with the top at 2 a_min 1.8^6
 TEST(BasisConstantsLibraryTests, AutoAuxForHydrogenIsEvenTemperedSeries)
 {
@@ -716,6 +715,46 @@ TEST(BasisConstantsLibraryTests, AutoAuxWithPShellCoversLUpToTwo)
 			EXPECT_NEAR(per_l[l][i - 1] / per_l[l][i], beta[l], 1e-9) << "l " << l << " i " << i;
 	}
 	EXPECT_EQ(s.size(), per_l[0].size() + per_l[1].size() + per_l[2].size());
+}
+
+//AutoAux of NoSpherA2 and of DUSK on the same orbital basis (water and HI, def2-SVP; l up to 4 on iodine): the same
+//exponents per element and l, a_eff from <r> of each contraction
+TEST(BasisConstantsLibraryTests, AutoAuxMatchesDusk)
+{
+	const std::shared_ptr<BasisSet> library = BasisSetLibrary::get_basis_set("def2-svp");
+	const BasisSet& orb = *library;
+	const std::vector<ivec> Zs = { { 8, 1, 1 }, { 53, 1 } };
+	const std::vector<std::vector<d3>> poss = { { { 0.0, 0.0, 0.2226 }, { 0.0, 1.4276, -0.8903 }, { 0.0, -1.4276, -0.8903 } }, { { 0.0, 0.0, 0.0 }, { 0.0, 0.0, 3.0406 } } };
+	for (int m = 0; m < 2; m++)
+	{
+		const ivec& Z = Zs[m];
+		WFN atoms(e_origin::NOT_YET_DEFINED);
+		for (int a = 0; a < static_cast<int>(Z.size()); a++)
+		{
+			atoms.push_back_atom(constants::atnr2letter(Z[a]), poss[m][a][0], poss[m][a][1], poss[m][a][2], Z[a]);
+			for (const SimplePrimitive& p : orb[Z[a] - 1]) atoms.push_back_atom_basis_set(a, p.exp, p.coefficient, p.type + 1, p.shell);
+		}
+		BasisSet aux;
+		aux.gen_auto_aux(atoms);
+		const dusk::Input in = dusk_input(Z, poss[m], 0, 1, orb);
+		const bite::Basis ref = dusk::auto_aux(dusk::molecule(in), dusk_bite_basis(in));
+		for (int a = 0; a < static_cast<int>(Z.size()); a++)
+		{
+			std::map<int, vec> mine, dusks;
+			for (const SimplePrimitive& p : aux[Z[a] - 1]) mine[p.type].push_back(p.exp);
+			for (size_t i = 0; i < ref.nshell(); i++)
+				if (ref.shell(i).atom == a) dusks[ref.shell(i).l].push_back(ref.shell(i).exps[0]);
+			ASSERT_EQ(mine.size(), dusks.size()) << "Z " << Z[a];
+			for (auto& [l, e] : mine)
+			{
+				vec& d = dusks[l];
+				std::sort(e.begin(), e.end());
+				std::sort(d.begin(), d.end());
+				ASSERT_EQ(e.size(), d.size()) << "Z " << Z[a] << " l " << l;
+				for (size_t i = 0; i < e.size(); i++) EXPECT_NEAR(e[i] / d[i], 1.0, 1e-10) << "Z " << Z[a] << " l " << l << " i " << i;
+			}
+		}
+	}
 }
 
 //generate_aux_wfn with an empty set restricted to hydrogen: the restriction leaves helium out of

@@ -290,19 +290,17 @@ void BasisSet::gen_auto_aux_for_element(const atom& atm) {
 		//    coefs[i] *= std::sqrt(constants::PI * 4 / constants::double_ft[2 * shelltype + 1]); // Conversion factor from GBW to libcint  ... something something, spherical harmonics...
 		//}
 
-		vec r_exp(shellsize, 0.0);
-		for (int i = 0; i < shellsize; i++) {
+		//<r> of the normalised contraction, and the exponent of the single primitive with that <r>
+		double norm = 0.0, r_exp = 0.0;
+		for (int i = 0; i < shellsize; i++)
 			for (int j = 0; j < shellsize; j++) {
-				r_exp[i] += coefs[i] * auto_aux_constants::gaussian_int(shelltype * 2 + 2, exps[i] + exps[j]) * coefs[j];
+				norm += coefs[i] * auto_aux_constants::gaussian_int(shelltype * 2 + 2, exps[i] + exps[j]) * coefs[j];
+				r_exp += coefs[i] * auto_aux_constants::gaussian_int(shelltype * 2 + 3, exps[i] + exps[j]) * coefs[j];
 			}
-		}
+		r_exp /= norm;
 		const double k = (std::pow(2.0, (2 * shelltype + 1)) * constants::ftd[shelltype + 1] * constants::ftd[shelltype + 1]) /
 			constants::ftd[2 * shelltype + 2];
-		const double kk2 = 2.0 * k * k;
-		for (int i = 0; i < shellsize; i++) {
-			const double e_eff = (kk2) / (constants::PI * r_exp[i] * r_exp[i]);
-			a_eff_by_l[shelltype] = std::max(e_eff, a_eff_by_l[shelltype]);
-		}
+		a_eff_by_l[shelltype] = std::max(2.0 * k * k / (constants::PI * r_exp * r_exp), a_eff_by_l[shelltype]);
 	}
 	vec2 a_min_prim(l_max1, vec(l_max1));
 	vec2 a_max_prim(l_max1, vec(l_max1));
