@@ -18,6 +18,7 @@
 #include "core/wfn/basis_set.h"
 #include "core/tsc/tsc_block.h"
 #include "core/base/tuning.h"
+#include <bite/fourier.hpp>
 
 #include <cmath>
 #include <complex>
@@ -786,6 +787,85 @@ TEST(XcwScfTests, GridOfH2MatchesAnalyticGaussianTransform)
 			EXPECT_NEAR(got[r][t].real(), got[mate][t].real(), 1e-10);
 			EXPECT_NEAR(got[r][t].imag(), -got[mate][t].imag(), 1e-10);
 		}
+	}
+	std::filesystem::remove_all(dir);
+}
+
+//The grid against BITE's closed-form transform of AO pairs, for s, p and d functions: water def2-SVP in a cubic P1 cell,
+//U = 0, F(D) of a symmetric D (not a density; F is linear in it) is bite::contract_fourier_overlap of 2D (the grid's
+//rho is 2 chi^T D chi), with the direct-sum transform and with the Fourier-Bessel plan
+TEST(XcwScfTests, GridMatchesBiteFourierTransformOfAoPairs)
+{
+	const auto dir = scratch_dir();
+	constexpr double a_ang = 8.0;
+	const auto cif = dir / "water.cif";
+	{
+		std::ofstream o(cif);
+		o << "data_water\n_cell_length_a 8.0\n_cell_length_b 8.0\n_cell_length_c 8.0\n_cell_angle_alpha 90\n_cell_angle_beta 90\n_cell_angle_gamma 90\n_cell_volume 512.0\n"
+			<< "loop_\n_space_group_symop_operation_xyz\n'x, y, z'\n"
+			<< "loop_\n_atom_site_label\n_atom_site_type_symbol\n_atom_site_fract_x\n_atom_site_fract_y\n_atom_site_fract_z\n"
+			<< std::setprecision(12) << "O1 O 0.5 0.5 " << 0.5 + 0.1178 / a_ang << "\nH1 H 0.5 " << 0.5 + 0.7555 / a_ang << " " << 0.5 - 0.4712 / a_ang
+			<< "\nH2 H 0.5 " << 0.5 - 0.7555 / a_ang << " " << 0.5 - 0.4712 / a_ang << "\n";
+	}
+	std::set<i3> hkl;
+	for (int h = -2; h <= 2; h++)
+		for (int k = -2; k <= 2; k++)
+			for (int l = -2; l <= 2; l++)
+				if (h != 0 || k != 0 || l != 0) hkl.insert({ h, k, l });
+	for (const i3& r : { i3{ 4, 0, 0 }, i3{ 0, 5, 1 }, i3{ 3, 3, 3 }, i3{ 0, 0, 7 } }) {
+		hkl.insert(r);
+		hkl.insert({ -r[0], -r[1], -r[2] });
+	}
+	const auto hkl_path = dir / "water.hkl";
+	{
+		std::ofstream o(hkl_path);
+		for (const i3& r : hkl) o << std::setw(4) << r[0] << std::setw(4) << r[1] << std::setw(4) << r[2] << "  100.00    1.00\n";
+	}
+	for (int direct = 0; direct < 2; direct++) {
+		struct grid_plan {
+			std::string old; bool had = false;
+			grid_plan(const bool d) { if (const char* e = tuning("NOSPHERA2_XCW_GRID_DIRECT")) { old = e; had = true; } set_tuning("NOSPHERA2_XCW_GRID_DIRECT", d ? "1" : nullptr); }
+			~grid_plan() { set_tuning("NOSPHERA2_XCW_GRID_DIRECT", had ? old.c_str() : nullptr); }
+		} pin(direct == 1);
+		options opt = xcw_options(dir, cif, hkl_path, "normal normal_conv params 1 basis_set def2-svp max_iter 100 charge 0 mult 1 f rhf start 0 step_size 0.01 end 0", true, 3);
+		cwd_guard cwd(dir);
+		cout_capture capture;
+		opt.loadXCWsettings();
+		structure_factors sf(opt);
+		ivec Z;
+		std::vector<d3> pos;
+		for (const asym_atom& at : sf.asym_atoms) {
+			Z.push_back(at.type);
+			pos.push_back(at.pos);
+		}
+		sf.set_DW();
+		sf.set_phases();
+		sf.set_anom();
+		const bite::Basis basis = dusk_bite_basis(dusk_input(Z, pos, 0, 1, *sf.orbital_basis));
+		sf.setup_grid(basis);
+		const int n = sf.model_data.nmo;
+		ASSERT_EQ(n, static_cast<int>(basis.nbf()));
+		dMatrix2 D(n, n);
+		vec D2(n * n);
+		for (int i = 0; i < n; i++)
+			for (int j = 0; j < n; j++) {
+				D(i, j) = 0.05 * std::cos(0.7 * (i + j)) + (i == j ? 0.3 : 0.0);
+				D2[i * n + j] = 2.0 * D(i, j);
+			}
+		sf.calc_F_calc(D);
+		const std::vector<i3> rows(sf.scatter_data.hkl.begin(), sf.scatter_data.hkl.end());
+		const double a_bohr = constants::ang2bohr(a_ang);
+		std::vector<bite::WaveVector> waves;
+		for (const i3& h : rows) waves.push_back({ constants::TWO_PI / a_bohr * h[0], constants::TWO_PI / a_bohr * h[1], constants::TWO_PI / a_bohr * h[2] });
+		std::vector<std::complex<double>> ref(rows.size());
+		bite::contract_fourier_overlap(basis, waves, D2, ref);
+		double max_dev = 0.0, max_F = 0.0;
+		for (size_t r = 0; r < rows.size(); r++) {
+			max_dev = std::max(max_dev, std::abs(sf.scatter_data.F_calc[r] - sf.scatter_data.anom_correction[r] - ref[r]));
+			max_F = std::max(max_F, std::abs(ref[r]));
+		}
+		std::cerr << "water def2-SVP grid (" << (direct ? "direct" : "Fourier-Bessel") << "): max |grid - BITE| = " << max_dev << " of max |F| = " << max_F << " over " << rows.size() << " reflections" << std::endl;
+		EXPECT_LT(max_dev, 1e-4 * max_F);
 	}
 	std::filesystem::remove_all(dir);
 }
