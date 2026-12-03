@@ -93,7 +93,7 @@ you are memory-constrained.
 | `-old_tsc` | 0 | off | Write text `.tsc` instead of binary `.tscb`. |
 | `-tshb` | 0 | off | With `-ri_fit` or `-SALTED`, write the fitted densities as `experimental.tshb` (Gaussians times real spherical harmonics, keyed like the table's scatterers, version 4) instead of the table; olex2.refine evaluates them analytically. One file per run: every `-mtc`/`-cmtc` part goes into it (an atom from the first part that has it, as in the table) Thakkar-filled atoms and the atoms of a part without orbitals (an `.xyz`) as Slater records in their fill charge, with the relativistic (heavier than Kr) or beyond-+1 ion differences as fitted Gaussians. With `-do_XCW` each lambda step writes `NA2_<lambda>.tshb` instead of its table: an RI fit of the converged density in the `-ri_fit` basis (AutoAux without it), restrained by `-multipole_moments` if given; it is another partition than the XCW table, R1 1.6e-3 to 3.4e-3 between the two on the P1 test. The table is written instead, with a `-tshb:` line giving the reason, for `-IAM`, a grid partition and `-cif`. |
 | `-tsc_block <n>` | 1 | derived from `-mem` | Reflections per streamed block. `0` means hold the whole table in memory. |
-| `-mem <MB>` | 1 | `1000.0` | Memory budget the block size is derived from. Half of it (else half of the memory the job can have) is DUSK's budget for `-occ`. |
+| `-mem <MB>` | 1 | `1000.0` | Memory budget the block size is derived from. Half of it (else half of the memory the job can have) is DUSK's budget for `-occ`, XCW and EQC; stored integrals, RI tensors and post-HF blocks beyond it are streamed from `dusk-<pid>-<n>.tmp` files in the working directory (deleted afterwards). |
 | `-tsc_labels` | 0 | off | Key the table rows by atom label instead of atom ID. |
 | `-tsc_labels <table> <cif> [out]` | 2-3 | `<table>.labels.tsc` | Rewrite an existing table's IDs into labels using the CIF. One-shot. |
 | `-merge <a.tsc> <b.tsc> ...` | 2+ | | Merge tables, checking that the reflection sets agree. Given `.tshb` files instead, merges them into `combined.tshb`, the first file winning for an atom in several, as the table merge does; `-merge a.tshb b.tshb -cif x.cif [y.cif ...]` checks the result against every atom of the CIFs, and the header says `COVERAGE: complete` only when every input does and no CIF atom is missing, `partial` otherwise (always without `-cif`). One-shot. |
@@ -553,7 +553,7 @@ saved ones serve every later scan of the same model.
 | --- | --- | --- | --- |
 | `i_double` | 0 | off | The grid's AO values and block products in double precision instead of single. |
 | `save_eri <path>` | 1 | | Write the stored two-electron integrals for a later run, as `<path>.dusk` (DUSK's format). |
-| `read_eri <path>` | 1 | | Reuse `<path>.dusk`; a file of another basis or geometry is refused and the integrals are built and written there. Unused with `df_basis`. |
+| `read_eri <path>` | 1 | | Reuse `<path>.dusk`; a file of another basis or geometry is refused and the integrals are built and written there. Over DUSK's budget the file is streamed instead of loaded. Unused with `df_basis`. |
 
 **Analysis and output**
 

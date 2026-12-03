@@ -140,6 +140,7 @@ namespace eqc
 			o.convergence.commutator = 1e-9;
 			o.warm_start_second_order = false;
 			o.threads = std::max(0, opt.threads); //-1 (unset) is DUSK's 0, the OpenMP default
+			o.memory_mb = opt.dusk_memory_mb();
 			o.verbosity = 0;
 			return o;
 		}

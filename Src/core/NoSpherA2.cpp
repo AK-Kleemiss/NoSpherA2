@@ -80,12 +80,6 @@ static void finish_tshb(options &opt, tshb_block &tshb, std::ostream &log)
 	opt.tsc_replaced_by_tshb = true;
 }
 
-//DUSK's budget for stored integrals and the RI tensor of a .toml SCF: half of -mem, else of what the job can have
-static double dusk_memory_mb(const options &opt)
-{
-	return (opt.mem_given ? opt.mem : available_memory_bytes() / 1048576.0) / 2;
-}
-
 //The table the run asked for: .tscb and/or the text .tsc
 static void write_tables(const itsc_block &res, const options &opt, std::ostream &log_file)
 {
@@ -549,7 +543,7 @@ static int run_app_impl(int argc, char **argv)
 			if (opt.combined_tsc_calc_files[i].extension() == ".toml")
 			{
 				log_file << "Running DUSK for " << opt.combined_tsc_calc_files[i] << "..." << endl;
-				wavy.emplace_back(wavefunction_from_toml(opt.combined_tsc_calc_files[i], dusk_memory_mb(opt), opt.combined_tsc_calc_files[i].stem().string() + ".log", log_file));
+				wavy.emplace_back(wavefunction_from_toml(opt.combined_tsc_calc_files[i], opt.dusk_memory_mb(), opt.combined_tsc_calc_files[i].stem().string() + ".log", log_file));
 				wavy[i].set_multi(opt.combined_tsc_calc_mult[i]);
 				wavy[i].set_charge(opt.combined_tsc_calc_charge[i]);
 				if (opt.combined_tsc_calc_ECP[i] != 0)
@@ -747,7 +741,7 @@ static int run_app_impl(int argc, char **argv)
 		if (opt.occ != "") {
 			log_file << "Calculating WFN from input file: " << setw(44) << opt.occ << flush;
 			if (opt.occ.ends_with(".toml"))
-				wavy.emplace_back(wavefunction_from_toml(opt.occ, dusk_memory_mb(opt), "NoSpherA2_OCC.log", log_file));
+				wavy.emplace_back(wavefunction_from_toml(opt.occ, opt.dusk_memory_mb(), "NoSpherA2_OCC.log", log_file));
 			else
 				wavy.emplace_back(opt.occ, opt.charge, opt.mult, opt.debug);
 

@@ -141,6 +141,12 @@ struct options
 		const size_t item = 3 * (n_scat ? n_scat : 1) * sizeof(std::complex<double>);
 		return items_within_budget(n_refl, item, static_cast<size_t>(mem * 1024.0 * 1024.0));
 	}
+	//DUSK's memory_mb (stored integrals, RI tensor, post-HF blocks; beyond it DUSK streams from dusk-*.tmp in the
+	//working directory): half of -mem, else of what the job can have
+	double dusk_memory_mb() const
+	{
+		return (mem_given ? mem : available_memory_bytes() / 1048576.0) / 2;
+	}
 
 	//set once a streamed run wrote the file itself, so the caller does not overwrite it with an empty one-shot block
 	bool tsc_written_by_stream = false;

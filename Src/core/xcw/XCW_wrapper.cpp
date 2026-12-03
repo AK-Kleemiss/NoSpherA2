@@ -527,6 +527,7 @@ bite::Basis XCW_wrapper::setup_system() {
 	o = scf_options(scf_settings, writer.log);
 	if (opt->xcw_int_precision > 0.0) o.integral_threshold = opt->xcw_int_precision;
 	o.threads = std::max(0, opt->threads); //NoSpherA2's -1 (unset) is dusk's 0, the OpenMP default
+	o.memory_mb = opt->dusk_memory_mb();
 	//save_eri / read_eri: dusk reads <path>.dusk when it holds the integrals of this basis and geometry, else builds and
 	//writes it, in bite's format
 	const std::filesystem::path& eri = xs.eri_save_path.empty() ? xs.eri_read_path : xs.eri_save_path;

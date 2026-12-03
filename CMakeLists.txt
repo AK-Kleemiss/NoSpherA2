@@ -721,10 +721,9 @@ elseif(NOSPHERA2_OPENBLAS)
     set(BITE_BLAS NONE CACHE STRING "" FORCE)
     set(BITE_OPENMP SYSTEM CACHE STRING "" FORCE)
 elseif(NOT WIN32)
-    # Linux x86-64: bite's defaults there are BITE_BLAS=NONE (DUSK then wants OpenBLAS) and the
-    # compiler's libomp. Take the MKL::MKL found above and its libiomp5 (OMP_LIBRARY) instead, as on
-    # Windows, so the process holds one MKL and one OpenMP runtime. Windows keeps bite's defaults,
-    # which already are MKL + IOMP.
+    # Linux x86-64: one MKL and one OpenMP runtime (libiomp5, OMP_LIBRARY) in the process. bite's subproject
+    # defaults are the same since f3438fc, but fall back to the compiler's OpenMP without OMP_LIBRARY, where
+    # this stops instead. Windows keeps bite's defaults, which are MKL + IOMP.
     set(BITE_BLAS MKL CACHE STRING "" FORCE)
     set(BITE_OPENMP IOMP CACHE STRING "" FORCE)
 endif()
