@@ -132,7 +132,7 @@ to the scattering factors like any other wavefunction, and `output = "fchk"` wri
 | `"mp2"` | relaxed MP2: MP2 Lagrangian with the Z-vector orbital response. |
 | `"mp3"`, `"mp4(sdq)"`, `"mp4"` | unrelaxed MPn, the definition of ORCA's AutoCI `density unrelaxed`. |
 | `"ccsd"` | unrelaxed CCSD from the Lambda equations; `ccsd_density = "relaxed"` the orbital-relaxed one; `ccsd_local = true` local CCSD (closed shell). |
-| `"ccsd(t)"` | unrelaxed CCSD(T): the Fock-matrix derivative at fixed orbitals (PySCF `ccsd_t_rdm_slow`, `for_grad=False`), so (T) adds nothing to the occupied-occupied and virtual-virtual off-diagonal blocks. ORCA AutoCI's CCSD(T) density keeps them; on water cc-pVDZ the two differ by 6e-5 relative in the density. `ccsd_density = "relaxed"` the orbital-relaxed one. |
+| `"ccsd(t)"` | unrelaxed CCSD(T): the derivative of the orbital-invariant (semicanonical) (T) at fixed orbitals, with its occupied-occupied and virtual-virtual blocks, the density of ORCA's AutoCI and of PySCF `ccsd_t_rdm_slow` with `for_grad=True` (DUSK issue #46). `ccsd_density = "relaxed"` the orbital-relaxed one. |
 
 SCS/SOS-MP2, local CCSD on an open shell and density-fitted correlation (`df-`/`ri-` prefixes, `ccsd_backend = "df"`)
 are refused; a `df-basis` is ignored for correlated methods. The CCSD(T) density and every relaxed CC density take

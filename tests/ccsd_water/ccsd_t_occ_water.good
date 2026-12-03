@@ -13,8 +13,8 @@ CCSD(T) density (unrelaxed, Lambda equations), exact integrals
   E(CCSD correlation) = -0.2133274109  (15 iterations)
   E((T)) = -0.0030587072
   Lambda equations converged in 14 iterations
-  natural occupations: 1.999915 1.984091 1.971987 1.965146 1.962229 0.028040 0.025826 0.017471 ...
-  sum of occupations: 10.00000000, smallest 1.263e-04
+  natural occupations: 1.999916 1.984127 1.971987 1.965110 1.962229 0.028145 0.025910 0.017475 ...
+  sum of occupations: 10.00000000, smallest 4.772e-05
  done!
 Number of atoms in Wavefunction file: 3 Number of MOs: 24
 [NoSpherA2] Kleemiss et al., Chem. Sci. 12 (2021) 1675, DOI 10.1039/D0SC05526C
@@ -76,14 +76,14 @@ Atom   2: 0.38
 Table of Charges in electrons
       Atom     Becke Hirshfeld      TFVC      MBIS     EMBIS
         O1    -0.149    -0.311    -1.125    -0.795    -0.750
-        H1     0.074     0.156     0.566     0.398     0.375
-        H2     0.074     0.156     0.566     0.398     0.375
+        H1     0.074     0.156     0.566     0.398     0.376
+        H2     0.074     0.156     0.566     0.398     0.376
 Total number of electrons:
  Becke:      10.000373
- Hirshfeld:   9.999694
- TVFC:        9.992766
- MBIS:        9.999170
- EMBIS:       9.999291
+ Hirshfeld:   9.999695
+ TVFC:        9.992764
+ MBIS:        9.999171
+ EMBIS:       9.999292
 [                Calculating Scattering Factors               ]
 [=============================================================] 100% 
 Writing tsc file...  ... done!

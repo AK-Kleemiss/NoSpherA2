@@ -230,11 +230,11 @@ TEST(CcsdDensity, DuskTriplesEnergyMatchesPyscf)
 	EXPECT_NEAR(r.e_triples, ref_e_t, 1e-9);
 }
 
-//the CCSD(T) density of -occ is DUSK's triples_density, PySCF's ccsd_t_rdm_slow with for_grad=False: (T) adds nothing to
-//the occupied-occupied and virtual-virtual off-diagonal blocks. ref_t_occ and ORCA AutoCI are the for_grad=True form,
-//which has them; on water cc-pVDZ the two differ by 1.1e-4 in the occupations and 6.1e-5 in the density, a tenth of
-//what (T) itself moves
-TEST(CcsdDensity, DuskTriplesDensityIsTheFixedOrbitalOne)
+//the CCSD(T) density of -occ is DUSK's triples_density, the derivative of the orbital-invariant (T) (DUSK #46): PySCF's
+//ccsd_t_rdm_slow with for_grad=True (ref_t_occ) and ORCA AutoCI's density. triples_semicanonical = false is the canonical
+//formula's (for_grad=False, DUSK before #46), which misses the occupied-occupied and virtual-virtual (T) blocks: 1.1e-4
+//off in the occupations
+TEST(CcsdDensity, DuskTriplesDensityMatchesPyscfAndOrca)
 {
 	water_hf &w = tight_rhf();
 	dusk::CCOptions co;
@@ -242,23 +242,24 @@ TEST(CcsdDensity, DuskTriplesDensityIsTheFixedOrbitalOne)
 	co.triples_density = true;
 	const vec occ = natural_occupations(dusk::cc(w.scf, w.r, co).D);
 	ASSERT_EQ(occ.size(), ref_t_occ.size());
-	double dev = 0.0, sum = 0.0;
+	double sum = 0.0;
 	for (size_t k = 0; k < ref_t_occ.size(); k++)
 	{
-		dev = std::max(dev, std::abs(occ[k] - ref_t_occ[k]));
+		EXPECT_NEAR(occ[k], ref_t_occ[k], 1e-8) << "natural orbital " << k;
 		sum += occ[k];
 	}
 	EXPECT_NEAR(sum, 10.0, 1e-10);
+	co.triples_semicanonical = false;
+	const vec canonical = natural_occupations(dusk::cc(w.scf, w.r, co).D);
+	double dev = 0.0;
+	for (size_t k = 0; k < ref_t_occ.size(); k++) dev = std::max(dev, std::abs(canonical[k] - ref_t_occ[k]));
 	EXPECT_GT(dev, 5e-5);
-	EXPECT_LT(dev, 2e-4);
 	const std::filesystem::path json = water_dir() / "water_ccsdt_autoci.json";
 	if (!std::filesystem::exists(json)) GTEST_SKIP() << "fixture missing: " << json.string();
 	WFN orca;
 	std::ostringstream log;
 	ASSERT_TRUE(orca.read_orca_json_density(json, log));
-	const WFN triples = from_toml(water_dir() / "water_ccsdt.toml");
-	EXPECT_LT(density_deviation(triples, orca), 1e-4);
-	EXPECT_GT(density_deviation(from_toml(water_dir() / "water_ccsd.toml"), triples), 2.0 * density_deviation(triples, orca));
+	EXPECT_LT(density_deviation(from_toml(water_dir() / "water_ccsdt.toml"), orca), 1e-5);
 }
 
 //ORCA's CCSD(T) density is AutoCI's unrelaxed one (MDCI keeps the CCSD density), exported by orca_2json and read as
