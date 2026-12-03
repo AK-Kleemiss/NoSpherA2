@@ -542,8 +542,9 @@ bite::Basis XCW_wrapper::setup_system() {
 		in.aux_basis = dusk_basis(*fitting_set(xs.df_basis_name, Z, pos, *sf.orbital_basis), Z);
 		o.jk = dusk::JKMethod::RI;
 	}
+	if (!xs.hessian_df_basis_name.empty()) in.hessian_aux_basis = dusk_basis(*fitting_set(xs.hessian_df_basis_name, Z, pos, *sf.orbital_basis), Z);
 	writer.log << "XCW SCF backend: dusk";
-	if (!eri.empty()) writer.log << "; stored integrals in " << o.eri_file << (xs.df_basis_name.empty() ? "" : " (unused: df_basis fits them)");
+	if (!eri.empty()) writer.log << "; integral file " << o.eri_file << (xs.df_basis_name.empty() ? "" : " (unused: df_basis fits them)");
 	writer.log << std::endl;
 	const bite::Basis ao = dusk_bite_basis(in);
 	dusk_ = std::make_unique<dusk_solver>(std::move(in), writer, static_cast<SCF_coupling&>(*this));

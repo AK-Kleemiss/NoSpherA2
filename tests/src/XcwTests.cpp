@@ -1107,13 +1107,14 @@ namespace
 		EXPECT_EQ(parse_error("basis_set sto-3g read"), "Unknown keyword 'read'");
 	}
 
-	// dusk is the only backend, exact Hessian products the only ones
+	// dusk is the only backend; hessian_df_basis none is the exact Hessian products
 	TEST(XcwSettingsTests, OccOnlySettingsAreRefused)
 	{
 		EXPECT_EQ(parsed("basis_set sto-3g scf_backend dusk").scf_backend, "dusk");
 		EXPECT_EQ(parse_error("basis_set sto-3g scf_backend occ"), "scf_backend: only dusk; occ's SCF is removed");
 		EXPECT_EQ(parse_error("basis_set sto-3g hessian_df_basis none"), "");
-		EXPECT_EQ(parse_error("basis_set sto-3g hessian_df_basis def2-universal-jkfit"), "hessian_df_basis: needs density-fitted Hessian products from DUSK, not available yet");
+		EXPECT_EQ(parsed("basis_set sto-3g hessian_df_basis none").hessian_df_basis_name, "");
+		EXPECT_EQ(parsed("basis_set sto-3g hessian_df_basis def2-universal-jkfit").hessian_df_basis_name, "def2-universal-jkfit");
 		EXPECT_EQ(parse_error("basis_set sto-3g gpu_eri"), "Unknown keyword 'gpu_eri'");
 	}
 

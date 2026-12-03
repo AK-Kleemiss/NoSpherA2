@@ -244,6 +244,8 @@ struct options
 	struct XCW_settings : SF_settings, SCF_settings {
 		//`df_basis <name>`: density fitting of the Fock build with this auxiliary basis
 		std::string df_basis_name;
+		//`hessian_df_basis <name>`: density fitting of the second-order Hessian products only (`none`: exact)
+		std::string hessian_df_basis_name;
 		//`scf_backend dusk` (or -scf_backend): the SCF of the fit (dusk_scf.h), the only one
 		std::string scf_backend = "dusk";
 		double xcw_start_value;

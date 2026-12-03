@@ -539,7 +539,7 @@ them override single values.
 | `soscf` | 0 | | Accepted and ignored; SOSCF is on unless `nososcf`. The ladder is Roothaan < DIIS < SOSCF < TRAH: a cold start runs DIIS until the DIIS error is below `3.3e-3`, then SOSCF (quasi-Newton steps on the orbital rotations, L-BFGS); TRAH takes over when SOSCF stalls or raises the target twice, and runs warm starts (the previous lambda step or a `.fchk` restart) from their first iteration. SOSCF and TRAH start from the natural orbitals of the best density of the step, semicanonical in the Fock matrix. |
 | `check_hessian` | 0 | off | Finite-difference check of the Hessian-vector product on the first second-order step, reported in `SCF.log`; enters TRAH once the DIIS error is below `1e-2`. |
 | `df_basis <name>` | 1 | | Density-fit the Fock build with this auxiliary basis, e.g. `def2-universal-jkfit`. |
-| `hessian_df_basis none` | 1 | | Accepted for old settings files; the Hessian products use the Fock build's own J/K. Any other basis stops the run until DUSK has density-fitted Hessian products. |
+| `hessian_df_basis <name>` | 1 | `none` | Density-fit only the second-order (SOSCF/TRAH) Hessian products with this auxiliary basis from the built-in library, e.g. `def2-universal-jkfit`; the Fock build and the converged result stay exact. `none`: exact Hessian products. Redundant with `df_basis`. |
 | `scf_backend dusk` | 1 | `dusk` | Accepted for old settings files; `occ` stops the run. |
 | `guess_basis <name>` | 1 | | Start the first lambda from a Hartree-Fock converged in this smaller basis, projected into the orbital basis. |
 | `load_wfn` | 0 | off | Start the first lambda from `NA2_<start>.fchk` of an earlier run. |
