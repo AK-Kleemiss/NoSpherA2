@@ -376,7 +376,7 @@ void BasisSet::gen_auto_aux_for_element(const atom& atm) {
 	for (int l = 0; l <= l_max_aux; l++) {
 		beta = (l < l_occ_max * 2 + 1) ? auto_aux_constants::BETA_SMALL : auto_aux_constants::BETA_BIG[l];
 		ns = std::log(a_max_adjusted[l] / a_min_by_l_aux[l]) / std::log(beta);
-		n_funcs = static_cast<int>(std::ceil(ns)) + 1;
+		n_funcs = static_cast<int>(std::ceil(ns - 1e-9)) + 1; //a top equal to the bottom is one function, whatever its last bits
 
 		//vec candidate_exps(n_funcs);
 		//for (int i = n_funcs - 1; i >= 0; --i) {
