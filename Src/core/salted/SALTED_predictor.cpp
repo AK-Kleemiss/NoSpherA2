@@ -10,6 +10,7 @@
 #include "SALTED_equicomb.h"
 #include "nos_math.h"
 #include "constants.h"
+#include <dusk/eeq.hpp>
 #include "wfn_class.h"
 #include "basis_set.h"
 #include "citations.h"
@@ -177,15 +178,38 @@ SALTEDPredictor::SALTEDPredictor(WFN wavy_in, options& opt_in)
 
 void SALTEDPredictor::estimate_fill_charges(const WFN& wavy_in, const std::vector<char>& use_thakkar, options& opt_in)
 {
-	// The filled atoms get a neutral Thakkar density; the EEQ estimate of what they should carry needs DUSK's EEQ
+	// The filled atoms get a Thakkar density of the charge EEQ (D4's model, smooth fractional charges from the geometry that
+	// honour the net charge) gives them, as far as a tabulated ion can carry it; the fill rebuilds its wavefunction from the
+	// file, so the charges are keyed by position in the wavefunction's own units
+	const int ncen_in = wavy_in.get_ncen();
 	n_filled = static_cast<int>(std::count(use_thakkar.begin(), use_thakkar.end(), (char)1));
-	static const bool warned = (std::cerr << "Warning: SALTED spherical fill: EEQ charges need DUSK, not available yet; the filled atoms stay neutral" << std::endl, true);
-	(void)warned;
-	filled_eeq_charge = std::numeric_limits<double>::quiet_NaN();
+	filled_eeq_charge = 0.0;
 	applied_fill_charge = 0.0;
 	opt_in.spherical_fill_charges.clear();
-	for (int a = 0; a < wavy_in.get_ncen(); a++)
-		if (use_thakkar[a]) opt_in.spherical_fill_charges.push_back({ wavy_in.get_atom_coordinate(a, 0), wavy_in.get_atom_coordinate(a, 1), wavy_in.get_atom_coordinate(a, 2), 0.0 });
+	try {
+		dusk::Molecule mol;
+		const bool bohr = wavy_in.get_isBohr();
+		for (int a = 0; a < ncen_in; a++) {
+			const auto x = [&](const int ax) { const double c = wavy_in.get_atom_coordinate(a, ax); return bohr ? c : constants::ang2bohr(c); };
+			mol.atoms.push_back({ wavy_in.get_atom_charge(a), { x(0), x(1), x(2) } });
+		}
+		const std::vector<double> q = dusk::eeq_charges(mol, static_cast<double>(wavy_in.get_charge()));
+		for (int a = 0; a < ncen_in; a++) {
+			if (!use_thakkar[a]) continue;
+			filled_eeq_charge += q[a];
+			const double qf = HE_Spherical_Atom::carried_charge(wavy_in.get_atom_charge(a), q[a]);
+			applied_fill_charge += qf;
+			opt_in.spherical_fill_charges.push_back({ wavy_in.get_atom_coordinate(a, 0), wavy_in.get_atom_coordinate(a, 1), wavy_in.get_atom_coordinate(a, 2), qf });
+		}
+	}
+	catch (const std::exception& e) {
+		std::cout << "Could not estimate the filled-region charge (" << e.what() << "); reporting it as unknown." << std::endl;
+		filled_eeq_charge = std::numeric_limits<double>::quiet_NaN();
+		applied_fill_charge = 0.0;
+		opt_in.spherical_fill_charges.clear();
+		for (int a = 0; a < ncen_in; a++)
+			if (use_thakkar[a]) opt_in.spherical_fill_charges.push_back({ wavy_in.get_atom_coordinate(a, 0), wavy_in.get_atom_coordinate(a, 1), wavy_in.get_atom_coordinate(a, 2), 0.0 });
+	}
 }
 
 const std::string SALTEDPredictor::get_dfbasis_name() const

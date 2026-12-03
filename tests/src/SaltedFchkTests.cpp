@@ -1551,8 +1551,6 @@ TEST(SaltedFchkPredictorTests, UnknownSpeciesGoesToThakkarFill)
 		EXPECT_NEAR(opt.spherical_fill_charges[0][ax], w.get_atom_coordinate(3, ax), 1e-12);
 	EXPECT_TRUE(std::isfinite(opt.spherical_fill_charges[0][3]));
 	EXPECT_LT(std::abs(opt.spherical_fill_charges[0][3]), 2.0);
-	// interim: the EEQ charge needs DUSK's EEQ, not available yet, so the filled atom stays neutral
-	EXPECT_EQ(opt.spherical_fill_charges[0][3], 0.0);
 }
 
 // a model that ships its own BASIS block loads it into the predictor's wavefunction
