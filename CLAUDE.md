@@ -259,6 +259,8 @@ code outside the target writes `core/<folder>/<file>`. The root keeps the CLI fr
 
 ## Current Validation Notes
 
+As of 2026-12-03 (branch `dusk-bite`, DUSK fd57504 and BITE f3438fc), `-occ` gives MP3/MP4, CCSD(T), local and relaxed CCSD densities and handles ECP bases, XCW takes `hessian_df_basis`, SALTED fill charges are DUSK's EEQ, AutoAux matches DUSK's, and the RI fit projects the density on BITE's J-engine (0.40 of the fit time on malbac). `ctest` on a CUDA `release-windows-tests` build (GPU present) reports **1503 passed, 0 failed, 12 skipped** (2 disabled) of 1517. See `UNIT_TESTS_STATUS.md`.
+
 As of 2026-11-30 (branch `dusk-bite`), occ and libcint are replaced by the DUSK SCF and BITE integrals (`dusk/`, `bite/`);
 before libcint was removed BITE matched it to 7e-14 relative on six wavefunctions and to 1e-11 for int3c1e on Au2Br2. XCW
 now takes the CIF positions exact instead of through occ's 6-digit xyz string, which moves the P1 energies by 4.4e-6 Eh and the
