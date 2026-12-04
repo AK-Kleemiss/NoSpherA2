@@ -80,6 +80,9 @@ private:
 	// The atoms of wavy predict() makes descriptor centres, sorted, all when empty; score_only stops it after env_score
 	ivec centres{};
 	bool score_only = false;
+	// -no_salted_charge_correction clears it; a sub model of a merged prediction never corrects its share
+	bool charge_correction = true;
+	vec correct_charge(vec coefs);
 	// kernel_novelty: the eigenvalue cut of K_MM (off below 0), the eigendecomposition forced, and per atom of wavy its l = 0 novelty
 	double novelty_eigcut = -1.0;
 	bool novelty_eig = false;

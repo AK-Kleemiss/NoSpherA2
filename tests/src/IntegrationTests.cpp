@@ -832,6 +832,12 @@ TEST(TomlIntegrationTests, SALTED)
 	EXPECT_TRUE(result.success) << result.message;
 }
 
+TEST(TomlIntegrationTests, SaltedNoChargeCorrection)
+{
+	const UT_Result result = run_inprocess_test(get_repo_root(), "SALTED_no_charge_correction");
+	EXPECT_TRUE(result.success) << result.message;
+}
+
 TEST(TomlIntegrationTests, SaltedDistance)
 {
 	const UT_Result result = run_inprocess_test(get_repo_root(), "SALTED_distance");

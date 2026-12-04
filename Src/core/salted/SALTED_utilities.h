@@ -64,6 +64,9 @@ namespace SALTED_Utils
 	std::vector<char> filter_input(WFN& wavy, options& opt, const SALTEDConfig& config);
 	void set_lmax_nmax(std::unordered_map<std::string, int> &lmax, std::unordered_map<std::string, int> &nmax, const BasisSet& basis_set, std::vector<std::string> species);
 	int get_lmax_max(std::unordered_map<std::string, int> &lmax);
+	//Shifts the l = 0 coefficients so that they carry nelectrons (ECP cores not counted), shared over the atoms in
+	//proportion to their positive l = 0 populations; returns the electrons added
+	double population_charge_correction(const std::vector<atom> &atoms, vec &coefs, const double nelectrons);
 }
 
 cube calc_cube_ML(const vec& data, WFN &dummy, const int& atom_nr = -1);

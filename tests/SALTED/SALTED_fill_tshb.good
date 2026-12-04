@@ -32,52 +32,54 @@ Descriptor sets identical: sharing one copy
 [#############################################################] 100% 
 [              Calculating descriptors for l = 5              ]
 [#############################################################] 100% 
+SALTED charge correction: 206.1937 -> 203.5923 electrons on 42 atoms (-2.6013, of which -0.4077 from the spherically filled atoms)
+WARNING: the prediction misses the electron count by more than 0.5 e; check the charge (-charge) and whether the model covers this structure
                                            ... done!
 Table of Charges in electrons
        Atom      ML
-       S21    -0.553
-       O21    -0.673
-       O22    -0.651
-       N21    -0.989
-       N22    -0.737
-       C21     0.258
-       C22     0.225
-      H22A     0.070
-      H22B     0.066
-       C23     0.229
-       C24     0.310
-       H24     0.002
-       C25     0.298
-       H25     0.000
-       C26     0.302
-       H26     0.007
-       C27     0.248
-       C28     0.224
-      H28A     0.106
-      H28B     0.086
-      H28C     0.086
-       S11    -0.553
-       O11    -0.676
-       O12    -0.651
-       N11    -0.982
-       N12    -0.745
-       C11     0.261
-       C12     0.214
-      H12A     0.060
-      H12B     0.089
-       C13     0.226
-       C14     0.309
-       H14     0.003
-       C15     0.299
-       H15     0.000
-       C16     0.302
-       H16     0.007
-       C17     0.245
-       C18     0.228
-      H18A     0.087
-      H18C     0.087
-      H18B     0.082
-Total number of analytical Electrons: 206.1937
+       S21    -0.344
+       O21    -0.564
+       O22    -0.542
+       N21    -0.888
+       N22    -0.639
+       C21     0.330
+       C22     0.298
+      H22A     0.082
+      H22B     0.077
+       C23     0.301
+       C24     0.381
+       H24     0.014
+       C25     0.370
+       H25     0.013
+       C26     0.374
+       H26     0.019
+       C27     0.321
+       C28     0.297
+      H28A     0.118
+      H28B     0.098
+      H28C     0.098
+       S11    -0.344
+       O11    -0.566
+       O12    -0.542
+       N11    -0.881
+       N12    -0.648
+       C11     0.333
+       C12     0.287
+      H12A     0.072
+      H12B     0.100
+       C13     0.299
+       C14     0.381
+       H14     0.016
+       C15     0.371
+       H15     0.013
+       C16     0.374
+       H16     0.020
+       C17     0.318
+       C18     0.301
+      H18A     0.099
+      H18C     0.099
+      H18B     0.094
+Total number of analytical Electrons: 203.5923
 42 atom(s) go into the .tshb, no table
                                           ... done!
 Performing the remaining calculation of spherical atoms...

@@ -98,6 +98,8 @@ struct options
 	bool finished = false;
 	bool all_charges = false;
 	bool SALTED = false;
+	//-no_salted_charge_correction: leave the predicted l = 0 coefficients as the model gives them
+	bool salted_charge_correction = true;
 	bool Olex2_1_3_switch = false;
 	bool iam_switch = false;
 	bool read_k_pts = false;

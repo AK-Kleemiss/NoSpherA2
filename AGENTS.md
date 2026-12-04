@@ -311,6 +311,16 @@ alternative is one flag away in each case.
 
 ## Current Validation Notes
 
+As of 2026-12-03 (`salted-charge-correction` rebased onto master `d16ca416`: chemical-space CI, CI/TD densities through occ, balanced tsc grids, spherical fill of empty `-mtc` parts), `ctest --preset release-windows-tests -j 8` on a CUDA build (GPU present) reports **1577 passed, 0 failed, 14 skipped** (2 disabled) of 1593; the `SALTED_fill_tshb` and `SALTED_disorder_tshb` goldens, changed on both sides, pass. See `UNIT_TESTS_STATUS.md`.
+
+As of 2026-12-02 (interaction-energy charges), `-interaction_energy <A> [<qA>] <B> [<qB>]` and the `molecule <structure> [<charge>] [<coef.npy>]` lines of `-interaction_energies` take an optional net charge per molecule (0 for an .xyz without one), to which their SALTED prediction is now corrected; two tests are new. `ctest` on the `release-windows-tests` build reports **1515 passed, 0 failed, 12 skipped** (2 disabled) of 1529. See `UNIT_TESTS_STATUS.md`.
+
+As of 2026-12-01 (SALTED charge correction), every SALTED prediction is shifted in its l = 0 coefficients to the exact electron
+count (SALTED's `charge_correction: population`, without its wrong-sign shift of a negative population; `-no_salted_charge_correction`
+turns it off); seven `SaltedChargeCorrectionTests` and `TomlIntegrationTests.SaltedNoChargeCorrection` are new and four SALTED goldens were
+regenerated. `ctest` on the `release-windows-tests` build reports **1504 passed, 0 failed, 12 skipped** (2 disabled) of 1518. See
+`UNIT_TESTS_STATUS.md`.
+
 As of 2026-11-29 (CI-XCW prototype, production TD-DFT), XCW's coupling is pinned to occ's restricted (half) density for CI
 densities, `CI_XCW_solver` (no flag) fits CI weights at fixed orbitals and `fit_population` an excited-state population;
 `-occ` TD methods write `<stem>.molden` + `<stem>.td_dens` (transition and difference densities), take `td_solver` and
