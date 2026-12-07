@@ -89,6 +89,9 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 	//MP2 is the relaxed density, CCSD and CCSD(T) the unrelaxed (or relaxed) ones from the Lambda equations, MPn ORCA AutoCI's
 	//unrelaxed one, all on an RHF/UHF reference with exact integrals
 	const bool mpn = m == "mp3" || m == "mp4(sdq)" || m == "mp4", corr = m == "mp2" || m == "ccsd" || m == "ccsd(t)" || mpn;
+	//DUSK's SCF of a double hybrid converges its SCF part only; it has no density with the MP2 term
+	const auto double_hybrid = [](const std::string& name) { try { return dusk::is_double_hybrid(name); } catch (const std::exception&) { return false; } };
+	err_checkf(!double_hybrid(m), "-occ: method = \"" + method + "\" is a double hybrid; DUSK has no density with its MP2 part", log);
 	err_checkf(corr || !(m.starts_with("mp") || m.starts_with("ccsd") || m.starts_with("scs-") || m.starts_with("sos-") || m.starts_with("lccsd")),
 		"-occ: method = \"" + method + "\" needs DUSK correlated densities, not available yet; mp2, mp3, mp4(sdq), mp4, ccsd and ccsd(t) have them", log);
 	err_checkf(!corr || !fitted, "-occ: method = \"" + method + "\" needs density-fitted correlation in DUSK, not available yet; " + m + " runs on exact integrals", log);

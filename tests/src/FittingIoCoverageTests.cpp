@@ -1037,7 +1037,7 @@ TEST(FittingIoCoverageBasisTests, AutoAuxTinyContractionKeepsItsDominantExponent
 	EXPECT_NE(log.find("Beta for Element 1 and l 2 : 2.2 with 1 Functions."), std::string::npos) << log;
 }
 
-//Potassium (l_occ = 2) with the same s, s, p shells: l_max_aux = min(4, 2) = 2, so the aux set
+//Potassium (l_val = 1, l_inc = 2) with the same s, s, p shells: l_max_aux = min(3, 2) = 2, so the aux set
 //is the same eight functions as for lithium.
 TEST(FittingIoCoverageBasisTests, AutoAuxPotassiumKeepsAuxWithinLmax)
 {

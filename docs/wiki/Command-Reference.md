@@ -134,7 +134,7 @@ to the scattering factors like any other wavefunction, and `output = "fchk"` wri
 | `"ccsd"` | unrelaxed CCSD from the Lambda equations; `ccsd_density = "relaxed"` the orbital-relaxed one; `ccsd_local = true` local CCSD (closed shell). |
 | `"ccsd(t)"` | unrelaxed CCSD(T): the derivative of the orbital-invariant (semicanonical) (T) at fixed orbitals, with its occupied-occupied and virtual-virtual blocks, the density of ORCA's AutoCI and of PySCF `ccsd_t_rdm_slow` with `for_grad=True` (DUSK issue #46). `ccsd_density = "relaxed"` the orbital-relaxed one. |
 
-SCS/SOS-MP2, local CCSD on an open shell and density-fitted correlation (`df-`/`ri-` prefixes, `ccsd_backend = "df"`)
+Double hybrids (`b2plyp`, `dsd-pbep86`, ...: DUSK has no density with their MP2 part), SCS/SOS-MP2, local CCSD on an open shell and density-fitted correlation (`df-`/`ri-` prefixes, `ccsd_backend = "df"`)
 are refused; a `df-basis` is ignored for correlated methods. The CCSD(T) density and every relaxed CC density take
 DUSK's full spin-orbital equations, which need two (2 nmo)^4 arrays (25 GB at nmo = 100).
 
@@ -380,7 +380,7 @@ ionicity). Two modes:
 | --- | --- | --- | --- |
 | `-eqc [gbw]` | 0-1 | | Mode 1 on this ORCA gbw (or `-wfn`). |
 | `-eqc_frag <atoms> <charge> <mult>` | 3+ | | One fragment per triple, atoms 0-based as `0,2-4`; every atom in exactly one fragment. |
-| `-eqc_method hf\|<functional>` | 1 | `hf` | DUSK method for Mode 1, a functional by its libxc name or a DUSK alias (`pbe`, `b3lyp`, `pbe0`, `tpss`, `r2scan`, ...); must be the gbw's. |
+| `-eqc_method hf\|<functional>` | 1 | `hf` | DUSK method for Mode 1, a functional by its libxc name or a DUSK alias (`pbe`, `b3lyp`, `pbe0`, `tpss`, `r2scan`, ...); must be the gbw's. Double hybrids are refused (EQC has no MP2 term). |
 | `-eqc_basis <name>` | 1 | from the gbw | Load the basis, and its ECPs, as `<name>.gbs` from DUSK's basis directory (`DUSK_BASIS_DIR`, else `dusk/data/basis` of the build tree; needed with ECPs); checked against the gbw. |
 | `-eqc_cold` | 0 | off | Also converge every SCF from DUSK's own guess and report its iteration count. |
 | `-eqc_wfn <files>` | 3+ | | Mode 2: parent first, then the fragments. |
@@ -404,7 +404,7 @@ available from it.
 | Flag | Arguments | Default | Meaning |
 | --- | --- | --- | --- |
 | `-ri_fit <basis> [basis ...]` | 1+ | | RI-fit the density in these auxiliary basis sets, and use RI partitioning. Also `-RI_FIT`. Needs a wavefunction with its basis set (`.gbw`, `.fchk`, `.molden`; a `.wfx` or `.wfn` stops), and stops when the fit holds the wavefunction's electrons to worse than 0.1 % (1 % with `-multipole_moments`). |
-| `-ri_fit auto_aux [elements...] [basis...]` | 1+ | | Generate the auxiliary set automatically; element symbols right after `auto_aux` restrict which elements it is generated for, the basis names that follow fill the rest (first match wins). |
+| `-ri_fit auto_aux [elements...] [basis...]` | 1+ | | Generate the auxiliary set automatically (AutoAux of Stoychev, Auer and Neese 2017, as ORCA, pyscf and DUSK: l up to max(2 l_val, l_orb + l_inc), l_val counted outside an ECP core); element symbols right after `auto_aux` restrict which elements it is generated for, the basis names that follow fill the rest (first match wins). |
 | `-multipole_moments <scheme> [lmax]` | 1-2 | off; omitted `lmax` is `0` | Restrain atomic moments up to `lmax` (0-8). The fit restrains atom-centred auxiliary coefficients for charges and dipoles; orders 2 and above use grid-partitioned rows for stability. It does not constrain the total electron count exactly. `Hirshfeld`, `TFVC`, `MBIS` and `EMBIS` supply the targets. `Nuclear`, `Mulliken` and `Sanderson` use atom-centred charge-only order 0; any supplied order is ignored. |
 | `-multipole_strength <w>` | 1 | `1.0` | Weight of the multipole restraints. Must be positive. |
 | `-write_ri_coefs` | 0 | | Fit and write `RI_COEFS.npy`. One-shot. |

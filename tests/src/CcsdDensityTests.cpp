@@ -406,4 +406,6 @@ TEST(CcsdDensityDeathTest, CorrelatedDensitiesDuskLacksAreRefused)
 	EXPECT_EXIT(wavefunction_from_toml(water_toml("local_uhf", "ccsd", "ccsd_local = true\nmultiplicity = 3\n"), 0, log, std::cerr), ::testing::ExitedWithCode(ERROR_CHECK_EXIT_CODE), "closed-shell RHF");
 	EXPECT_EXIT(wavefunction_from_toml(water_toml("relaxed_mp3", "mp3", "ccsd_density = \"relaxed\"\n"), 0, log, std::cerr), ::testing::ExitedWithCode(ERROR_CHECK_EXIT_CODE), "canonical ccsd");
 	EXPECT_EXIT(wavefunction_from_toml(water_toml("mp5", "mp5", ""), 0, log, std::cerr), ::testing::ExitedWithCode(ERROR_CHECK_EXIT_CODE), "needs DUSK correlated densities");
+	EXPECT_EXIT(wavefunction_from_toml(water_toml("b2plyp", "b2plyp", ""), 0, log, std::cerr), ::testing::ExitedWithCode(ERROR_CHECK_EXIT_CODE), "double hybrid");
+	EXPECT_EXIT(wavefunction_from_toml(water_toml("mpw2plyp", "mpw2plyp", ""), 0, log, std::cerr), ::testing::ExitedWithCode(ERROR_CHECK_EXIT_CODE), "double hybrid");
 }

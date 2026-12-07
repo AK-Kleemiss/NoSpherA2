@@ -35,7 +35,8 @@ notice is the `LICENSE.MIT` file of the upstream release.
 |---|---|---|
 | mdspan (Kokkos) | Apache-2.0 with LLVM exception | https://github.com/kokkos/mdspan |
 | featomic | BSD-3-Clause (Copyright (c) 2023, featomic developers) | https://github.com/metatensor/featomic |
-| DUSK | BSD-2-Clause as stated by the project owner; the submodule carries no licence file, so licence text pending | https://github.com/RealUranar/DUSK |
+| DUSK | BSD-2-Clause (`dusk/LICENSE`) | https://github.com/RealUranar/DUSK |
+| DUSK's D4 and D3 parameter tables (compiled into DUSK; D4 used by `-interaction_energy`) | Apache-2.0, from tad-dftd4, tad-dftd3 and tad-mctc (Grimme group); licence and origin in `dusk/data/d4/` and `dusk/data/d3/` (`LICENSE`, `README.md`) | https://github.com/dftd4/tad-dftd4, https://github.com/dftd3/tad-dftd3, https://github.com/tad-mctc/tad-mctc |
 | BITE | licence pending (its README says "Licence to be decided by the owner"; no licence file) | https://github.com/RealUranar/BITE |
 | BasisSetGenerator | licence pending (no licence file in the repository) | https://github.com/AK-Kleemiss/BasisSetGenerator |
 

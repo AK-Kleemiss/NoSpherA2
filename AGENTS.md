@@ -318,6 +318,8 @@ alternative is one flag away in each case.
 
 ## Current Validation Notes
 
+As of 2026-12-07 (DUSK 527f4ab), NoSpherA2's AutoAux follows DUSK's and the paper's l range and ECP valence, and double hybrids are refused in `-occ` and `-eqc_method`. `ctest` on a CUDA `release-windows-tests` build reports **1504 passed, 0 failed, 12 skipped** (2 disabled) of 1518. See `UNIT_TESTS_STATUS.md`.
+
 As of 2026-12-03 (later, branch `interaction-dusk-d4-ce`), `-interaction_energy` and `-interaction_energies` fill E_pol from DUSK's CE polarisabilities in the analytic field of the fitted density and E_disp from DUSK's D4 (`-d4 <functional>`, default pbe); `ctest` on a CUDA `release-windows-tests` build reports **1504 passed, 0 failed, 12 skipped** (2 disabled) of 1518. See `UNIT_TESTS_STATUS.md`.
 
 As of 2026-12-03 (branch `dusk-bite`, DUSK fd57504 and BITE f3438fc), `-occ` gives MP3/MP4, CCSD(T), local and relaxed CCSD densities and handles ECP bases, XCW takes `hessian_df_basis`, SALTED fill charges are DUSK's EEQ, AutoAux matches DUSK's, and the RI fit projects the density on BITE's J-engine (0.40 of the fit time on malbac). `ctest` on a CUDA `release-windows-tests` build (GPU present) reports **1503 passed, 0 failed, 12 skipped** (2 disabled) of 1517. See `UNIT_TESTS_STATUS.md`.

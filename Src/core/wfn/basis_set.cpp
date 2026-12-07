@@ -83,7 +83,7 @@ void BasisSet::write_occ_json(const std::filesystem::path& path, const ivec& ato
 
 //https://pyscf.org/_modules/pyscf/df/autoaux.html
 //The AutoAux algorithm by ORCA
-//JCTC, 13 (2016), 554
+//Stoychev, Auer, Neese, JCTC 13 (2017) 554
 namespace auto_aux_constants {
 	inline constexpr double BETA_SMALL = 1.8;
 	// Index by total L (0..), fallback used if L exceeds size
@@ -94,6 +94,27 @@ namespace auto_aux_constants {
 	inline double gaussian_int(int n, double exp) {
 		double n1 = (n + 1) * 0.5;
 		return std::tgamma(n1) / (2.0 * pow(exp, n1));
+	}
+	//l_val of the paper: highest l of the subshells occupied in Madelung order that an ECP core of ncore electrons (complete
+	//subshells 1s 2s 2p 3s 3p 3d 4s 4p 4d 4f 5s 5p 5d 5f) leaves, at least 1 from Li on; dusk/src/integrals/autoaux.cpp
+	inline int valence_l(const int Z, const int ncore) {
+		static constexpr int madelung[19][2] = { {1, 0}, {2, 0}, {2, 1}, {3, 0}, {3, 1}, {4, 0}, {3, 2}, {4, 1}, {5, 0}, {4, 2},
+			{5, 1}, {6, 0}, {4, 3}, {5, 2}, {6, 1}, {7, 0}, {5, 3}, {6, 2}, {7, 1} };
+		static constexpr int core[14][2] = { {1, 0}, {2, 0}, {2, 1}, {3, 0}, {3, 1}, {3, 2}, {4, 0}, {4, 1}, {4, 2}, {4, 3}, {5, 0}, {5, 1}, {5, 2}, {5, 3} };
+		auto in_core = [&](const int n, const int l) {
+			int left = ncore;
+			for (int c = 0; c < 14 && left > 0; c++) {
+				if (core[c][0] == n && core[c][1] == l) return true;
+				left -= 2 * (2 * core[c][1] + 1);
+			}
+			return false;
+		};
+		int lval = Z > 2 ? 1 : 0, left = Z;
+		for (int m = 0; m < 19 && left > 0; m++) {
+			if (!in_core(madelung[m][0], madelung[m][1])) lval = std::max(lval, madelung[m][1]);
+			left -= 2 * (2 * madelung[m][1] + 1);
+		}
+		return lval;
 	}
 }
 
@@ -313,22 +334,14 @@ void BasisSet::gen_auto_aux_for_element(const atom& atm) {
 			a_max_aux[li][lj] = a_eff_by_l[li] + a_eff_by_l[lj];
 		}
 	}
-	int l_occ_max = 3;
-	if (Z <= 2) {
-		l_occ_max = 0;
-	}
-	else if (Z <= 18) {
-		l_occ_max = 1;
-	}
-	else if (Z <= 54) {
-		l_occ_max = 2;
-	}
+	const int l_occ_max = auto_aux_constants::valence_l(Z, atm.get_ECP_electrons());
 	int l_inc = 1;
 	if (Z > 18) {
 		l_inc = 2;
 	}
 
-	int l_keep_max = std::max(2 * l_occ_max, l_occ_max + l_max + l_inc);
+	//the paper's max(2 l_val, l_max + l_inc); 2 l_max is the highest l a product of orbital shells reaches
+	int l_keep_max = std::max(2 * l_occ_max, l_max + l_inc);
 	int l_max_aux = std::min(l_keep_max, 2 * l_max);
 
 	vec a_min_by_l_aux(l_max_aux + 1);
@@ -359,14 +372,8 @@ void BasisSet::gen_auto_aux_for_element(const atom& atm) {
 			a_max_by_l_aux[l]
 		);
 	}
-	for (int l = l_occ_max * 2 + 1; l <= l_max_aux; ++l) {
-		if (a_aux_by_l_aux[l] > 1e7) { //Small guard against rediculous exponents...
-			a_max_adjusted[l] = a_max_by_l_aux[l];
-		}
-		else {
-			a_max_adjusted[l] = a_aux_by_l_aux[l];
-		}
-	}
+	for (int l = l_occ_max * 2 + 1; l <= l_max_aux; ++l)
+		a_max_adjusted[l] = a_aux_by_l_aux[l];
 
 	int added_functions = 0;
 
@@ -374,7 +381,7 @@ void BasisSet::gen_auto_aux_for_element(const atom& atm) {
 	int shell = 0, n_funcs;
 	double beta, ns;
 	for (int l = 0; l <= l_max_aux; l++) {
-		beta = (l < l_occ_max * 2 + 1) ? auto_aux_constants::BETA_SMALL : auto_aux_constants::BETA_BIG[l];
+		beta = (l < l_occ_max * 2 + 1) ? auto_aux_constants::BETA_SMALL : auto_aux_constants::BETA_BIG[std::min(l, 9)];
 		ns = std::log(a_max_adjusted[l] / a_min_by_l_aux[l]) / std::log(beta);
 		n_funcs = static_cast<int>(std::ceil(ns - 1e-9)) + 1; //a top equal to the bottom is one function, whatever its last bits
 

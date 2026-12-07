@@ -7,6 +7,7 @@
 #include "nos_math.h"
 #include <dusk/scf.hpp>
 #include <dusk/ecp.hpp>
+#include <dusk/mp2.hpp>
 #include <bite/drivers.hpp>
 #include <bite/fock.hpp>
 
@@ -133,6 +134,11 @@ namespace eqc
 		dusk::Options settings(const options &opt, const bool unrestricted)
 		{
 			dusk::Options o;
+			//a double hybrid's SCF is its SCF part only, without the MP2 term of its energy
+			bool dh = false;
+			try { dh = dusk::is_double_hybrid(opt.eqc_method); }
+			catch (const std::exception&) {}
+			err_checkf(!dh, "-eqc_method " + opt.eqc_method + " is a double hybrid; EQC has no MP2 term for it", std::cout);
 			o.method = opt.eqc_method;
 			o.reference = unrestricted ? dusk::Reference::Unrestricted : dusk::Reference::Restricted;
 			//Orbital energies are linear in the density error, E only quadratic: nX needs the tight commutator
