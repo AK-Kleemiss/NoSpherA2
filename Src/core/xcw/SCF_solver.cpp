@@ -185,6 +185,7 @@ bool SCF_solver::do_SCF(double& alpha_damp, scf_t& scf, occ::qm::Wavefunction& l
 	//build, and threaded they wait for a time slice at every barrier once another job loads the host
 	mkl_set_num_threads_local(1);
 #endif
+	const _time_point scf_start = get_time();
 	settings.clear();
 	diis_F_.clear();
 	diis_E_.clear();
@@ -268,6 +269,10 @@ bool SCF_solver::do_SCF(double& alpha_damp, scf_t& scf, occ::qm::Wavefunction& l
 		std::stringstream print_;
 		print_ << "***SCF converged in " << scf.iter << " iterations***";
 		print_centered_message(print_.str(), 100, writer_->log);
+		const long long ms = get_msec(scf_start, get_time());
+		std::ostringstream took;
+		took << "Time taken for this SCF: " << ms / 3600000 << " hours " << ms / 60000 % 60 << " minutes " << std::fixed << std::setprecision(3) << ms % 60000 / 1000.0 << " seconds\n";
+		writer_->log << took.str();
 	}
 	else
 		print_centered_message("***SCF did not converge***", 100, writer_->log);
