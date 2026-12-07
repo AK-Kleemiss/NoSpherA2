@@ -86,7 +86,7 @@ void SALTED_Utils::set_lmax_nmax(std::unordered_map<std::string, int>& lmax, std
 	}
 }
 
-double SALTED_Utils::population_charge_correction(const std::vector<atom>& atoms, vec& coefs, const double nelectrons)
+double SALTED_Utils::population_charge_correction(const std::vector<atom>& atoms, vec& coefs, const double nelectrons, const vec* weight)
 {
 	const int n = (int)atoms.size();
 	std::vector<ivec> idx(n);
@@ -130,11 +130,13 @@ double SALTED_Utils::population_charge_correction(const std::vector<atom>& atoms
 			}
 	}
 	err_checkf(c == (int)coefs.size(), "Charge correction: " + std::to_string(coefs.size()) + " coefficients for a basis of " + std::to_string(c), std::cout);
+	err_checkf(weight == nullptr || (int)weight->size() == n, "Charge correction: weights for " + std::to_string(weight ? weight->size() : 0) + " of " + std::to_string(n) + " atoms", std::cout);
 	double total = 0.0, wsum = 0.0;
 	for (int a = 0; a < n; a++)
 	{
-		total += pop[a];
-		wsum += std::max(pop[a], 0.0);
+		const double w = weight ? (*weight)[a] : 1.0;
+		total += w * pop[a];
+		wsum += w * std::max(pop[a], 0.0);
 	}
 	err_checkf(wsum > 0.0, "Charge correction needs a positive l = 0 electron population", std::cout);
 	//atom a takes dN max(pop_a, 0) / sum max(pop_b, 0) along S_aa^-1 q_a, the smallest change of its l = 0 block in the overlap norm

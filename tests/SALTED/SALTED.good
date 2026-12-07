@@ -32,7 +32,7 @@ Descriptor sets identical: sharing one copy
 [#############################################################] 100% 
 [              Calculating descriptors for l = 5              ]
 [#############################################################] 100% 
-SALTED charge correction: 63.9897 -> 64.0000 electrons on 14 atoms (+0.0103)
+SALTED charge correction: 63.9897 -> 64.0000 electrons on the asymmetric unit (14.00 atoms by site weight, its 14-atom cluster shifted alike; +0.0103)
                                            ... done!
 Table of Charges in electrons
        Atom      ML

@@ -2986,6 +2986,32 @@ TEST(SaltedChargeCorrectionTests, AnAtomWithANegativePopulationIsLeftAlone)
 	for (int a = 0; a < h; a++) EXPECT_NEAR(pop[a] / pop[0], pop0[a] / pop0[0], 1e-12) << a;
 }
 
+// A crystal's correction counts only the asymmetric unit, by site weight: the weighted populations reach the target,
+// the weight-0 atoms move by the same fraction as the rest, and unit weights are the unweighted correction
+TEST(SaltedChargeCorrectionTests, SiteWeightsCountTheAsymmetricUnitAndShiftEveryAtomAlike)
+{
+	cysteine_fit f;
+	const std::vector<atom>& at = f.aux.get_atoms();
+	const int n = (int)at.size();
+	const vec pop0 = calc_atomic_density(at, f.c);
+	vec w(n, 0.0);
+	w[0] = 0.5;   // an atom on a special position
+	for (int a = 1; a < n / 2; a++) w[a] = 1.0;
+	double target = 0.0;
+	for (int a = 0; a < n; a++) target += w[a] * at[a].get_charge();
+	vec c = f.c;
+	SALTED_Utils::population_charge_correction(at, c, target, &w);
+	const vec pop = calc_atomic_density(at, c);
+	double got = 0.0;
+	for (int a = 0; a < n; a++) got += w[a] * pop[a];
+	EXPECT_NEAR(got, target, 1e-10);
+	for (int a = 0; a < n; a++) EXPECT_NEAR(pop[a] / pop0[a], pop[0] / pop0[0], 1e-12) << a;
+	vec ones(n, 1.0), c1 = f.c, c2 = f.c;
+	SALTED_Utils::population_charge_correction(at, c1, 64.0, &ones);
+	SALTED_Utils::population_charge_correction(at, c2, 64.0);
+	for (int i = 0; i < (int)c1.size(); i++) EXPECT_EQ(c1[i], c2[i]) << i;
+}
+
 // The predictor corrects by default: the shipped model gives water 9.19 e (PredictWaterMonomer), corrected to
 // sum Z - charge, with one log line and the warning for a correction beyond 0.5 e
 TEST(SaltedChargeCorrectionTests, PredictionCarriesTheNetCharge)

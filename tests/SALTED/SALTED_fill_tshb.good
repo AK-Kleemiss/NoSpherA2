@@ -32,7 +32,7 @@ Descriptor sets identical: sharing one copy
 [#############################################################] 100% 
 [              Calculating descriptors for l = 5              ]
 [#############################################################] 100% 
-SALTED charge correction: 206.1937 -> 203.5923 electrons on 42 atoms (-2.6013, of which -0.4077 from the spherically filled atoms)
+SALTED charge correction: 206.1937 -> 203.5923 electrons on the asymmetric unit (42.00 atoms by site weight, its 42-atom cluster shifted alike; -2.6013, of which -0.4077 from the spherically filled atoms)
 WARNING: the prediction misses the electron count by more than 0.5 e; check the charge (-charge) and whether the model covers this structure
                                            ... done!
 Table of Charges in electrons

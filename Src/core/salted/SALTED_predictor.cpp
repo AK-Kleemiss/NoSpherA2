@@ -49,6 +49,7 @@ SALTEDPredictor::SALTEDPredictor(WFN wavy_in, options& opt_in)
 	SALTED_DIR = opt_in.salted_model_dir;
 	debug = opt_in.debug;
 	charge_correction = opt_in.salted_charge_correction;
+	input_wavy = wavy_in;
 
 	if (opt_in.salted_model_dir.empty() && opt_in.coef_file != "") {
 		std::cout << "Using density coefficients found in: " << opt_in.coef_file << std::endl;
@@ -210,6 +211,7 @@ void SALTEDPredictor::estimate_fill_charges(const WFN& wavy_in, const std::vecto
 			filled_eeq_charge = 0.0;
 			applied_fill_charge = 0.0;
 			opt_in.spherical_fill_charges.clear();
+			fill_records.clear();
 			for (int a = 0; a < ncen_in; a++)
 			{
 				if (!use_thakkar[a]) continue;
@@ -229,6 +231,7 @@ void SALTEDPredictor::estimate_fill_charges(const WFN& wavy_in, const std::vecto
 					wavy_in.get_atom_coordinate(a, 1),
 					wavy_in.get_atom_coordinate(a, 2),
 					qf});
+				fill_records.push_back(opt_in.spherical_fill_charges.back());
 			}
 		}
 		catch (const std::exception &e)
@@ -265,6 +268,36 @@ static ivec map_atoms(const WFN& full, const WFN& part)
 		if (same) idx[a] = p++;
 	}
 	return idx;
+}
+
+void SALTEDPredictor::set_charge_scope(const vec& weight_of_input)
+{
+	err_checkf((int)weight_of_input.size() == input_wavy.get_ncen(), "Charge scope: weights for " + std::to_string(weight_of_input.size())
+		+ " of " + std::to_string(input_wavy.get_ncen()) + " atoms", std::cout);
+	const ivec idx = map_atoms(input_wavy, wavy);
+	charge_weight.assign(wavy.get_ncen(), 0.0);
+	scope_fill_charge = 0.0;
+	double predicted = 0.0;
+	for (int a = 0; a < input_wavy.get_ncen(); a++)
+	{
+		if (weight_of_input[a] == 0.0) continue;
+		if (idx[a] >= 0)
+		{
+			charge_weight[idx[a]] = weight_of_input[a];
+			predicted += weight_of_input[a];
+			continue;
+		}
+		//a filled atom: its record holds the input's own coordinates
+		for (const auto& r : fill_records)
+			if (r[0] == input_wavy.get_atom_coordinate(a, 0) && r[1] == input_wavy.get_atom_coordinate(a, 1) && r[2] == input_wavy.get_atom_coordinate(a, 2))
+				scope_fill_charge += weight_of_input[a] * r[3];
+	}
+	//no predicted atom in the asymmetric unit: nothing of the prediction reaches the table, the whole structure is corrected
+	if (predicted == 0.0)
+	{
+		charge_weight.clear();
+		scope_fill_charge = 0.0;
+	}
 }
 
 // Each atom's first coefficient in the auxiliary basis, as the density evaluation indexes it; one entry past the end.
@@ -1855,14 +1888,27 @@ vec SALTEDPredictor::correct_charge(vec coefs)
 		bbasis_set_loaded = true;
 	}
 	//the filled atoms are gone from wavy and carry Z - q_f, so the predicted ones take the rest of the net charge
-	double n = applied_fill_charge - wavy.get_charge();
-	for (int a = 0; a < wavy.get_ncen(); a++) n += wavy.get_atom_charge(a) - wavy.get_atom_ECP_electrons(a);
-	const double dn = SALTED_Utils::population_charge_correction(wavy.get_atoms(), coefs, n);
-	std::cout << "SALTED charge correction: " << std::fixed << std::setprecision(4) << n - dn << " -> " << n << " electrons on "
-			  << wavy.get_ncen() << " atoms (" << std::showpos << dn;
-	if (applied_fill_charge != 0.0) std::cout << ", of which " << applied_fill_charge << " from the spherically filled atoms";
+	//a crystal (set_charge_scope): the asymmetric unit, each atom by its site weight; else the whole structure
+	const bool scoped = !charge_weight.empty();
+	const double fill = scoped ? scope_fill_charge : applied_fill_charge;
+	double n = fill - wavy.get_charge(), formula = 0.0;
+	for (int a = 0; a < wavy.get_ncen(); a++)
+	{
+		const double w = scoped ? charge_weight[a] : 1.0;
+		n += w * (wavy.get_atom_charge(a) - wavy.get_atom_ECP_electrons(a));
+		formula += w;
+	}
+	const double dn = SALTED_Utils::population_charge_correction(wavy.get_atoms(), coefs, n, scoped ? &charge_weight : nullptr);
+	std::cout << "SALTED charge correction: " << std::fixed << std::setprecision(4) << n - dn << " -> " << n << " electrons on ";
+	if (scoped)
+		std::cout << "the asymmetric unit (" << std::setprecision(2) << formula << std::setprecision(4) << " atoms by site weight, its "
+				  << wavy.get_ncen() << "-atom cluster shifted alike";
+	else
+		std::cout << wavy.get_ncen() << " atoms (";
+	std::cout << std::showpos << (scoped ? "; " : "") << dn;
+	if (fill != 0.0) std::cout << ", of which " << fill << " from the spherically filled atoms";
 	std::cout << std::noshowpos << ")" << std::endl;
-	if (std::abs(dn - applied_fill_charge) > 0.5)
+	if (std::abs(dn - fill) > 0.5)
 		std::cout << "WARNING: the prediction misses the electron count by more than 0.5 e; check the charge (-charge) and whether the model covers this structure" << std::endl;
 	return coefs;
 }

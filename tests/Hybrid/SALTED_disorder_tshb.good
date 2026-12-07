@@ -34,7 +34,7 @@ Descriptor sets identical: sharing one copy
 [#############################################################] 100% 
 [              Calculating descriptors for l = 5              ]
 [#############################################################] 100% 
-SALTED charge correction: 88.2483 -> 87.5751 electrons on 23 atoms (-0.6732, of which -0.4249 from the spherically filled atoms)
+SALTED charge correction: 88.2483 -> 87.5751 electrons on the asymmetric unit (23.00 atoms by site weight, its 23-atom cluster shifted alike; -0.6732, of which -0.4249 from the spherically filled atoms)
                                            ... done!
 Table of Charges in electrons
        Atom      ML
@@ -95,7 +95,7 @@ Descriptor sets identical: sharing one copy
 [#############################################################] 100% 
 [              Calculating descriptors for l = 5              ]
 [#############################################################] 100% 
-SALTED charge correction: 88.3723 -> 87.5647 electrons on 23 atoms (-0.8075, of which -0.4353 from the spherically filled atoms)
+SALTED charge correction: 88.3723 -> 87.5647 electrons on the asymmetric unit (23.00 atoms by site weight, its 23-atom cluster shifted alike; -0.8075, of which -0.4353 from the spherically filled atoms)
                                            ... done!
 Table of Charges in electrons
        Atom      ML

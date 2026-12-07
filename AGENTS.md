@@ -311,6 +311,8 @@ alternative is one flag away in each case.
 
 ## Current Validation Notes
 
+As of 2026-12-07 (charge correction scoped to the asymmetric unit), a table run with a CIF corrects the SALTED prediction to the electron count of the asymmetric unit (site weights 1 / multiplicity, filled atoms with their fill charge, per `-mtc` part) instead of the whole displayed cluster, whose net charge is unknown; one test is new and three goldens changed in the log line only. `ctest` on the `release-windows-tests` build reports **1578 passed, 0 failed, 14 skipped** (2 disabled) of 1594. See `UNIT_TESTS_STATUS.md`.
+
 As of 2026-12-03 (`salted-charge-correction` rebased onto master `d16ca416`: chemical-space CI, CI/TD densities through occ, balanced tsc grids, spherical fill of empty `-mtc` parts), `ctest --preset release-windows-tests -j 8` on a CUDA build (GPU present) reports **1577 passed, 0 failed, 14 skipped** (2 disabled) of 1593; the `SALTED_fill_tshb` and `SALTED_disorder_tshb` goldens, changed on both sides, pass. See `UNIT_TESTS_STATUS.md`.
 
 As of 2026-12-02 (interaction-energy charges), `-interaction_energy <A> [<qA>] <B> [<qB>]` and the `molecule <structure> [<charge>] [<coef.npy>]` lines of `-interaction_energies` take an optional net charge per molecule (0 for an .xyz without one), to which their SALTED prediction is now corrected; two tests are new. `ctest` on the `release-windows-tests` build reports **1515 passed, 0 failed, 12 skipped** (2 disabled) of 1529. See `UNIT_TESTS_STATUS.md`.
