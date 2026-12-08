@@ -549,9 +549,10 @@ set(FEATOMIC_USE_STATIC_METATENSOR ON CACHE BOOL
 )
 set(BUILD_SHARED_LIBS OFF)
 
+# Short on purpose: cargo nests metatensor's CMake build about 150 characters below this, and MSVC's link fails past MAX_PATH.
 add_subdirectory(
     featomic/featomic
-    "${CMAKE_BINARY_DIR}/_deps/featomic"
+    "${CMAKE_BINARY_DIR}/_ft"
     EXCLUDE_FROM_ALL
 )
 
