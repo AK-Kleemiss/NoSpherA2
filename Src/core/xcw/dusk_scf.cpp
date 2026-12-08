@@ -172,6 +172,10 @@ bool dusk_solver::run(const double lambda, dusk::Wavefunction& wfn, const bool u
 		<< r.fock_builds << " Fock builds, " << r.response_builds << " response builds";
 	if (!std::isnan(r.lowest_hessian_eigenvalue)) writer_->log << ", lowest Hessian eigenvalue " << std::scientific << r.lowest_hessian_eigenvalue;
 	writer_->log << std::defaultfloat << std::endl;
+	if (r.noise_floor_limited)
+		writer_->log << "dusk: converged at the noise floor of the criterion: commutator " << std::scientific << std::setprecision(2) << r.criteria.commutator
+			<< ", orbital gradient " << r.criteria.gradient << ", density change RMS " << r.criteria.density_rms << " max " << r.criteria.density_max
+			<< std::defaultfloat << std::endl;
 	writer_->v.lambda = lambda;
 	writer_->v.E_total = E;
 	writer_->v.quant = r.energy;
