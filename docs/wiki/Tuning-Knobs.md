@@ -148,6 +148,7 @@ first two columns are also the table `-tune list` prints (`documented_knobs` in
 | `NOSPHERA2_CHI_DEBUG` | off | Print a checksum of the TFVC chi matrix. | `AtomGrid.cpp` |
 | `NOS_DENSITY_ACCURACY` | `5e-5` | Accuracy the primitive screening of the density holds, in (0, 1). Looser values move ELI-D basin populations. | `wfn_io.cpp` |
 | `NOS_MACROMOL_CELLS` | off | Take the cell-listed fitted-density cube below the 10000-atom threshold too, to A/B it against the plain loop. | `properties_calculation.cpp` |
+| `NOS_SALTED_CHUNK=<n>` | `8192` | Centres per slice of a SALTED prediction: featomic and the per-lambda features hold every centre of a slice at once, of order 1 MB per centre. Each slice sees the whole structure as environment. 0 predicts every centre in one slice. | `SALTED_predictor.cpp` |
 
 ## GPU
 

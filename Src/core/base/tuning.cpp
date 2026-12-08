@@ -109,6 +109,7 @@ static const std::vector<std::pair<std::string, std::string>> documented_knobs =
 	{"NOSPHERA2_CHI_DEBUG", "off"},
 	{"NOS_DENSITY_ACCURACY", "5e-5"},
 	{"NOS_MACROMOL_CELLS", "off"},
+	{"NOS_SALTED_CHUNK=<n>", "8192"},
 	{"NOSPHERA2_GPU_BACKEND=cuda|hip", "probed"},
 	{"NOSPHERA2_GPU_BATCH=<n>", "fits the card"},
 	{"NOSPHERA2_GRID_LOCAL=1", "off"},

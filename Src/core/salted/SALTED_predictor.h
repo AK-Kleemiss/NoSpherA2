@@ -133,6 +133,9 @@ private:
 	SALTEDDescriptors v1, v2;
 	// Both hyperparameter sets identical: v2 is conj(v1), never filled, equicomb conjugates on read
 	bool v2_is_conj_of_v1 = false;
+	//The symbol bookkeeping of setup_atomic_environment without the descriptors: atomic_symbols, atom_idx,
+	//natom_dict and natoms of the current centres; returns featomic's sample selection
+	std::vector<int32_t> collect_centres();
 	void setup_atomic_environment();
 
 	vec weights{};
