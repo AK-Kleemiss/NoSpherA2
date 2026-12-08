@@ -1071,9 +1071,56 @@ void SALTEDPredictor::setup_atomic_environment()
 		}
 	};
 
+	// featomic's memory grows with every atom of the system it is handed, not only with the selected
+	// samples (a 241k-atom system died on one 256 GiB allocation with 8192 centres selected), so a
+	// selection on a large system hands it only the atoms within the descriptor cutoff of its centres,
+	// which is the whole environment the expansion sees (positions and cutoffs in Angstrom)
+	featomic::SimpleSystem local_system;
+	const featomic::SimpleSystem* sys = &featomic_system;
+	if (!sel.empty() && featomic_system.size() > 5000 && featomic_system.size() > 4 * sel.size())
+	{
+		const double rc = std::max(config.rcut1, config.rcut2) + 0.01;
+		const double rc2 = rc * rc;
+		const double* pos = featomic_system.positions();
+		const int32_t* typ = featomic_system.types();
+		const int n = static_cast<int>(featomic_system.size());
+		double lo[3] = { DBL_MAX, DBL_MAX, DBL_MAX };
+		for (int i = 0; i < n; i++)
+			for (int d = 0; d < 3; d++) lo[d] = std::min(lo[d], pos[3 * i + d]);
+		auto key = [&](const double* p, const int ox = 0, const int oy = 0, const int oz = 0) {
+			return (((long long)((p[0] - lo[0]) / rc) + ox) << 42) | (((long long)((p[1] - lo[1]) / rc) + oy) << 21) | ((long long)((p[2] - lo[2]) / rc) + oz);
+		};
+		std::unordered_map<long long, ivec> grid;
+		for (int i = 0; i < n; i++) grid[key(pos + 3 * i)].push_back(i);
+		std::vector<char> keep(n, 0);
+		for (const int32_t s : sel)
+			for (int ox = -1; ox <= 1; ox++)
+				for (int oy = -1; oy <= 1; oy++)
+					for (int oz = -1; oz <= 1; oz++)
+					{
+						const auto it = grid.find(key(pos + 3 * s, ox, oy, oz));
+						if (it == grid.end()) continue;
+						for (const int j : it->second)
+						{
+							if (keep[j]) continue;
+							const double dx = pos[3 * j] - pos[3 * s], dy = pos[3 * j + 1] - pos[3 * s + 1], dz = pos[3 * j + 2] - pos[3 * s + 2];
+							if (dx * dx + dy * dy + dz * dz <= rc2) keep[j] = 1;
+						}
+					}
+		ivec to_local(n, -1);
+		for (int i = 0; i < n; i++)
+			if (keep[i])
+			{
+				to_local[i] = static_cast<int>(local_system.size());
+				local_system.add_atom(typ[i], { pos[3 * i], pos[3 * i + 1], pos[3 * i + 2] });
+			}
+		for (int32_t& s : sel) s = to_local[s];
+		sys = &local_system;
+	}
+
 	// RASCALINE (Generate descriptors)
 	const auto _t_desc = std::chrono::steady_clock::now();
-	v1 = SALTED_Utils::calculate_SALTED_descriptors(featomic_system, hp, sel);
+	v1 = SALTED_Utils::calculate_SALTED_descriptors(*sys, hp, sel);
 
 	if ((config.nrad2 != config.nrad1) || (config.nang2 != config.nang1) || (config.sig2 != config.sig1) || (config.rcut2 != config.rcut1) || (config.neighspe2 != config.neighspe1))
 	{
@@ -1082,7 +1129,7 @@ void SALTEDPredictor::setup_atomic_environment()
 		hp.atomic_gaussian_width = config.sig2;
 		hp.cutoff_radius = config.rcut2;
 		hp.neighspe = config.neighspe2;
-		v2 = SALTED_Utils::calculate_SALTED_descriptors(featomic_system, hp, sel);
+		v2 = SALTED_Utils::calculate_SALTED_descriptors(*sys, hp, sel);
 	}
 	else
 	{
