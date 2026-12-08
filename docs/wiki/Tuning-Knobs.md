@@ -147,6 +147,7 @@ first two columns are also the table `-tune list` prints (`documented_knobs` in
 | `NOS_EXP_CRT` | off | The CRT `exp` in MBIS/EMBIS instead of the four-wide `exp_kernel` (within 1 ulp). | `AtomGrid.cpp` |
 | `NOSPHERA2_CHI_DEBUG` | off | Print a checksum of the TFVC chi matrix. | `AtomGrid.cpp` |
 | `NOS_DENSITY_ACCURACY` | `5e-5` | Accuracy the primitive screening of the density holds, in (0, 1). Looser values move ELI-D basin populations. | `wfn_io.cpp` |
+| `NOS_MACROMOL_CELLS` | off | Take the cell-listed fitted-density cube below the 10000-atom threshold too, to A/B it against the plain loop. | `properties_calculation.cpp` |
 
 ## GPU
 

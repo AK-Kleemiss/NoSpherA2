@@ -1270,6 +1270,11 @@ bool options::digest_property_options(const std::string &temp, int &i)
 		if (argc > i + 1 && !arguments[i + 1].empty() && arguments[i + 1][0] != '-')
 			properties.esp_isosurface = stod(arguments[i + 1]);
 	}
+	else if (temp == "-esp_farfield")
+	{
+		err_checkf(argc > i + 1, "-esp_farfield needs the radius in bohr", std::cout);
+		properties.esp_farfield = stod(arguments[i + 1]);
+	}
 	else if (temp == "-no_gpu")
 		use_gpu = false;
 	else if (temp == "-gpu_fp64")

@@ -99,6 +99,7 @@ std::vector<help_item>& help_items()
 	{T_density, "", "-elf", "-eli -lap -rdg -esp", "Request ELF, ELI, Laplacian, RDG, or\n" "electrostatic-potential properties."},
 	{T_density, "", "-eli_spin", "", "Spin-resolved ELI-D cubes: <wfn>_eli_aa,\n" "_eli_bb and _eli_triplet (aa only for a\n" "closed shell), from one pass."},
 	{T_density, "", "-esp_isosurface", "[rho]", "Electron-density isosurface [0.002 au]\n" "coloured by the ESP, written as\n" "<wfn>_rho_esp.obj (red negative, blue\n" "positive). Radius is raised to 2.5 A.\n" "-rho, -esp, -lap, -eli and\n" "-esp_isosurface also work from -xyz\n" "<file> with -SALTED <model>: density,\n" "analytic potential, Laplacian and the\n" "PC07 orbital-free ELI come from the ML\n" "prediction, no wavefunction needed."},
+	{T_density, "", "-esp_farfield", "<r>", "Surface ESP of a fitted density: exact\n" "shells within r bohr of the point, each\n" "farther atom as its net point charge.\n" "For macromolecules, where the exact sum\n" "over every atom per face is the long\n" "pole; 0 (default) is exact everywhere."},
 	{T_density, "", "-s_rho", "", "Spin density cube."},
 	{T_density, "", "-rho_at_points", "<points>", "Density at the points of the file (a\n" "count, then x y z in bohr per line) to\n" "<points>.rho. Needs -wfn before it."},
 	{T_density, "", "-cubeb", "", "Write cubes in the binary .cubeb format."},
