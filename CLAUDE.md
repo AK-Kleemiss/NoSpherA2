@@ -253,6 +253,13 @@ code outside the target writes `core/<folder>/<file>`. The root keeps the CLI fr
 
 ## Current Validation Notes
 
+As of 2026-12-09 (grown models without zero weights, branch `Subgroup_projection`), `cell::choose_kept_operations` tests the
+D.L kept sets in the order of its ranking and keeps the first whose sym_facts count every position once with none zero, as
+`reference_weights` of the symmetry-weights notebook does; all operations are the fallback, and if they fail too it throws.
+`CellMathIoTests.GrownI4barChainGivesNoImageZeroWeight` (was `...GivesTheRedundantImageNoWeight`, weights 1, 1, 0) and
+`NoValidKeptSetThrows` are new. `ctest` on a CPU-only `release-windows-tests` build (MSVC 14.52 `cl`, `build/cl-cpu-tests`)
+reports **1553 passed, 0 failed, 25 skipped** (2 disabled) of 1580. See `UNIT_TESTS_STATUS.md`.
+
 As of 2026-11-29 (CI-XCW prototype, production TD-DFT), XCW's coupling is pinned to occ's restricted (half) density for CI
 densities, `CI_XCW_solver` (no flag) fits CI weights at fixed orbitals and `fit_population` an excited-state population;
 `-occ` TD methods write `<stem>.molden` + `<stem>.td_dens` (transition and difference densities), take `td_solver` and
