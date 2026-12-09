@@ -14,6 +14,8 @@
 #include "wfn_class.h"
 #include "basis_set.h"
 #include "citations.h"
+#include "tuning.h"
+#include <numeric>
 #include <nlohmann/json.hpp>
 #include <cstring>
 #include <filesystem>
@@ -1005,7 +1007,7 @@ void calculateConjugate(SALTEDDescriptors& v2)
 	}
 }
 
-void SALTEDPredictor::setup_atomic_environment()
+std::vector<int32_t> SALTEDPredictor::collect_centres()
 {
 	SALTED_Utils::set_lmax_nmax(lmax, nmax, *get_model_basis(), config.species);
 
@@ -1028,6 +1030,17 @@ void SALTEDPredictor::setup_atomic_environment()
 	}
 	// The atoms featomic makes a descriptor centre of; counted here, from the same symbols, so the two cannot disagree
 	natoms = static_cast<int>(atomic_symbols.size());
+	for (int i = 0; i < natoms; i++)
+	{
+		atom_idx[atomic_symbols[i]].push_back(i);
+		natom_dict[atomic_symbols[i]] += 1;
+	}
+	return sel;
+}
+
+void SALTEDPredictor::setup_atomic_environment()
+{
+	std::vector<int32_t> sel = collect_centres();
 
 	// Print all Atomic symbols
 	if (debug)
@@ -1039,13 +1052,6 @@ void SALTEDPredictor::setup_atomic_environment()
 		}
 		std::cout << std::endl;
 	}
-
-	for (int i = 0; i < natoms; i++)
-	{
-		atom_idx[atomic_symbols[i]].push_back(i);
-		natom_dict[atomic_symbols[i]] += 1;
-	}
-
 
 	SALTED_Utils::FeatomicHyperParameters hp{
 		.cutoff_radius = config.rcut1,
@@ -1065,9 +1071,56 @@ void SALTEDPredictor::setup_atomic_environment()
 		}
 	};
 
+	// featomic's memory grows with every atom of the system it is handed, not only with the selected
+	// samples (a 241k-atom system died on one 256 GiB allocation with 8192 centres selected), so a
+	// selection on a large system hands it only the atoms within the descriptor cutoff of its centres,
+	// which is the whole environment the expansion sees (positions and cutoffs in Angstrom)
+	featomic::SimpleSystem local_system;
+	const featomic::SimpleSystem* sys = &featomic_system;
+	if (!sel.empty() && featomic_system.size() > 5000 && featomic_system.size() > 4 * sel.size())
+	{
+		const double rc = std::max(config.rcut1, config.rcut2) + 0.01;
+		const double rc2 = rc * rc;
+		const double* pos = featomic_system.positions();
+		const int32_t* typ = featomic_system.types();
+		const int n = static_cast<int>(featomic_system.size());
+		double lo[3] = { DBL_MAX, DBL_MAX, DBL_MAX };
+		for (int i = 0; i < n; i++)
+			for (int d = 0; d < 3; d++) lo[d] = std::min(lo[d], pos[3 * i + d]);
+		auto key = [&](const double* p, const int ox = 0, const int oy = 0, const int oz = 0) {
+			return (((long long)((p[0] - lo[0]) / rc) + ox) << 42) | (((long long)((p[1] - lo[1]) / rc) + oy) << 21) | ((long long)((p[2] - lo[2]) / rc) + oz);
+		};
+		std::unordered_map<long long, ivec> grid;
+		for (int i = 0; i < n; i++) grid[key(pos + 3 * i)].push_back(i);
+		std::vector<char> keep(n, 0);
+		for (const int32_t s : sel)
+			for (int ox = -1; ox <= 1; ox++)
+				for (int oy = -1; oy <= 1; oy++)
+					for (int oz = -1; oz <= 1; oz++)
+					{
+						const auto it = grid.find(key(pos + 3 * s, ox, oy, oz));
+						if (it == grid.end()) continue;
+						for (const int j : it->second)
+						{
+							if (keep[j]) continue;
+							const double dx = pos[3 * j] - pos[3 * s], dy = pos[3 * j + 1] - pos[3 * s + 1], dz = pos[3 * j + 2] - pos[3 * s + 2];
+							if (dx * dx + dy * dy + dz * dz <= rc2) keep[j] = 1;
+						}
+					}
+		ivec to_local(n, -1);
+		for (int i = 0; i < n; i++)
+			if (keep[i])
+			{
+				to_local[i] = static_cast<int>(local_system.size());
+				local_system.add_atom(typ[i], { pos[3 * i], pos[3 * i + 1], pos[3 * i + 2] });
+			}
+		for (int32_t& s : sel) s = to_local[s];
+		sys = &local_system;
+	}
+
 	// RASCALINE (Generate descriptors)
 	const auto _t_desc = std::chrono::steady_clock::now();
-	v1 = SALTED_Utils::calculate_SALTED_descriptors(featomic_system, hp, sel);
+	v1 = SALTED_Utils::calculate_SALTED_descriptors(*sys, hp, sel);
 
 	if ((config.nrad2 != config.nrad1) || (config.nang2 != config.nang1) || (config.sig2 != config.sig1) || (config.rcut2 != config.rcut1) || (config.neighspe2 != config.neighspe1))
 	{
@@ -1076,7 +1129,7 @@ void SALTEDPredictor::setup_atomic_environment()
 		hp.atomic_gaussian_width = config.sig2;
 		hp.cutoff_radius = config.rcut2;
 		hp.neighspe = config.neighspe2;
-		v2 = SALTED_Utils::calculate_SALTED_descriptors(featomic_system, hp, sel);
+		v2 = SALTED_Utils::calculate_SALTED_descriptors(*sys, hp, sel);
 	}
 	else
 	{
@@ -1371,7 +1424,8 @@ vec SALTEDPredictor::predict()
 		psi_nm[spe_idx].resize(lmax[config.species[spe_idx]] + 1);
 	// The only quantity that crosses lambda: set at lam = 0, reused above it when zeta != 1
 	std::vector<dMatrix2> kernell0(config.species.size());
-	env_score.assign(wavy.get_ncen(), -1.0);
+	//chunked predictions accumulate their centres' scores into one vector
+	if ((int)env_score.size() != wavy.get_ncen()) env_score.assign(wavy.get_ncen(), -1.0);
 	// One output buffer for every lambda, sized for the largest: a fresh one per lambda is a serial
 	// zero fill of all of it, and the sparse equicomb writes every element it returns
 	vec p;
@@ -1853,6 +1907,43 @@ vec SALTEDPredictor::gen_SALTED_densities()
 	_time_point start;
 	if (debug)
 		start = get_time();
+
+	// featomic and the per-lambda features hold every centre at once, of order 1 MB per centre for a typical
+	// model (a 237k-atom structure asked featomic for 256 GiB): beyond the chunk size the centres are predicted
+	// in slices, each against the whole structure as environment, and scattered into one coefficient vector
+	int chunk = 8192;
+	if (const char* ck = tuning("NOS_SALTED_CHUNK")) chunk = std::stoi(ck);
+	const int n_want = centres.empty() ? wavy.get_ncen() : (int)centres.size();
+	if (chunk > 0 && n_want > chunk && !score_only)
+	{
+		const ivec want = std::move(centres);
+		ivec all;
+		if (want.empty()) { all.resize(wavy.get_ncen()); std::iota(all.begin(), all.end(), 0); }
+		const ivec& src = want.empty() ? all : want;
+		const ivec off = coef_offsets(wavy);
+		vec coefs(off.back(), 0.0);
+		const int n_chunks = (n_want + chunk - 1) / chunk;
+		std::cout << "Predicting " << n_want << " atoms in " << n_chunks << " chunks of up to " << chunk << std::endl;
+		// the model data of every species any chunk holds, before the chunks narrow atom_idx
+		centres = want;
+		collect_centres();
+		read_model_data();
+		for (int c0 = 0; c0 < n_want; c0 += chunk)
+		{
+			centres.assign(src.begin() + c0, src.begin() + std::min(n_want, c0 + chunk));
+			setup_atomic_environment();
+			const vec part = predict();
+			for (int r = 0, i = 0; r < (int)centres.size(); r++)
+			{
+				const int a = centres[r], n = off[a + 1] - off[a];
+				std::copy(part.begin() + i, part.begin() + i + n, coefs.begin() + off[a]);
+				i += n;
+			}
+		}
+		centres = want;
+		shrink_intermediate_vectors();
+		return centres.empty() ? correct_charge(std::move(coefs)) : coefs;
+	}
 
 	setup_atomic_environment();
 

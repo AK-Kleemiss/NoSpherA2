@@ -20,6 +20,8 @@ struct properties_options
 	bool fukui = false;
 	//rho isosurface value (au) coloured by the ESP and written as obj; 0 = off
 	double esp_isosurface = 0.0;
+	//surface ESP of a fitted density: exact shells within this radius (bohr), net point charges beyond; 0 = exact everywhere
+	double esp_farfield = 0.0;
 	double resolution = 0.1;
 	double radius = 2.0;
 	double integral_accuracy = -1;

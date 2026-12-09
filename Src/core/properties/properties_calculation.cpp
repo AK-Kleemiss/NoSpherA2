@@ -19,6 +19,7 @@
 #include "density_source.h"
 #include "citations.h"
 #include "eli_family.h"
+#include "macromol.h"
 
 void properties_calculation(options &opt)
 {
@@ -56,7 +57,13 @@ void properties_calculation(options &opt)
 			opt.properties.MO_numbers.clear();
 		}
 	}
-	auto ml_esp = [&](const d3& p) { return ml->esp(p); };
+	std::unique_ptr<macromol::FarFieldESP> esp_far;
+	if (ml && opt.properties.esp_farfield > 0)
+	{
+		log2 << "Surface ESP far field: net point charges beyond " << opt.properties.esp_farfield << " bohr" << endl;
+		esp_far = std::make_unique<macromol::FarFieldESP>(*ml, opt.properties.esp_farfield);
+	}
+	auto ml_esp = [&](const d3& p) { return esp_far ? (*esp_far)(p) : ml->esp(p); };
 	if (opt.debug)
 		log2 << "Starting calculation of properties" << endl;
 	if (opt.properties.all_mos)
@@ -251,7 +258,8 @@ void properties_calculation(options &opt)
 	// -esp_isosurface with -cif marches its own box below, so a run asking only for that never reads the cell rho
 	const properties_options &p = opt.properties;
 	if (p.rho || p.lap || p.eli || p.elf || p.rdg || p.esp || p.def || p.hdef || p.hirsh || p.integral_accuracy != -1 || (p.esp_isosurface > 0 && opt.cif == "")) {
-		if (ml) Calc_Rho(cubes[cube_type::Rho], *ml, opt.properties.radius, log2, opt.cif != "");
+		if (ml && opt.cif == "" && (ml->n_atoms() >= macromol::CELL_THRESHOLD || tuning("NOS_MACROMOL_CELLS"))) macromol::Calc_Rho_cells(cubes[cube_type::Rho], *ml, opt.properties.radius, log2);
+		else if (ml) Calc_Rho(cubes[cube_type::Rho], *ml, opt.properties.radius, log2, opt.cif != "");
 		else Calc_Rho(cubes[cube_type::Rho], wavy, opt.properties.radius, log2, opt.cif != "");
 	}
 
@@ -550,7 +558,8 @@ void properties_calculation(options &opt)
 		temp.delete_unoccupied_MOs();
 		temp.delete_Qs();
 		_time_point e0 = get_time();
-		if (ml) Calc_ESP(cubes[cube_type::ESP], *ml, opt.properties.radius, opt.no_date, log2, opt.cif != "");
+		//the ml lambda carries -esp_farfield, without which an ESP cube of a macromolecule is unreachable
+		if (ml) Calc_Cube(cubes[cube_type::ESP], *ml, ml_esp, opt.properties.radius, log2, opt.cif != "", opt.no_date);
 		else Calc_ESP(cubes[cube_type::ESP], temp, opt.properties.radius, opt.no_date, log2, opt.cif != "");
 		_time_point e1 = get_time();
 		log2 << "Writing cube to Disk..." << flush;
