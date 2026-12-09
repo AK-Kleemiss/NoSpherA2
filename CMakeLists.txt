@@ -694,6 +694,20 @@ set(FEATOMIC_USE_STATIC_METATENSOR ON CACHE BOOL
 )
 set(BUILD_SHARED_LIBS OFF)
 
+#featomic's get_tempdir (featomic/cmake/tempdir.cmake) makes its scratch dir with mktemp or pwsh (PowerShell 7) only,
+#not with the Windows PowerShell 5.1 every Windows has, and stops the configure otherwise ("Could not find mktemp or
+#powsershell"). Without either, hand it a dir in the build tree through RUNNER_TEMP, the variable it honours first.
+if(NOT DEFINED ENV{RUNNER_TEMP})
+    find_program(NOSPHERA2_MKTEMP_EXE NAMES mktemp)
+    find_program(NOSPHERA2_PWSH_EXE NAMES pwsh)
+    if(NOT NOSPHERA2_MKTEMP_EXE AND NOT NOSPHERA2_PWSH_EXE)
+        set(_featomic_tmp "${CMAKE_BINARY_DIR}/_deps/featomic-tmp")
+        file(MAKE_DIRECTORY "${_featomic_tmp}")
+        set(ENV{RUNNER_TEMP} "${_featomic_tmp}")
+        message(STATUS "featomic: no mktemp or pwsh found, temporary dirs go to ${_featomic_tmp}")
+    endif()
+endif()
+
 add_subdirectory(
     featomic/featomic
     "${CMAKE_BINARY_DIR}/_deps/featomic"
