@@ -1216,6 +1216,169 @@ acc = 1
 embis = true
 old_tsc = true
 
+# ---------------------------------------------------------------------------
+# ORCA 7.0.0 (gbw format v3) wavefunction of the same epoxide input as epoxide_gbw.
+# tests/epoxide_gbw_orca7/epoxide.gbw is the file ORCA 7.0.0 writes for epoxide.inp;
+# each test below repeats the epoxide_gbw test of the same name on it, with a golden of its own.
+# Without the gbw v3 reader these files do not load (Problem identifying atoms).
+# Not repeated: density_difference (needs epoxide_61.gbw, an older-ORCA file), tscb_to_tsc and
+# merge_tscs* (pure tsc fixtures), gbw2wfn (reads tests/partition).
+# ---------------------------------------------------------------------------
+
+[ri_fit_orca7]
+directory = "epoxide_gbw_orca7"
+good = "ri_fit_orca7.good"
+
+[ri_fit_orca7.args]
+wfn = "epoxide.gbw"
+cif = "epoxide.cif"
+dmin = 0.4
+ri_fit = "combo_basis_fit"
+
+[ri_fit_multipoles_orca7]
+directory = "epoxide_gbw_orca7"
+good = "ri_fit_multipoles_orca7.good"
+
+[ri_fit_multipoles_orca7.args]
+wfn = "epoxide.gbw"
+cif = "epoxide.cif"
+dmin = 0.4
+ri_fit = "combo_basis_fit"
+multipole_moments = ["Hirshfeld", 2]
+
+[ELI_contributions_epoxide_orca7]
+directory = "epoxide_gbw_orca7"
+good = "eli_contributions_orca7.good"
+
+[ELI_contributions_epoxide_orca7.args]
+no_spin_eli = ""
+eli_contributions = ""
+eli_analysis = "epoxide.gbw"
+
+[cube_rho_orca7]
+directory = "epoxide_gbw_orca7"
+actual = "epoxide_rho.cube"
+
+[cube_rho_orca7.args]
+wfn = "epoxide.gbw"
+rho = true
+resolution = 0.5
+radius = 2.0
+
+[cube_esp_orca7]
+directory = "epoxide_gbw_orca7"
+actual = "epoxide_esp.cube"
+
+[cube_esp_orca7.args]
+wfn = "epoxide.gbw"
+esp = true
+resolution = 0.5
+radius = 2.0
+
+[cube_elf_orca7]
+directory = "epoxide_gbw_orca7"
+actual = "epoxide_elf.cube"
+
+[cube_elf_orca7.args]
+wfn = "epoxide.gbw"
+elf = true
+resolution = 0.5
+radius = 2.0
+
+[cube_hirsh_orca7]
+directory = "epoxide_gbw_orca7"
+actual = "epoxide_hirsh.cube"
+
+[cube_hirsh_orca7.args]
+wfn = "epoxide.gbw"
+HDEF = true
+hirsh = 1
+resolution = 0.5
+radius = 2.0
+
+[cube_MO_orca7]
+directory = "epoxide_gbw_orca7"
+actual = "epoxide_MO_5.cube"
+
+[cube_MO_orca7.args]
+wfn = "epoxide.gbw"
+MO = 5
+resolution = 0.5
+radius = 2.0
+
+[esp_isosurface_orca7]
+directory = "epoxide_gbw_orca7"
+actual = "epoxide_rho_esp.obj"
+
+[esp_isosurface_orca7.args]
+wfn = "epoxide.gbw"
+esp_isosurface = 0.01
+resolution = 0.5
+radius = 2.0
+
+[dipole_moments_orca7]
+directory = "epoxide_gbw_orca7"
+
+[dipole_moments_orca7.args]
+wfn = "epoxide.gbw"
+dipole_moments = true
+
+[laplacian_bonds_orca7]
+directory = "epoxide_gbw_orca7"
+
+[laplacian_bonds_orca7.args]
+laplacian_bonds = "epoxide.gbw"
+
+[laplacian_bond_paths_orca7]
+directory = "epoxide_gbw_orca7"
+
+[laplacian_bond_paths_orca7.args]
+laplacian_bond_paths = "epoxide.gbw"
+
+[convert_to_47_orca7]
+directory = "epoxide_gbw_orca7/NBO"
+actual = "epoxide.47"
+
+[convert_to_47_orca7.args]
+convert_to_47 = "epoxide.gbw"
+
+[SF_becke_orca7]
+directory = "epoxide_gbw_orca7"
+actual = "experimental.tsc"
+
+[SF_becke_orca7.args]
+wfn = "epoxide.gbw"
+cif = "epoxide.cif"
+dmin = 1.5
+acc = 1
+becke = true
+old_tsc = true
+tsc_block = 50
+
+[SF_mbis_orca7]
+directory = "epoxide_gbw_orca7"
+actual = "experimental.tsc"
+
+[SF_mbis_orca7.args]
+wfn = "epoxide.gbw"
+cif = "epoxide.cif"
+dmin = 1.5
+acc = 1
+mbis = true
+old_tsc = true
+
+[SF_embis_orca7]
+directory = "epoxide_gbw_orca7"
+actual = "experimental.tsc"
+
+[SF_embis_orca7.args]
+wfn = "epoxide.gbw"
+cif = "epoxide.cif"
+dmin = 1.5
+acc = 1
+embis = true
+old_tsc = true
+
 # Promolecular Hirshfeld surface of the asymmetric unit inside the packed cluster;
 # the golden is the per-vertex d_i/d_e/d_norm/shape-index/curvedness table
 [hirshfeld_surface]
