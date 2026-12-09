@@ -85,6 +85,7 @@ make PRESET=debug-macos-arm64
 
 - **"Could not add a CUDA toolkit; building without the GPU path"** (with a libmamba "Could not solve" message) is not an error: the NVIDIA driver is too old for the packaged CUDA toolkits, and NoSpherA2 is built for the CPU. Update the driver for the GPU path.
 - **"Could not find mktemp or powsershell to make temporary directory"** (featomic, Windows): fixed in the current master, which gives featomic a temporary folder in the build tree when neither `mktemp` nor PowerShell 7 (`pwsh`) is found. In an older checkout, update it, install PowerShell 7 (`winget install Microsoft.PowerShell`), or set `$env:RUNNER_TEMP = $env:TEMP` before running `build.bat`.
+- **`lld-link: error: undefined symbol: __declspec(dllimport) WakeByAddressSingle`** (or `closesocket`, `NtReadFile`, ... from `featomic.lib`) when linking `NoSpherA2.dll`: an earlier configure stopped before featomic had detected the Windows system libraries Rust needs. The current master detects them again; in an older checkout delete `build\<preset>\CMakeCache.txt` and run the build again.
 - **"no Visual Studio C++ tools found"**: install the Build Tools with `winget install Microsoft.VisualStudio.2022.BuildTools --override "--add Microsoft.VisualStudio.Workload.VCTools --includeRecommended --passive"`.
 - **Downloads fail** behind a proxy: set `HTTPS_PROXY` (and `HTTP_PROXY`) before running the script; micromamba, CMake and cargo honour them.
 

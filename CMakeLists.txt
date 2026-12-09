@@ -707,6 +707,14 @@ if(NOT DEFINED ENV{RUNNER_TEMP})
         message(STATUS "featomic: no mktemp or pwsh found, temporary dirs go to ${_featomic_tmp}")
     endif()
 endif()
+#featomic caches the cargo version before it asks rustc for the system libraries its static lib needs
+#(CARGO_DEFAULT_LIBRARIES: ws2_32, ntdll, synchronization, ... on Windows) and repeats the query only when
+#that version changes. A configure that stopped in between (e.g. in get_tempdir above) leaves the list
+#unset for good, and the link then fails with undefined WakeByAddressSingle, closesocket, NtReadFile, ...
+#from featomic.lib. Forget the cached version so the query runs again.
+if(NOT DEFINED CACHE{CARGO_DEFAULT_LIBRARIES})
+    unset(CACHED_LAST_CARGO_VERSION CACHE)
+endif()
 
 add_subdirectory(
     featomic/featomic
