@@ -1,0 +1,55 @@
+    _   __     _____       __              ___   ___
+   / | / /___ / ___/____  / /_  ___  _____/   | |__ \
+  /  |/ / __ \\__ \/ __ \/ __ \/ _ \/ ___/ /| | __/ /
+ / /|  / /_/ /__/ / /_/ / / / /  __/ /  / ___ |/ __/
+/_/ |_/\____/____/ .___/_/ /_/\___/_/  /_/  |_/____/
+                /_/
+This software is part of the cuQCT software suite developed by Florian Kleemiss.
+Please give credit and cite corresponding pieces!
+This Software is published with BSD-2 clause license.
+Reading:                                "epoxide.gbw" done!
+Number of atoms in Wavefunction file: 7 Number of MOs: 62
+[NoSpherA2] Kleemiss et al., Chem. Sci. 12 (2021) 1675, DOI 10.1039/D0SC05526C
+[HAR] Jayatilaka & Dittrich, Acta Cryst. A 64 (2008) 383, DOI 10.1107/S0108767308005709
+[HAR] Capelli et al., IUCrJ 1 (2014) 361, DOI 10.1107/S2052252514014845
+Number of protons: 24
+Number of electrons: 24.000000
+Reading:                                "epoxide.cif" done!
+Generating hkl indices up to d=:              0.40... done!
+Nr of reflections generated:                  8261
+Number of symmetry operations:                   2
+Nr of reflections to be used:                 8261
+Generating k-points...                            ... done!
+Number of k-points to evaluate: 8261
+
+Generating densities... 
+
+=== Density Fitting ===
+[RI fit] Seifert et al., Z. Kristallogr. Cryst. Mater. 241 (2026) 283, DOI 10.1515/zkri-2026-0013
+Normal basis functions: 62
+Auxiliary basis functions: 522
+Metric: Coulomb
+[                   Calculating Eri3c Matrix                  ]
+[#############################################################] 100% 
+Charge-weighted Schwarz screening (3e-07 e) kept 63029 of 63240 shell triplets
+Far field (erfc < 1e-14) took 974 of 63029 triplets as point multipoles from 317 pair-atom sums
+Solving unrestrained linear system...
+==============================================
+
+                                        ... done!
+Table of Charges in electrons
+       Atom  Charge_RI
+        O1    -0.869
+        C2    -0.505
+       H2a     0.439
+       H2b     0.464
+        C3    -0.452
+       H3a     0.497
+       H3b     0.426
+Total number of analytical Electrons: 24.0005
+Streaming tsc in blocks of 1000 reflections
+[               Generating scattering factors...              ]
+[#############################################################] 100% 
+                                         ... done!
+Writing tsc file...  ... done!
+  (written block by block while the factors were computed)
