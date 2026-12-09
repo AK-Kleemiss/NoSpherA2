@@ -1060,6 +1060,18 @@ bool WFN::read_gbw(const std::filesystem::path &filename, std::ostream &file, co
 	int ECP_start_bit = 32;
 	int soi = constants::soi;
 	int geo_int_lim = 5;
+	//ORCA 7 (version word "OI" 3 behind the magic, 2 up to ORCA 6) writes the geometry as one array per quantity and puts
+	//a header in front of every array of the geometry and MO sections; basis set and ECP sections are unchanged
+	bool typed_arrays = false;
+	//int64 element size, rows, columns in front of every array of a version 3 file; a no-op for older files
+	auto array_header = [&](const int64_t elem_size, const int64_t rows, const int64_t cols, const string &what) {
+		if (!typed_arrays)
+			return;
+		int64_t h[3]{ 0, 0, 0 };
+		rd(h, sizeof(h), what + " array header");
+		err_checkf(h[0] == elem_size && h[1] == rows && h[2] == cols, "gbw version 3: " + what + " array of " + to_string(h[1]) + " x " + to_string(h[2])
+			+ " elements of " + to_string(h[0]) + " bytes, expected " + to_string(rows) + " x " + to_string(cols) + " of " + to_string(elem_size), file);
+	};
 
 	try
 	{
@@ -1073,6 +1085,14 @@ bool WFN::read_gbw(const std::filesystem::path &filename, std::ostream &file, co
 			ECP_start_bit += 24;
 			soi = 8;
 			geo_int_lim = 1;
+			int64_t version = 0;
+			rd(&version, sizeof(version), "format version");
+			if ((version & 0xffff) == 0x494f) // "OI"
+			{
+				version >>= 16;
+				err_checkf(version <= 3, "gbw format version " + to_string(version) + " is newer than ORCA 7's (3) and not supported", file);
+				typed_arrays = version == 3;
+			}
 		}
 		// Reading geometry
 		rf.seekg(geo_start_bit, ios::beg);
@@ -1091,16 +1111,44 @@ bool WFN::read_gbw(const std::filesystem::path &filename, std::ostream &file, co
 		//file atom -> WFN atom, -1 for an embedding atom ("Na> 1.0 x y z NewECP ..." in the input: a capped ECP or
 		//point charge, written as Z 119 with its charge in ch and no basis). Not part of the molecule, so dropped here.
 		ivec idx(at, -1);
+		//version 3: coordinates (at x 3), then charges, nuclear exponents, masses (doubles) and Z (int32) as 1 x at arrays;
+		//fragment numbers and some empty arrays follow, which are not needed
+		vec geo_arrays;
+		ivec geo_Z;
+		if (typed_arrays)
+		{
+			geo_arrays.resize(6 * size_t(at));
+			geo_Z.resize(at);
+			array_header(8, at, 3, "coordinates");
+			rd(geo_arrays.data(), constants::sod * 3 * at, "coordinates");
+			const char *names[3] = { "nuclear charges", "nuclear exponents", "masses" };
+			for (int i = 0; i < 3; i++)
+			{
+				array_header(8, 1, at, names[i]);
+				rd(geo_arrays.data() + size_t(3 + i) * at, constants::sod * at, names[i]);
+			}
+			array_header(4, 1, at, "atomic numbers");
+			rd(geo_Z.data(), constants::soi * at, "atomic numbers");
+		}
 		for (int a = 0; a < at; a++)
 		{
-			for (int i = 0; i < 6; i++)
+			if (typed_arrays)
 			{
-				rd(&geo_vals[i], constants::sod, "geo_val");
+				for (int i = 0; i < 6; i++)
+					geo_vals[i] = i < 3 ? geo_arrays[size_t(a) * 3 + i] : geo_arrays[size_t(i) * at + a];
+				geo_ints[0] = geo_Z[a];
 			}
-			for (int i = 0; i < geo_int_lim; i++)
+			else
 			{
-				geo_ints[i] = 0;
-				rd(&geo_ints[i], soi, "geo_int");
+				for (int i = 0; i < 6; i++)
+				{
+					rd(&geo_vals[i], constants::sod, "geo_val");
+				}
+				for (int i = 0; i < geo_int_lim; i++)
+				{
+					geo_ints[i] = 0;
+					rd(&geo_ints[i], soi, "geo_int");
+				}
 			}
 			if (geo_ints[0] == 119)
 				continue;
@@ -1209,7 +1257,7 @@ bool WFN::read_gbw(const std::filesystem::path &filename, std::ostream &file, co
 		int operators = 0;
 		int64_t dimension_i64 = 0;
 		rd(&operators, constants::soi, "operators");
-		rd(&dimension_i64, soi, "MO dimension");
+		rd(&dimension_i64, soi, "MO dimension"); //version 3: int32 dimension and an int32 0, the bytes of version 2's int64
 		int dimension = static_cast<int>(dimension_i64);
 		err_checkf(operators == 1 || operators == 2, "gbw with " + to_string(operators) + " operators", file);
 		err_checkf(dimension == expected_coefs, "MO matrix dimension " + to_string(dimension) + " but the basis set has " + to_string(expected_coefs) + " functions", file);
@@ -1231,18 +1279,23 @@ bool WFN::read_gbw(const std::filesystem::path &filename, std::ostream &file, co
 			cores[i].resize(dimension, 0);
 			if (debug)
 				file << "operators: " << operators << " coef_nr: " << coef_nr << " dimension: " << dimension << "\n";
+			array_header(8, dimension, dimension, "MO coefficients");
 			rd(coefficients[i].data(), constants::sod * coef_nr, "coefficients");
 			if (debug)
 				file << "I read the coefficients successfully\n";
+			array_header(8, 1, dimension, "occupations");
 			rd(occupations[i].data(), constants::sod * dimension, "occupations");
 			if (debug)
 				file << "I read the occupations successfully\n";
+			array_header(8, 1, dimension, "orbital energies");
 			rd(energies[i].data(), constants::sod * dimension, "energies");
 			if (debug)
 				file << "I read the energies successfully\n";
+			array_header(4, 1, dimension, "irreps");
 			rd(irreps[i].data(), constants::soi * dimension, "irreps");
 			if (debug)
 				file << "I read the irreps successfully\n";
+			array_header(4, 1, dimension, "cores");
 			rd(cores[i].data(), constants::soi * dimension, "cores");
 			if (debug)
 			{
