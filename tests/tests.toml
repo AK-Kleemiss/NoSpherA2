@@ -447,6 +447,19 @@ dmin = 0.73
 no_gpu_salted = ""
 ECP = 1
 
+# the prediction as the model gives it, without the default charge correction: the SALTED golden before the correction
+[SALTED_no_charge_correction]
+directory = "SALTED"
+good = "SALTED_no_charge_correction.good"
+
+[SALTED_no_charge_correction.args]
+SALTED = "Model"
+cif = "test_cysteine.cif"
+wfn = "test_cysteine.xyz"
+dmin = 0.73
+no_gpu_salted = ""
+no_salted_charge_correction = ""
+
 # -SALTED_distance: the lambda = 0 kernel novelty of cysteine against the shipped model; -no_gpu_salted has to come first
 [SALTED_distance]
 directory = "SALTED"

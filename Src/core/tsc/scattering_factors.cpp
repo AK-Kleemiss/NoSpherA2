@@ -1109,6 +1109,28 @@ tsc_block_type calculate_scattering_factors(
 #ifdef NOSPHERA2_USE_GPU
 		equicomb_set_gpu(opt.use_gpu && opt.gpu_salted);
 #endif
+		if (opt.salted_charge_correction)
+		{
+			//the charge correction holds the asymmetric unit of this part (earlier parts' atoms included), weighted by
+			//site symmetry, to its electron count: the displayed cluster around it is cut anywhere and has no known charge
+			WFN all = calculator.input_wavy;
+			ifstream cif_asu(cif.c_str(), std::ios::in);
+			ivec types, asu_types, asu;
+			bvec grid(all.get_ncen(), false);
+			std::ostringstream quiet;
+			read_atoms_from_CIF(cif_asu, opt.groups[nr], unit_cell, all, {}, types, asu_types, asu, grid, quiet, false, true);
+			std::vector<asym_atom> sites(asu.size());
+			for (size_t i = 0; i < asu.size(); i++)
+				sites[i].frac_pos = all.get_atom(asu[i]).get_frac_coords();
+			//unit_cell folds each operation with its inverse (the k-points need one of them), so an inversion centre
+			//would go unseen; the XCW read keeps every operation of the CIF
+			cell all_ops(cif, quiet, false, true);
+			all_ops.asym_unit_cryst_mult(sites);
+			vec site_weight(all.get_ncen(), 0.0);
+			for (size_t i = 0; i < asu.size(); i++)
+				site_weight[asu[i]] = 1.0 / sites[i].cryst_mult;
+			calculator.set_charge_scope(site_weight);
+		}
 		auto ml = std::make_shared<Gaussian_Molecule>(calculator.wavy, calculator.gen_SALTED_densities());
 		file << setw(13 * 4) << "... done!" << endl;
 		time_points.push_back(get_time());

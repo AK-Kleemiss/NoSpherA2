@@ -32,16 +32,17 @@ Descriptor sets identical: sharing one copy
 [#############################################################] 100% 
 [              Calculating descriptors for l = 5              ]
 [#############################################################] 100% 
+SALTED charge correction: 63.9897 -> 64.0000 electrons on the asymmetric unit (14.00 atoms by site weight, its 14-atom cluster shifted alike; +0.0103)
                                            ... done!
 Table of Charges in electrons
        Atom      ML
-         S    -0.552
-         O    -0.692
-        O1    -0.655
-         N    -0.302
-        C1     0.255
-        C2     0.462
-        C3     0.303
+         S    -0.554
+         O    -0.694
+        O1    -0.657
+         N    -0.303
+        C1     0.254
+        C2     0.461
+        C3     0.302
         H1    -0.003
        H3a     0.031
        H3b     0.018
@@ -49,7 +50,7 @@ Table of Charges in electrons
         Ha     0.316
         Hb     0.315
         Hc     0.322
-Total number of analytical Electrons: 63.9897
+Total number of analytical Electrons: 64.0000
 Streaming tsc in blocks of 1000 reflections
 [               Generating scattering factors...              ]
 [#############################################################] 100% 

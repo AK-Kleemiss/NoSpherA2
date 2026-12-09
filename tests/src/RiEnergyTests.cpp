@@ -1648,6 +1648,32 @@ namespace NoSpherA2UnitTests
 		std::filesystem::remove_all(dir);
 	}
 
+	TEST(CrystalEnergyTests, JobMoleculesTakeAnOptionalChargeBeforeTheCoefficients)
+	{
+		int q = 7;
+		EXPECT_TRUE(crystal_energies::read_charge("-1", q));
+		EXPECT_EQ(q, -1);
+		EXPECT_TRUE(crystal_energies::read_charge("+2", q));
+		EXPECT_EQ(q, 2);
+		EXPECT_FALSE(crystal_energies::read_charge("o.npy", q));
+		EXPECT_FALSE(crystal_energies::read_charge("1.5", q));
+		EXPECT_FALSE(crystal_energies::read_charge("", q));
+		EXPECT_FALSE(crystal_energies::read_charge("+", q));
+		const std::filesystem::path dir = geometry_aid_tmp("crystal_job"), job = dir / "job.txt";
+		std::filesystem::create_directories(dir);
+		{ std::ofstream out(job); out << "cif x.cif\nmolecule a.xyz\nmolecule b.xyz -1\nmolecule c.xyz +2 c.npy\nmolecule d.xyz d.npy\n"; }
+		const crystal_energies::job J = crystal_energies::read_job(job);
+		ASSERT_EQ(J.charges.size(), 4u);
+		EXPECT_FALSE(J.charges[0]);
+		EXPECT_EQ(J.charges[1], -1);
+		EXPECT_EQ(J.charges[2], 2);
+		EXPECT_FALSE(J.charges[3]);
+		EXPECT_TRUE(J.coefficients[0].empty() && J.coefficients[1].empty());
+		EXPECT_EQ(J.coefficients[2], dir / "c.npy");
+		EXPECT_EQ(J.coefficients[3], dir / "d.npy");
+		std::filesystem::remove_all(dir);
+	}
+
 	TEST(CrystalEnergyTests, RunAppWritesThePairTableWithInvertedCoefficients)
 	{
 		const std::filesystem::path dir = geometry_aid_tmp("crystal"), cif = dir / "p1bar.cif", xyz = dir / "o.xyz", npy = dir / "o.npy", job = dir / "job.txt", table = dir / "ie.txt";

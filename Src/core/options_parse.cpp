@@ -913,6 +913,7 @@ bool options::digest_partition_options(const std::string &temp, int &i)
 			mark = now;
 		};
 		WFN wavy(wfn);
+		if (charge != 0) wavy.set_charge(charge);
 		lap("read structure");
 		SALTEDPredictor SP(wavy, *this);
 		lap("predictor setup");
@@ -1310,6 +1311,8 @@ bool options::digest_property_options(const std::string &temp, int &i)
 		gpu_salted = true;
 	else if (temp == "-no_gpu_salted")
 		gpu_salted = false;
+	else if (temp == "-no_salted_charge_correction")
+		salted_charge_correction = false;
 	else if (temp == "-gpu_grid")
 		gpu_grid = true;
 	else if (temp == "-no_gpu_grid")
@@ -1814,12 +1817,23 @@ bool options::digest_ri_options(const std::string &temp, int &i)
 	else if (temp == "-interaction_energy") {
 		//-interaction_energy <A> <B>: electrostatics between two fitted densities. With -SALTED <model-dir> both are predicted
 		//from the model, otherwise A and B are wavefunctions and each is RI-fitted with the -ri_fit basis.
-		//<A> <A.npy> <B> <B.npy> takes coefficient files in the fitted_multipoles layout instead
+		//<A> <A.npy> <B> <B.npy> takes coefficient files in the fitted_multipoles layout instead. An integer after a structure
+		//is its net charge (<A> [<qA>] [<A.npy>] <B> [<qB>] [<B.npy>]), the target of the SALTED charge correction
 		err_checkf(i + 2 < argc, "-interaction_energy needs two structure files", std::cout);
-		const bool from_files = i + 4 < argc && std::filesystem::path(arguments[i + 2]).extension() == ".npy";
-		if (SALTED && !from_files) std::cout << "Predicting both densities with the SALTED model in " << salted_model_dir << std::endl;
-		Gaussian_Molecule A(WFN(arguments[i + 1]), *this, from_files ? arguments[i + 2] : "");
-		Gaussian_Molecule B(WFN(arguments[from_files ? i + 3 : i + 2]), *this, from_files ? arguments[i + 4] : "");
+		auto molecule = [&](std::filesystem::path& coef) {
+			WFN w(arguments[++i]);
+			int q = 0;
+			if (i + 1 < argc && crystal_energies::read_charge(arguments[i + 1], q)) w.set_charge(q), i++;
+			if (i + 1 < argc && std::filesystem::path(arguments[i + 1]).extension() == ".npy") coef = arguments[++i];
+			return w;
+		};
+		std::filesystem::path coef_A, coef_B;
+		WFN wA = molecule(coef_A);
+		err_checkf(i + 1 < argc, "-interaction_energy needs two structure files", std::cout);
+		WFN wB = molecule(coef_B);
+		if (SALTED && coef_A.empty()) std::cout << "Predicting both densities with the SALTED model in " << salted_model_dir << std::endl;
+		Gaussian_Molecule A(wA, *this, coef_A);
+		Gaussian_Molecule B(wB, *this, coef_B);
 		DensityFitting::print_interaction_energy(A.interaction(B, repulsion_overlap, repulsion_exchange), A.basis(), B.basis(), std::cout);
 		finished = true; return true;
 	}

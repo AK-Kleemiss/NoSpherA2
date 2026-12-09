@@ -276,6 +276,13 @@ namespace crystal_energies {
 		return D;
 	}
 
+	bool read_charge(const std::string& s, int& q)
+	{
+		const char* b = s.data() + (s.size() > 1 && s[0] == '+');
+		const auto r = std::from_chars(b, s.data() + s.size(), q);
+		return !s.empty() && r.ec == std::errc() && r.ptr == s.data() + s.size();
+	}
+
 	job read_job(const std::filesystem::path& file)
 	{
 		err_checkf(std::filesystem::exists(file), "The job file does not exist: " + file.string(), std::cout);
@@ -297,7 +304,17 @@ namespace crystal_energies {
 			else if (key == "cutoff") J.cutoff = std::stod(a);
 			else if (key == "lattice") J.lattice = std::stod(a);
 			else if (key == "output") J.output = resolve(a);
-			else if (key == "molecule") J.structures.push_back(resolve(a)), J.coefficients.push_back(b.empty() ? std::filesystem::path() : resolve(b));
+			else if (key == "molecule") {
+				//molecule <structure> [<charge>] [<coef.npy>]
+				std::istringstream rest(b);
+				std::string first;
+				rest >> first;
+				int q = 0;
+				const bool has_q = read_charge(first, q);
+				if (has_q) b.clear(), std::getline(rest, b), b = trim(b);
+				J.structures.push_back(resolve(a)), J.coefficients.push_back(b.empty() ? std::filesystem::path() : resolve(b));
+				J.charges.push_back(has_q ? std::optional<int>(q) : std::nullopt);
+			}
 			else err_checkf(false, "Unknown keyword \"" + key + "\" in " + file.string(), std::cout);
 		}
 		err_checkf(!J.cif.empty(), "The job file " + file.string() + " names no cif", std::cout);
@@ -351,7 +368,9 @@ namespace crystal_energies {
 		std::vector<Gaussian_Molecule> mol;
 		std::vector<WFN> aux;
 		for (int i = 0; i < (int)J.structures.size(); i++) {
-			mol.emplace_back(WFN(J.structures[i]), opt, J.coefficients[i]);
+			WFN w(J.structures[i]);
+			if (J.charges[i]) w.set_charge(*J.charges[i]);
+			mol.emplace_back(w, opt, J.coefficients[i]);
 			aux.push_back(mol.back().basis());
 		}
 		double radius = J.lattice;

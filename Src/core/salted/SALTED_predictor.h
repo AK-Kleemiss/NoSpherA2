@@ -51,6 +51,12 @@ public:
 		return config.salted_filename;
 	};
 	WFN wavy;
+	// The input before the filter erased any atom: what a CIF's asymmetric unit is matched against (set_charge_scope)
+	WFN input_wavy;
+	// A crystal's cluster is cut wherever the display cut it, so its net charge is unknown; the asymmetric unit's is
+	// -charge. Per atom of input_wavy its site weight (1 / site multiplicity, 0 outside the asymmetric unit): the
+	// correction then holds sum weight (Z - core - pop) = charge, a filled atom counting with its fill charge
+	void set_charge_scope(const vec& weight_of_input);
 	void shrink_intermediate_vectors();
 	const bool basis_set_loaded() const { return bbasis_set_loaded; };
 	//The basis this model predicts in: its own BASIS block if it has one, else the library set it names
@@ -80,6 +86,14 @@ private:
 	// The atoms of wavy predict() makes descriptor centres, sorted, all when empty; score_only stops it after env_score
 	ivec centres{};
 	bool score_only = false;
+	// -no_salted_charge_correction clears it; a sub model of a merged prediction never corrects its share
+	bool charge_correction = true;
+	vec correct_charge(vec coefs);
+	// set_charge_scope: per atom of wavy its site weight (empty: the whole structure), and the weighted fill charge
+	vec charge_weight{};
+	double scope_fill_charge = 0.0;
+	// per filled atom its input coordinates and the charge the fill carries (estimate_fill_charges)
+	std::vector<std::array<double, 4>> fill_records{};
 	// kernel_novelty: the eigenvalue cut of K_MM (off below 0), the eigendecomposition forced, and per atom of wavy its l = 0 novelty
 	double novelty_eigcut = -1.0;
 	bool novelty_eig = false;

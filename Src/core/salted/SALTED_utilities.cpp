@@ -86,6 +86,72 @@ void SALTED_Utils::set_lmax_nmax(std::unordered_map<std::string, int>& lmax, std
 	}
 }
 
+double SALTED_Utils::population_charge_correction(const std::vector<atom>& atoms, vec& coefs, const double nelectrons, const vec* weight)
+{
+	const int n = (int)atoms.size();
+	std::vector<ivec> idx(n);
+	vec2 q(n);
+	std::vector<occ::Mat> S(n);
+	vec pop(n, 0.0);
+	int c = 0;
+	for (int a = 0; a < n; a++)
+	{
+		vec2 nc, ex;
+		int prim = 0;
+		for (unsigned int s = 0; s < atoms[a].get_shellcount().size(); s++)
+		{
+			const int l = atoms[a].get_basis_set_entry(prim).get_type(), np = atoms[a].get_shellcount()[s];
+			if (l != 0) { c += 2 * l + 1; prim += np; continue; }
+			vec co(np), e(np);
+			for (int p = 0; p < np; p++, prim++)
+			{
+				co[p] = atoms[a].get_basis_set_entry(prim).get_coefficient();
+				e[p] = atoms[a].get_basis_set_entry(prim).get_exponent();
+			}
+			nc.push_back(Int_Params::normalize_gto(co, e, 0));
+			ex.push_back(e);
+			double qi = 0.0;
+			for (int p = 0; p < np; p++) qi += nc.back()[p] * constants::PI / (2.0 * std::pow(e[p], 1.5));
+			q[a].push_back(qi);
+			idx[a].push_back(c);
+			pop[a] += qi * coefs[c++];
+		}
+		const int m = (int)nc.size();
+		S[a].resize(m, m);
+		//functions R(r) Y00: int Y00^2 exp(-(a+b) r^2) d^3r = (pi / (a + b))^1.5 / (4 pi)
+		for (int i = 0; i < m; i++)
+			for (int j = 0; j < m; j++)
+			{
+				double s = 0.0;
+				for (int p = 0; p < (int)nc[i].size(); p++)
+					for (int r = 0; r < (int)nc[j].size(); r++)
+						s += nc[i][p] * nc[j][r] * std::pow(constants::PI / (ex[i][p] + ex[j][r]), 1.5);
+				S[a](i, j) = s / (4.0 * constants::PI);
+			}
+	}
+	err_checkf(c == (int)coefs.size(), "Charge correction: " + std::to_string(coefs.size()) + " coefficients for a basis of " + std::to_string(c), std::cout);
+	err_checkf(weight == nullptr || (int)weight->size() == n, "Charge correction: weights for " + std::to_string(weight ? weight->size() : 0) + " of " + std::to_string(n) + " atoms", std::cout);
+	double total = 0.0, wsum = 0.0;
+	for (int a = 0; a < n; a++)
+	{
+		const double w = weight ? (*weight)[a] : 1.0;
+		total += w * pop[a];
+		wsum += w * std::max(pop[a], 0.0);
+	}
+	err_checkf(wsum > 0.0, "Charge correction needs a positive l = 0 electron population", std::cout);
+	//atom a takes dN max(pop_a, 0) / sum max(pop_b, 0) along S_aa^-1 q_a, the smallest change of its l = 0 block in the overlap norm
+	const double dn = nelectrons - total;
+	for (int a = 0; a < n; a++)
+	{
+		if (pop[a] <= 0.0) continue;
+		const occ::Vec qa = Eigen::Map<const occ::Vec>(q[a].data(), q[a].size());
+		const occ::Vec t = S[a].ldlt().solve(qa);
+		const double f = dn * pop[a] / wsum / qa.dot(t);
+		for (int i = 0; i < (int)idx[a].size(); i++) coefs[idx[a][i]] += f * t(i);
+	}
+	return dn;
+}
+
 std::vector<char> SALTED_Utils::filter_input(WFN& wavy, options& opt, const SALTEDConfig& config) {
 	// Two kinds of atom cannot be predicted, and both are handed to the spherical
 	// Thakkar fill instead of guessed at:
