@@ -1095,6 +1095,103 @@ TEST(TomlIntegrationTests, SF_embis)
 	EXPECT_TRUE(result.success) << result.message;
 }
 
+// The epoxide tests again on the ORCA 7.0.0 (gbw format v3) wavefunction in tests/epoxide_gbw_orca7
+TEST(TomlIntegrationTests, RiFit_orca7)
+{
+	const UT_Result result = run_inprocess_test(get_repo_root(), "ri_fit_orca7");
+	EXPECT_TRUE(result.success) << result.message;
+}
+
+TEST(TomlIntegrationTests, RiFitMultipoles_orca7)
+{
+	const UT_Result result = run_inprocess_test(get_repo_root(), "ri_fit_multipoles_orca7");
+	EXPECT_TRUE(result.success) << result.message;
+}
+
+TEST(TomlIntegrationTests, ELI_contributions_epoxide_orca7)
+{
+	const UT_Result result = run_inprocess_test(get_repo_root(), "ELI_contributions_epoxide_orca7");
+	EXPECT_TRUE(result.success) << result.message;
+}
+
+TEST(TomlIntegrationTests, cube_rho_orca7)
+{
+	const UT_Result result = run_inprocess_test(get_repo_root(), "cube_rho_orca7");
+	EXPECT_TRUE(result.success) << result.message;
+}
+
+TEST(TomlIntegrationTests, cube_esp_orca7)
+{
+	const UT_Result result = run_inprocess_test(get_repo_root(), "cube_esp_orca7");
+	EXPECT_TRUE(result.success) << result.message;
+}
+
+TEST(TomlIntegrationTests, cube_elf_orca7)
+{
+	const UT_Result result = run_inprocess_test(get_repo_root(), "cube_elf_orca7");
+	EXPECT_TRUE(result.success) << result.message;
+}
+
+TEST(TomlIntegrationTests, cube_hirsh_orca7)
+{
+	const UT_Result result = run_inprocess_test(get_repo_root(), "cube_hirsh_orca7");
+	EXPECT_TRUE(result.success) << result.message;
+}
+
+TEST(TomlIntegrationTests, cube_MO_orca7)
+{
+	const UT_Result result = run_inprocess_test(get_repo_root(), "cube_MO_orca7");
+	EXPECT_TRUE(result.success) << result.message;
+}
+
+TEST(TomlIntegrationTests, esp_isosurface_orca7)
+{
+	const UT_Result result = run_inprocess_test(get_repo_root(), "esp_isosurface_orca7");
+	EXPECT_TRUE(result.success) << result.message;
+}
+
+TEST(TomlIntegrationTests, dipole_moments_orca7)
+{
+	const UT_Result result = run_inprocess_test(get_repo_root(), "dipole_moments_orca7");
+	EXPECT_TRUE(result.success) << result.message;
+}
+
+TEST(TomlIntegrationTests, laplacian_bonds_orca7)
+{
+	const UT_Result result = run_inprocess_test(get_repo_root(), "laplacian_bonds_orca7");
+	EXPECT_TRUE(result.success) << result.message;
+}
+
+TEST(TomlIntegrationTests, laplacian_bond_paths_orca7)
+{
+	const UT_Result result = run_inprocess_test(get_repo_root(), "laplacian_bond_paths_orca7");
+	EXPECT_TRUE(result.success) << result.message;
+}
+
+TEST(TomlIntegrationTests, convert_to_47_orca7)
+{
+	const UT_Result result = run_inprocess_test(get_repo_root(), "convert_to_47_orca7");
+	EXPECT_TRUE(result.success) << result.message;
+}
+
+TEST(TomlIntegrationTests, SF_becke_orca7)
+{
+	const UT_Result result = run_inprocess_test(get_repo_root(), "SF_becke_orca7");
+	EXPECT_TRUE(result.success) << result.message;
+}
+
+TEST(TomlIntegrationTests, SF_mbis_orca7)
+{
+	const UT_Result result = run_inprocess_test(get_repo_root(), "SF_mbis_orca7");
+	EXPECT_TRUE(result.success) << result.message;
+}
+
+TEST(TomlIntegrationTests, SF_embis_orca7)
+{
+	const UT_Result result = run_inprocess_test(get_repo_root(), "SF_embis_orca7");
+	EXPECT_TRUE(result.success) << result.message;
+}
+
 TEST(TomlIntegrationTests, hirshfeld_surface)
 {
 	const UT_Result result = run_inprocess_test(get_repo_root(), "hirshfeld_surface");

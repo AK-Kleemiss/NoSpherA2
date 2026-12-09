@@ -119,6 +119,12 @@ tests/epoxide_gbw/epoxide.gbw_bondwise_laplacian_*.dat
 tests/epoxide_gbw/epoxide.gbw_bond_path_*.dat
 tests/epoxide_gbw/*.mtl
 tests/epoxide_gbw/NBO/epoxide.inp
+tests/epoxide_gbw_orca7/experimental.tsc
+tests/epoxide_gbw_orca7/epoxide.gbw_bondwise_laplacian_*.dat
+tests/epoxide_gbw_orca7/epoxide.gbw_bond_path_*.dat
+tests/epoxide_gbw_orca7/*.mtl
+tests/epoxide_gbw_orca7/*.obj.stage1
+tests/epoxide_gbw_orca7/NBO/epoxide.47
 tests/isosurface/Hirshfeld_surface.dat
 tests/polarizabilities/polarizabilities.dat
 tests/isosurface/*.mtl

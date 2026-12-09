@@ -279,7 +279,7 @@ namespace NoSpherA2UnitTests
 			//the H positions in the tonto output carry three decimals, cyt.wfn eight
 			expect_same_density(a, b, 1e-3, "cytidine tonto vs its wfn");
 		}
-		const std::filesystem::path inputs[] = { root / "epoxide_gbw" / "epoxide.gbw", root / "CuF2_i_func" / "71" / "calc.gbw", root / "molden_file" / "Sc_full.molden", root / "molden_file" / "Ce_full.molden", root / "NiP3_fchk" / "good.fchk", root / "alanine_occ" / "alanine.owf.fchk" };
+		const std::filesystem::path inputs[] = { root / "epoxide_gbw" / "epoxide.gbw", root / "epoxide_gbw_orca7" / "epoxide.gbw", root / "CuF2_i_func" / "71" / "calc.gbw", root / "molden_file" / "Sc_full.molden", root / "molden_file" / "Ce_full.molden", root / "NiP3_fchk" / "good.fchk", root / "alanine_occ" / "alanine.owf.fchk" };
 		const auto tmp = std::filesystem::temp_directory_path() / "nosphera2_format_roundtrip.wfn", tmpx = std::filesystem::temp_directory_path() / "nosphera2_format_roundtrip.wfx";
 		for (const auto& input : inputs)
 		{
@@ -303,7 +303,7 @@ namespace NoSpherA2UnitTests
 		const auto root = nos_test_repo_root() / "tests";
 		const auto tmp = std::filesystem::temp_directory_path() / "nosphera2_fchk_full_circle.fchk";
 		std::ostringstream log;
-		for (const auto& input : { root / "NiP3_fchk" / "in.ffn", root / "epoxide_gbw" / "epoxide.gbw", root / "molden_file" / "Sc_full.molden", root / "NiP3_fchk" / "good.fchk" })
+		for (const auto& input : { root / "NiP3_fchk" / "in.ffn", root / "epoxide_gbw" / "epoxide.gbw", root / "epoxide_gbw_orca7" / "epoxide.gbw", root / "molden_file" / "Sc_full.molden", root / "NiP3_fchk" / "good.fchk" })
 		{
 			WFN a(input, false);
 			a.set_basis_set_name((root / "NiP3_fchk" / "def2-TZVP").string());

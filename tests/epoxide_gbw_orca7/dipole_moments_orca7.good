@@ -1,0 +1,38 @@
+    _   __     _____       __              ___   ___
+   / | / /___ / ___/____  / /_  ___  _____/   | |__ \
+  /  |/ / __ \\__ \/ __ \/ __ \/ _ \/ ___/ /| | __/ /
+ / /|  / /_/ /__/ / /_/ / / / /  __/ /  / ___ |/ __/
+/_/ |_/\____/____/ .___/_/ /_/\___/_/  /_/  |_/____/
+                /_/
+This software is part of the cuQCT software suite developed by Florian Kleemiss.
+Please give credit and cite corresponding pieces!
+This Software is published with BSD-2 clause license.
+Calculating for 245760 Gridpoints.
+Calcualting Rho... ...done!
+Calcualting spherical Rho... ...done!
+Calcualting Hirshfeld density for atom: 0
+..done!
+Calcualting Hirshfeld density for atom: 1
+..done!
+Calcualting Hirshfeld density for atom: 2
+..done!
+Calcualting Hirshfeld density for atom: 3
+..done!
+Calcualting Hirshfeld density for atom: 4
+..done!
+Calcualting Hirshfeld density for atom: 5
+..done!
+Calcualting Hirshfeld density for atom: 6
+..done!
+ atom   |  dipole moment x,        y,         z
+======================================
+  0 (O) |   9.095873e-02,  -6.979636e-02,  -1.453471e-01
+  1 (C) |  -6.159324e-02,  -3.387219e-02,  -2.541642e-02
+  2 (H) |  -4.004872e-02,   4.431508e-02,  -9.622021e-02
+  3 (H) |  -9.681319e-03,  -1.116455e-01,   2.270533e-02
+  4 (C) |   7.207162e-02,   3.284960e-02,   2.064123e-02
+  5 (H) |   7.773117e-02,  -5.402092e-02,   6.743082e-02
+  6 (H) |   4.753570e-02,   8.736406e-02,  -5.666302e-02
+
+
+Properties calculation done!

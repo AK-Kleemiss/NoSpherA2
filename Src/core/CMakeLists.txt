@@ -191,6 +191,10 @@ foreach(_lib driver ${NOSPHERA2_CORE_FOLDERS})
     nosphera2_enable_optimizations(NoSpherA2Core_${_lib})
     target_link_libraries(NoSpherA2Core_${_lib} PUBLIC NoSpherA2CoreUsage PRIVATE NoSpherA2CoreBuild)
 endforeach()
+#IPO gives the HIP sources -flto=thin too; ROCm's clang writes bitcode of its own LLVM, which the lld 19 linking the library need not read
+if(NOSPHERA2_USE_HIP AND NOT NOSPHERA2_HIP_CLANG)
+    set_property(TARGET NoSpherA2Core_gpu PROPERTY INTERPROCEDURAL_OPTIMIZATION_RELEASE FALSE)
+endif()
 add_dependencies(NoSpherA2Core_driver NoSpherA2GitCommit)
 
 #One precompiled header, built once and reused; the GPU library builds its own, as its
@@ -229,6 +233,12 @@ endif()
 if(NOSPHERA2_USE_CUDA)
     target_compile_definitions(NoSpherA2CoreBuild INTERFACE $<$<COMPILE_LANGUAGE:CUDA>:NOSPHERA2_USE_CUDA>)
     set_target_properties(NoSpherA2Core_gpu PROPERTIES CUDA_SEPARABLE_COMPILATION ON)
+    #The library's nvcc -dlink -dlto pulls no LTO members out of this archive, so on Linux its
+    #device link came out empty and libNoSpherA2.so missed __cudaRegisterLinkedBinary_*.
+    #The archive resolves its own device code; the Windows build links fine without it.
+    if(NOT MSVC)
+        set_target_properties(NoSpherA2Core_gpu PROPERTIES CUDA_RESOLVE_DEVICE_SYMBOLS ON)
+    endif()
     #No cuBLAS to link, delay-load or ship: the GEMMs are ours. cudart is static. cuBLAS can
     #still be opened by name at run time under -gpu_cublas, which needs no more from the
     #build than the major version to look for.
@@ -267,6 +277,8 @@ if(NOSPHERA2_USE_HIP)
         #library as the rest of the build (-fms-runtime-lib=static is clang's /MT), and the object
         #joins the archive like one cl.exe produced. The depfile keeps a header edit
         #rebuilding the kernels under Ninja; the launcher is sccache when the CI sets it.
+        #MSVC 14.52 <cmath> makes isgreater & co. constexpr under clang; implicit host+device
+        #constexpr then clashes with the HIP device overloads.
         set(_hip_arch_flags "")
         foreach(_arch ${CMAKE_HIP_ARCHITECTURES})
             list(APPEND _hip_arch_flags "--offload-arch=${_arch}")
@@ -285,7 +297,7 @@ if(NOSPHERA2_USE_HIP)
             add_custom_command(
                 OUTPUT "${_obj}"
                 COMMAND ${CMAKE_HIP_COMPILER_LAUNCHER} "${NOSPHERA2_HIP_CLANG}"
-                    -x hip ${_hip_arch_flags} -std=c++17
+                    -x hip ${_hip_arch_flags} -std=c++17 -Xclang -fno-cuda-host-device-constexpr
                     "$<IF:$<CONFIG:Debug>,-O0,-O3>" "$<$<CONFIG:Debug>:-g>"
                     "-fms-runtime-lib=$<IF:$<CONFIG:Debug>,static_dbg,static>"
                     -DNOSPHERA2_USE_GPU -DNOSPHERA2_USE_HIP -D__HIP_PLATFORM_AMD__=1 ${_hip_ns_flags}
