@@ -255,7 +255,7 @@ is a separate flag and several can be written in one run.
 | `-s_rho [wfn]` | 0-1 | off | Spin density. |
 | `-fukui [wfn]` | 0-1 | off | Fukui function. Also `-Fukui`. Needs the virtual orbitals. |
 | `-esp_isosurface [v]` | 0-1 | `0.002` when bare, else off | ESP mapped onto a density isosurface at value `v`. |
-| `-esp_farfield <r>` | 1 | `0` (exact) | Surface ESP of a fitted density (`-SALTED`/`-ri_fit`): exact shells within `r` bohr of each face, every farther atom as its net point charge. Makes `-esp_isosurface` affordable for macromolecules; the error is the excluded atoms' dipole tails. |
+| `-esp_farfield <r>` | 1 | `0` (exact) | ESP of a fitted density (`-SALTED`/`-ri_fit`), on the `-esp` cube and the `-esp_isosurface` faces: exact shells within `r` bohr of each point, every farther atom as its net point charge. Makes both affordable for macromolecules; the error is the excluded atoms' dipole tails. |
 | `-hirshfeld_surface <asu.xyz> <pack.xyz>` | 2 | | Hirshfeld surface of the asymmetric unit against its packing environment. Writes `.obj` and `Hirshfeld_surface.dat`. |
 | `-cubeb` | 0 | off | Write cubes in the binary `.cubeb` format. |
 | `-cube <file>` | 1 | | Read a density cube instead of computing one. Also `-cube_density`. |

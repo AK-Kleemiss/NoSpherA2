@@ -558,7 +558,8 @@ void properties_calculation(options &opt)
 		temp.delete_unoccupied_MOs();
 		temp.delete_Qs();
 		_time_point e0 = get_time();
-		if (ml) Calc_ESP(cubes[cube_type::ESP], *ml, opt.properties.radius, opt.no_date, log2, opt.cif != "");
+		//the ml lambda carries -esp_farfield, without which an ESP cube of a macromolecule is unreachable
+		if (ml) Calc_Cube(cubes[cube_type::ESP], *ml, ml_esp, opt.properties.radius, log2, opt.cif != "", opt.no_date);
 		else Calc_ESP(cubes[cube_type::ESP], temp, opt.properties.radius, opt.no_date, log2, opt.cif != "");
 		_time_point e1 = get_time();
 		log2 << "Writing cube to Disk..." << flush;
