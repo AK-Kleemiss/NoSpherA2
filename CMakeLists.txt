@@ -38,6 +38,14 @@ else()
     set(NOSPHERA2_OPENBLAS OFF)
 endif()
 
+#Windows x64: static CRT (/MT) in every target, so no output needs the VC redistributable (Olex2 installs
+#14.40, older than the STL we compile against); the default also reaches libxc's and gtest's older policy
+#ranges. ARM64 keeps /MD for ArmPL.
+if(MSVC AND NOT NOSPHERA2_OPENBLAS)
+    set(CMAKE_POLICY_DEFAULT_CMP0091 NEW)
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+endif()
+
 option(NOSPHERA2_BUILD_TESTS "Build NoSpherA2 tests" OFF)
 option(NOSPHERA2_DEPENDENCIES_ONLY "Build dependencies without building NoSpherA2" OFF)
 option(NOSPHERA2_PROFILE_SYMBOLS "Release code with a PDB, so VTune and the VS profiler resolve functions (scripts/profile_cpu.ps1)" OFF)
@@ -232,18 +240,18 @@ if(NOSPHERA2_USE_CUDA)
         #IN_LIST against bare numbers silently matches almost nothing, and in a directory
         #that has seen more than one toolkit it goes stale as well. The version is neither.
         #
-        #CUDA 13 dropped Volta, so 70 appears only on a 12.x toolkit - which is what a V100
-        #needs anyway. Blackwell arrived with 12.8, so a 12.8 or 12.9 toolkit is the one
-        #that covers everything from a V100 to an RTX 50 in a single binary, which is why
-        #the CI release build pins 12.9 (scripts/GpuToolkit.cmake).
+        #CUDA 13 dropped Pascal and Volta, so 61 and 70 appear only on a 12.x toolkit - which
+        #is what a GTX 10 or V100 needs anyway. Blackwell arrived with 12.8, so a 12.8 or 12.9
+        #toolkit is the one that covers everything from a GTX 10 to an RTX 50 in a single
+        #binary, which is why the CI release build pins 12.9 (scripts/GpuToolkit.cmake).
         if(_nosphera2_CUDA_arch_managed)
             if(NOSPHERA2_CUDA_PORTABLE)
                 if(CMAKE_CUDA_COMPILER_VERSION VERSION_GREATER_EQUAL 13)
                     set(_arch_list 75 80 86 89 90 100 120)
                 elseif(CMAKE_CUDA_COMPILER_VERSION VERSION_GREATER_EQUAL 12.8)
-                    set(_arch_list 70 75 80 86 89 90 100 120)
+                    set(_arch_list 61 70 75 80 86 89 90 100 120)
                 else()
-                    set(_arch_list 70 75 80 86 89 90)
+                    set(_arch_list 61 70 75 80 86 89 90)
                 endif()
             else()
                 set(_arch_list native)
@@ -611,21 +619,20 @@ endif()
 # rewrites its CXXDependInfo.json, which recompiles all of tbb
 set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 
-#Android: oneTBB static, so the APK ships one executable and no libtbb.so.12 (a versioned SONAME
-#cannot live in jniLibs). occ's own CPMAddPackage(oneTBB) then reuses this one.
-if(ANDROID)
-    include("${CMAKE_CURRENT_SOURCE_DIR}/occ/cmake/CPM.cmake")
-    set(_nos_bsl ${BUILD_SHARED_LIBS})
-    set(BUILD_SHARED_LIBS OFF)
-    CPMAddPackage(
-        NAME oneTBB
-        GITHUB_REPOSITORY "uxlfoundation/oneTBB"
-        VERSION "2022.2.0"
-        OPTIONS "TBB_TEST OFF" "TBB_EXAMPLES OFF" "TBB_STRICT OFF" "BUILD_SHARED_LIBS OFF"
-                "TBB_DISABLE_HWLOC_AUTOMATIC_SEARCH ON"
-    )
-    set(BUILD_SHARED_LIBS ${_nos_bsl})
-endif()
+#oneTBB static everywhere, so no tbb12.dll / libtbb.12.dylib / libtbb.so.12 ships. The APK cannot carry a
+#versioned SONAME in jniLibs; on Linux a shared libtbb built by a newer toolchain carries its GLIBCXX floor
+#(3.4.32 from the conda clang, Rocky 9 has 3.4.29); on Windows it would be the one /MD module left. PIC from
+#CMAKE_POSITION_INDEPENDENT_CODE, hidden in the library by exports.map / exports_macos.txt. occ's own
+#CPMAddPackage(oneTBB) then reuses this one.
+include("${CMAKE_CURRENT_SOURCE_DIR}/occ/cmake/CPM.cmake")
+set(BUILD_SHARED_LIBS OFF)
+CPMAddPackage(
+    NAME oneTBB
+    GITHUB_REPOSITORY "uxlfoundation/oneTBB"
+    VERSION "2022.2.0"
+    OPTIONS "TBB_TEST OFF" "TBB_EXAMPLES OFF" "TBB_STRICT OFF" "BUILD_SHARED_LIBS OFF"
+            "TBB_DISABLE_HWLOC_AUTOMATIC_SEARCH ON"
+)
 
 set(USE_SYSTEM_LIBCINT ON)
 set(BUILD_FPIC ON)
@@ -848,18 +855,29 @@ elseif(NOSPHERA2_OPENBLAS)
     endif()
 else()
     find_package(MKL CONFIG REQUIRED)
-    #occ's correlated densities (occ/src/qm/cc/density.cpp) call MKL's cblas_dgemm instead of Eigen's gemm: the
+    #occ's correlated densities and CI (occ/src/qm/cc/density.cpp, ci.cpp) call MKL's cblas_dgemm instead of Eigen's gemm: the
     #large products as one threaded call, the (T) loop as an OpenMP loop inside which MKL runs serially
-    set_source_files_properties("${CMAKE_SOURCE_DIR}/occ/src/qm/cc/density.cpp" TARGET_DIRECTORY occ_cc_obj PROPERTIES
+    set_source_files_properties("${CMAKE_SOURCE_DIR}/occ/src/qm/cc/density.cpp" "${CMAKE_SOURCE_DIR}/occ/src/qm/cc/ci.cpp" TARGET_DIRECTORY occ_cc_obj PROPERTIES
         COMPILE_DEFINITIONS "OCC_DENSITY_CBLAS;EIGEN_DONT_PARALLELIZE"
         COMPILE_OPTIONS "$<IF:$<BOOL:${MSVC}>,/openmp:experimental,-fopenmp>")
     target_link_libraries(occ_cc PUBLIC MKL::MKL)
+    #the TD-DFT kernel products (occ/src/dft/fxc.cpp): one serial MKL dgemm per grid batch inside the OpenMP batch loop
+    set_source_files_properties("${CMAKE_SOURCE_DIR}/occ/src/dft/fxc.cpp" TARGET_DIRECTORY occ_dft_obj PROPERTIES
+        COMPILE_DEFINITIONS "OCC_DENSITY_CBLAS;EIGEN_DONT_PARALLELIZE"
+        COMPILE_OPTIONS "$<IF:$<BOOL:${MSVC}>,/openmp:experimental,-fopenmp>")
+    target_link_libraries(occ_dft PUBLIC MKL::MKL)
 endif()
 
 
 # ---------------------------------------------------------------------------
 # Basis Set Generation
 # ---------------------------------------------------------------------------
+#Linux: every target from here on (converter, launcher, library, tests) links libstdc++ statically.
+#GCC >= 13.2 headers make <iostream> need GLIBCXX_3.4.32, which the host libstdc++ may lack (Rocky 9:
+#3.4.29) when the conda toolchain brings a newer one; the converter runs mid-build and fails first
+if(LINUX)
+    add_link_options($<HOST_LINK:-static-libstdc++>)
+endif()
 add_subdirectory(
     BasisSetGenerator
     "${CMAKE_BINARY_DIR}/tools/BasisSetConverter"
@@ -875,8 +893,12 @@ function(enable_googletests)
     googletest
     URL https://github.com/google/googletest/archive/03597a01ee50ed33e9dfd640b249b4be3799d395.zip
     )
-    # For Windows: Prevent overriding the parent project's compiler/linker settings
-    set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
+    #Windows: gtest follows CMAKE_MSVC_RUNTIME_LIBRARY (/MT) where it is set, the shared CRT elsewhere
+    if(DEFINED CMAKE_MSVC_RUNTIME_LIBRARY)
+        set(gtest_force_shared_crt OFF CACHE BOOL "" FORCE)
+    else()
+        set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
+    endif()
     FetchContent_MakeAvailable(googletest)
     #gtest builds with -WX on clang-cl too, and clang 20 flags its char8_t printer
     if(MSVC AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang")

@@ -132,7 +132,7 @@ function(nosphera2_enable_optimizations target_name)
 
         # -fopenmp has to be a compile option on every target, static library included.
         # It used to sit inside the "not a static library" branch below, next to the link
-        # options where it does not belong: NoSpherA2Core is a static library and holds
+        # options where it does not belong: the NoSpherA2Core_* static libraries hold
         # every omp pragma in the project, so on Linux they were all compiled away. The
         # executables got the flag and contain almost no parallel code, which is why this
         # was invisible. Measured on the cluster before the fix: the scattering-factor

@@ -1,0 +1,6 @@
+hf_tda omega 0.341665743358 relaxed_dz -1.1111551842 unrelaxed_dz -1.3922391092
+hf_rpa omega 0.339492767786 relaxed_dz -1.1171874382 unrelaxed_dz -1.3925098620
+pbe_tda omega 0.269438067875 relaxed_dz -1.0859649726 unrelaxed_dz -1.4155975170
+pbe_rpa omega 0.268409736821 relaxed_dz -1.0819713936 unrelaxed_dz -1.4136566679
+pbe0_tda omega 0.293687137020 relaxed_dz -1.1011538498 unrelaxed_dz -1.4081890487
+pbe0_rpa omega 0.292665127409 relaxed_dz -1.0988912377 unrelaxed_dz -1.4067003362

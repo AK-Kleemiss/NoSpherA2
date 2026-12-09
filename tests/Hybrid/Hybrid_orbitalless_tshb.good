@@ -73,7 +73,6 @@ Total number of analytical Electrons: 106.0016
 Number of protons: 106
 Number of electrons: 0.0000
 Reading:                                    "ZP2.cif" done!
-Spherical fill: 25 atom(s) go into the .tshb as Slater records
 Wrote experimental.tshb: 50 atom(s), 25 of them spherical
 Writing tsc file...  ... done!
   (no table: experimental.tshb holds the fitted densities)

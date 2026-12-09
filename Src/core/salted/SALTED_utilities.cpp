@@ -176,12 +176,15 @@ std::vector<char> SALTED_Utils::filter_input(WFN& wavy, options& opt, const SALT
 	{
 		if (n_unknown > 0)
 		{
-			std::cout << "WARNING: Not all species in the structure are known to the model. The following species are not known: ";
+			std::cout << "WARNING: Not all species in the structure are known to the model. The following species are not known:";
+			std::vector<std::string> listed;   // each element once, the banner after the fill names the atoms
 			for (int a = 0; a < ncen_in; a++)
 			{
-				if (is_species_of_atom_defined_in_model(constants::atnr2letter(wavy.get_atom_charge(a))))
+				const std::string el = constants::atnr2letter(wavy.get_atom_charge(a));
+				if (is_species_of_atom_defined_in_model(el) && std::find(listed.begin(), listed.end(), el) == listed.end())
 				{
-					std::cout << constants::atnr2letter(wavy.get_atom_charge(a)) << " ";
+					listed.push_back(el);
+					std::cout << " " << el;
 				}
 			}
 			std::cout << std::endl;
@@ -192,7 +195,6 @@ std::vector<char> SALTED_Utils::filter_input(WFN& wavy, options& opt, const SALT
 				<< rcut << " A descriptor cutoff, so there is no environment to predict from."
 				<< " Isolated solvent is the usual cause." << std::endl;
 		}
-		std::cout << "I will fill out these atoms using spherical Thakkar densities!\n";
 		// make a copy of initial wavefunction, to leave the initial one untouched!
 		for (int a = ncen_in - 1; a >= 0; a--)
 		{
@@ -271,14 +273,15 @@ static metatensor::TensorMap get_feats_projs(featomic::SimpleSystem featomic_sys
 	//featomic's rayon pool is built on first use from RAYON_NUM_THREADS and otherwise
 	//takes every logical core, ignoring -cpus and OMP_NUM_THREADS
 #ifdef _OPENMP
-	if (std::getenv("RAYON_NUM_THREADS") == nullptr) { // Flawfinder: ignore
-		const std::string n = std::to_string(omp_get_max_threads());
 #ifdef _WIN32
-		_putenv_s("RAYON_NUM_THREADS", n.c_str());
+	//the process block, which rayon reads: a static CRT's getenv is the snapshot from DLL load,
+	//and Olex2 sets this after loading the DLL
+	if (GetEnvironmentVariableA("RAYON_NUM_THREADS", nullptr, 0) == 0)
+		SetEnvironmentVariableA("RAYON_NUM_THREADS", std::to_string(omp_get_max_threads()).c_str());
 #else
-		setenv("RAYON_NUM_THREADS", n.c_str(), 1);
+	if (std::getenv("RAYON_NUM_THREADS") == nullptr) // Flawfinder: ignore
+		setenv("RAYON_NUM_THREADS", std::to_string(omp_get_max_threads()).c_str(), 1);
 #endif
-	}
 #endif
 	const auto t0 = std::chrono::steady_clock::now();
 	auto calculator = featomic::Calculator("spherical_expansion", modif_param.to_json().c_str());

@@ -515,7 +515,7 @@ TEST(FittingIoCoverageIntegratorTests, NuclearMullikenSandersonUseMonopoleRows)
 	for (int a = 0; a < 7; a++) {
 		const double chi = constants::allen_electronegativities[wave.get_atom_charge(a) - 1];
 		nuclear[a] = wave.get_atom_charge(a);
-		sanderson[a] = nuclear[a] + (compound - chi) / (1.57 * std::sqrt(chi));
+		sanderson[a] = nuclear[a] - (compound - chi) / (1.57 * std::sqrt(chi));
 	}
 	const dMatrix2 dm = wave.get_dm(), S = ao_overlap(wave);
 	size_t mu_begin = 0;
@@ -549,6 +549,26 @@ TEST(FittingIoCoverageIntegratorTests, NuclearMullikenSandersonUseMonopoleRows)
 		const vec c = DensityFitting::density_fit(wave, aux, cfg);
 		EXPECT_LT(relative_residual(H, c, g), 1e-9) << static_cast<int>(item.first);
 	}
+}
+
+//Pm has no electronegativity on any scale and Lr lies past the table: both stay neutral and out of
+//the compound mean, which then is the U-O mean alone
+TEST(FittingIoCoverageIntegratorTests, SandersonLeavesAtomsWithoutElectronegativityNeutral)
+{
+	WFN w(e_origin::NOT_YET_DEFINED);
+	w.push_back_atom("U", 0.0, 0.0, 0.0, 92);
+	w.push_back_atom("O", 1.8, 0.0, 0.0, 8);
+	w.push_back_atom("Pm", 0.0, 3.0, 0.0, 61);
+	w.push_back_atom("Lr", 0.0, 0.0, 3.0, 103);
+	const vec pop = DensityFitting::population_targets(w, DensityFitting::CHARGE_SCHEME::SANDERSON_ESTIMATE);
+	const double chi_u = constants::allen_electronegativities[91], chi_o = constants::allen_electronegativities[7];
+	const double compound = std::sqrt(chi_u * chi_o);
+	EXPECT_NEAR(pop[0], 92 - (compound - chi_u) / (1.57 * std::sqrt(chi_u)), 1e-12);
+	EXPECT_NEAR(pop[1], 8 - (compound - chi_o) / (1.57 * std::sqrt(chi_o)), 1e-12);
+	EXPECT_LT(pop[0], 92.0);
+	EXPECT_GT(pop[1], 8.0);
+	EXPECT_EQ(pop[2], 61.0);
+	EXPECT_EQ(pop[3], 103.0);
 }
 
 //Atom-centred multipole restraints up to l = 1 print the configuration and the multipole report.

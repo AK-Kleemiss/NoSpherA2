@@ -14,6 +14,8 @@ struct UT_Result {
 
 static const std::regex kNumberPattern(R"([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)");
 static const std::regex kGpuBackend(R"( on (CUDA|HIP)\b)");
+static const std::regex kSweepCount(R"(^(E?MBIS (?:NOT )?converged) after \d+ iterations)");
+static const std::regex kFieldCount(R"(^(Quadrature points sent along the field: )\d+)");
 
 static std::vector<std::string> read_lines_stripped(const std::filesystem::path& path)
 {
@@ -38,6 +40,12 @@ static std::vector<std::string> read_lines_stripped(const std::filesystem::path&
 		if (line.rfind("GPU in use:", 0) == 0) {
 			line = std::regex_replace(line, kGpuBackend, " on <gpu>");
 		}
+		// "MBIS converged after 64 iterations ...": the sweep count of the SQUAREM fixed point
+		// moves with the thread count (reduction order) while the charges agree, so only it is masked.
+		line = std::regex_replace(line, kSweepCount, "$1 after <n> iterations");
+		// which points count as near a basin boundary turns on the last bits of the density, so the
+		// count differs between ISAs (38500 vs 38938 for uh6) while the populations agree
+		line = std::regex_replace(line, kFieldCount, "$1<n>");
 		if (!line.empty() && !is_citation && !is_placement) {
 			lines.push_back(line);
 		}
@@ -654,6 +662,20 @@ TEST(TomlIntegrationTests, P1_test_XCW_twin)
 {
 	ensure_p1_eri();
 	const UT_Result result = run_inprocess_test(get_repo_root(), "P1_test_XCW_twin");
+	EXPECT_TRUE(result.success) << result.message;
+}
+
+// -xcw_casci: the CI weights of H2's (2,2) space over fixed lambda-0 orbitals, scanned in lambda
+TEST(TomlIntegrationTests, ci_xcw_h2)
+{
+	const UT_Result result = run_inprocess_test(get_repo_root(), "ci_xcw_h2");
+	EXPECT_TRUE(result.success) << result.message;
+}
+
+// -xcw_excited: the population of H2's CIS root 0 against CASCI truth, p = 0.313667
+TEST(TomlIntegrationTests, ci_xcw_h2_excited)
+{
+	const UT_Result result = run_inprocess_test(get_repo_root(), "ci_xcw_h2_excited");
 	EXPECT_TRUE(result.success) << result.message;
 }
 

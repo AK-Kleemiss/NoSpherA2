@@ -299,8 +299,8 @@ void GridManager::setup3DGridsForMolecule(const WFN &wave, const ivec &atom_list
 
 	if (config_.partition_type == PartitionType::EMBIS || want_every_scheme) {
 		if (sig_pop.empty()) {
-			sig_pop = calculateMBISWeights(wave, unit_cell, atom_list, ng_local, file);
-			addTimingPoint("MBIS Weights");
+			sig_pop = calculateMBISWeights(wave, unit_cell, atom_list, ng_local, file, false);
+			addTimingPoint("MBIS start");
 		}
 		calculateEMBISWeights(wave, unit_cell, atom_list, sig_pop, ng_local, file);
 		addTimingPoint("EMBIS Weights");
@@ -469,7 +469,7 @@ void GridManager::setupPrototypeGrids(const WFN &wave, const ivec &atom_types, s
 	prototype_grids_.clear();
 	prototype_grids_.reserve(atom_types.size());
 
-	if (config_.debug) file << "Prototype Grid Properties:\n" << "Atom Type | N_Gridpoints | max_l |  alpha_max  | Accuracy | alpha_min (s, p, d, f) \n"
+	if (config_.debug) file << "Prototype Grid Properties:\n" << "Atom Type | N_Gridpoints | N_rad | max_l |  alpha_max  | Accuracy | alpha_min (s, p, d, f) \n"
 		<< "-------------------------------------------------------------------------------------------\n";
 
 	for (const int atom_type : atom_types) {
@@ -478,9 +478,10 @@ void GridManager::setupPrototypeGrids(const WFN &wave, const ivec &atom_types, s
 		unsigned int max_l = 0;
 		vec alpha_min(12, 1e8);  //l here is the true l + 1 and the AtomGrid constructor reads alpha_min up to max_l inclusive, so l = 10 reads [11]
 
+		int core = 0;
 		for (int i = 0; i < wave.get_ncen(); i++) {
 			if (wave.get_atom_charge(i) != atom_type) continue;
-
+			core = std::max(core, wave.get_atom_ECP_electrons(i));
 			for (int b = 0; b < wave.get_nex(); b++) {
 				if (wave.get_center(b) != i + 1) continue;
 
@@ -519,10 +520,17 @@ void GridManager::setupPrototypeGrids(const WFN &wave, const ivec &atom_types, s
 		err_checkf(config_.accuracy >= 0, "Negative accuracy is not defined!", std::cout);
 		// Get Lebedev grid parameters using the constexpr function
 		const auto grid_params = getLebedevGridParams(config_.accuracy, atom_type, max_l_temp);
+		//-tune NOS_GRID_ANG=k steps both Lebedev orders up k entries, NOS_GRID_ANG_Z=z only from Z = z on and NOS_GRID_ANG_LO=j below; the table holds 32 orders, [32] is 0
+		const char* tg = tuning("NOS_GRID_ANG"), * tgz = tuning("NOS_GRID_ANG_Z"), * tgl = tuning("NOS_GRID_ANG_LO");
+		const bool heavy = !tgz || atom_type >= std::atoi(tgz);
+		//balanced tsc grids: accuracy 2 steps Z > 10 up 3 orders, accuracy 3 steps the third row 1 and Z > 18 2; NOS_GRID_ANG replaces the step
+		const int scheme = config_.balanced && (config_.accuracy == 2 || config_.accuracy == 3) && !tuning("NOS_GRID_OLD") ? config_.accuracy : 0;
+		const int row_step = atom_type <= 10 ? 0 : scheme == 2 ? 3 : scheme == 3 ? (atom_type > 18 ? 2 : 1) : 0;
+		const int ang_boost = config_.angular_boost + (tg ? (heavy ? std::atoi(tg) : 0) : row_step) + (tgl && !heavy ? std::atoi(tgl) : 0);
 		auto boosted = [&](const int n) {
 			int k = 0;
-			while (k + 1 < 33 && constants::lebedev_table[k] < n) k++;
-			return constants::lebedev_table[std::min(32, k + config_.angular_boost)];
+			while (k + 1 < 32 && constants::lebedev_table[k] < n) k++;
+			return constants::lebedev_table[std::clamp(k + ang_boost, 0, 31)];
 		};
 
 		// Create the prototype grid with the determined parameters
@@ -536,11 +544,14 @@ void GridManager::setupPrototypeGrids(const WFN &wave, const ivec &atom_types, s
 			alpha_min.data(),
 			std::cout,
 			config_.radial_step_scale,
-			config_.rotate_angular
+			config_.rotate_angular,
+			scheme,
+			core
 		);
 		if (config_.debug) {
 			file << std::setw(9) << atom_type << " | "
 				<< std::setw(12) << prototype_grids_.back().get_num_grid_points() << " | "
+				<< std::setw(5) << prototype_grids_.back().get_num_radial_grid_points() << " | "
 				<< std::setw(5) << max_l_temp << " | "
 				<< std::setw(11) << alpha_max << " | "
 				<< std::setw(8) << config_.accuracy << " | ";
@@ -632,6 +643,7 @@ void GridManager::generateIntegrationGrids(const WFN &wave, const cell &unit_cel
 	const bool mbis = config_.partition_type == PartitionType::MBIS || config_.partition_type == PartitionType::EMBIS;
 	const bool becke = (config_.partition_type != PartitionType::Hirshfeld && !(mbis && tuning("NOS_MBIS_BECKE") == nullptr)) || config_.debug || config_.all_charges;
 	const int weight_centers = becke ? total_atoms : 1;
+	const bool tfvc_only = config_.partition_type == PartitionType::TFVC && !config_.debug && !config_.all_charges;
 	//One line per atom on either path, so the debug file does not depend on where the weights ran
 	const auto log_grid = [&](const int i) {
 		if (config_.debug) file << "Generated grid for atom " << i + 1 << "/" << num_atoms_with_grids
@@ -708,7 +720,8 @@ void GridManager::generateIntegrationGrids(const WFN &wave, const cell &unit_cel
 			(*grid)[i][GridData::GridIndex::WEIGHT].data(),
 			(*grid)[i][GridData::GridIndex::BECKE_WEIGHT].data(),
 			(*grid)[i][GridData::GridIndex::TFVC_WEIGHT].data(),
-			chi_matrix
+			chi_matrix,
+			tfvc_only
 		);
 		log_grid(i);
 	}
@@ -883,7 +896,8 @@ void GridManager::getDensityVectors(const WFN &wave, const ivec &atom_list, vec2
 	vec3 *grid = needs_helper_grids_ ? &grid_data_.helper_grids : &grid_data_.atomic_grids; // Use helper grids if needed
 	ivec *num_points_per_atom = needs_helper_grids_ ? &grid_data_.helper_num_points_per_atom : &grid_data_.num_points_per_atom;
 
-	const double cutoff = config_.getCutoff();
+	//Without a density rho*w is the weight pruneGrid already cut per element; a second cut would leave fewer points than the grid
+	const double cutoff = config_.no_density_eval ? 0.0 : config_.getCutoff();
 	//Choose grids to consider for charge calculation
 	GridData::GridIndex idx_single; // default
 	switch (config_.partition_type) {
@@ -1375,14 +1389,24 @@ void GridManager::calculateHirshfeldWeights(const WFN &wave, const cell &unit_ce
 	}
 }
 
-std::vector<std::pair<vec, vec>> GridManager::calculateMBISWeights(const WFN &wave, const cell &unit_cell, const ivec &atom_list, const bvec &needs_grid, std::ostream &file) {
+//the MBIS/EMBIS iteration lines; NoSpherA2.log keeps the summary, -v puts them back there
+static void open_mbis_trace(std::ofstream &t)
+{
+	static std::atomic<unsigned> started{0};
+	t.open("NoSpherA2_MBIS.log", constants::first_this_run(started) ? std::ios::trunc : std::ios::app);
+}
+
+std::vector<std::pair<vec, vec>> GridManager::calculateMBISWeights(const WFN &wave, const cell &unit_cell, const ivec &atom_list, const bvec &needs_grid, std::ostream &file, const bool weights) {
 	if (!non_spherical_densities_calculated_ && !config_.no_density_eval) {
 		calculateNonSphericalDensities(wave, unit_cell);
 		addTimingPoint("WFN evaluation on grid");
 	}
 	vec3 *grid = needs_helper_grids_ ? &grid_data_.helper_grids : &grid_data_.atomic_grids; // Use helper grids if needed
 	ivec *num_points = needs_helper_grids_ ? &grid_data_.helper_num_points_per_atom : &grid_data_.num_points_per_atom; // Use helper grids if needed
-	std::vector<std::pair<vec, vec>> sig_pop = make_MBIS_vectors(wave, *grid, *num_points, config_.debug, file);
+	std::ofstream trace;
+	if (!config_.debug) open_mbis_trace(trace);
+	std::vector<std::pair<vec, vec>> sig_pop = make_MBIS_vectors(wave, *grid, *num_points, config_.debug, file, {}, 1e-5, nullptr, 1, &trace);
+	if (!weights) return sig_pop;
 	const int s = grid->size();
 	vec2 single_spherical_density(s), combined_spherical_density(s);
 	calculateSphericalDensities(wave, unit_cell, atom_list, single_spherical_density, combined_spherical_density, sig_pop);
@@ -1411,55 +1435,80 @@ void GridManager::calculateEMBISWeights(const WFN &wave, const cell &unit_cell, 
 	}
 	vec3 *grid = needs_helper_grids_ ? &grid_data_.helper_grids : &grid_data_.atomic_grids; // Use helper grids if needed
 	ivec *num_points = needs_helper_grids_ ? &grid_data_.helper_num_points_per_atom : &grid_data_.num_points_per_atom; // Use helper grids if needed
-	const int s = grid->size();
-	vec2 single_spherical_density(s), combined_spherical_density(s);
-	const std::vector<std::pair<vec2, vec>> sig_pop = make_EMBIS_tensors(wave, *grid, *num_points, config_.debug, MBIS_weights, file);
-	int g;
-
-	for (g = 0; g < s; g++) {
-		const int np = (*num_points)[g];
-		single_spherical_density[g].resize(np, 0.0);
-		combined_spherical_density[g].resize(np, 0.0);
-	}
-
-	// For each atom
-	for (int atom_idx = 0; atom_idx < wave.get_ncen(); atom_idx++) {
-		const d3 ax = wave.get_atom_pos(atom_idx);
-
-		EMBIS_Atom at(wave.get_atom_charge(atom_idx), sig_pop[atom_idx].first, sig_pop[atom_idx].second);
-		// Add this atom's promolecule density contribution to all grids
-		for (g = 0; g < s; g++) {
-			const int comparator = needs_helper_grids_ ? g : atom_list[g];
-			const int np = (*num_points)[g];
-
-#pragma omp parallel for
-			for (int p = 0; p < np; p++) {
-
-				const d3 dist = vec_diff(d3{ (*grid)[g][GridData::GridIndex::X][p],
-				(*grid)[g][GridData::GridIndex::Y][p],
-				(*grid)[g][GridData::GridIndex::Z][p] }, ax);
-
-				const double density = at.get_density(dist);
-
-				if (atom_idx == comparator) {
-					single_spherical_density[g][p] += density;
-				}
-				combined_spherical_density[g][p] += density;
-			}
+	const int s = grid->size(), ncen = wave.get_ncen();
+	std::ofstream trace;
+	if (!config_.debug) open_mbis_trace(trace);
+	const std::vector<std::pair<vec2, vec>> sig_pop = make_EMBIS_tensors(wave, *grid, *num_points, config_.debug, MBIS_weights, file, {}, 1e-5, nullptr, 1, &trace);
+	//rho_0 of the fit: a shell is zero past g^2 = 42^2, so an atom drops out of a block lying beyond 42 / sqrt(lambda_min) of all its shells
+	ivec soff(ncen + 1, 0), blk;
+	vec spf, reach2(ncen, 0.0), xyz(3 * ncen);
+	for (int a = 0; a < ncen; a++) {
+		const d3 pos = wave.get_atom_pos(a);
+		xyz[3 * a] = pos[0], xyz[3 * a + 1] = pos[1], xyz[3 * a + 2] = pos[2];
+		soff[a + 1] = soff[a] + constants::MBIS_function[wave.get_atom_charge(a)];
+		for (int m = 0; m < soff[a + 1] - soff[a]; m++) {
+			const double *A = sig_pop[a].first[m].data();
+			spf.push_back(sig_pop[a].second[m] * constants::INV_EIGHT_PI * sqrt(A[0] * A[3] * A[5] - A[0] * A[4] * A[4] - A[3] * A[2] * A[2] - A[5] * A[1] * A[1] + 2 * A[1] * A[2] * A[4]));
+			if (std::abs(spf.back()) < constants::cutoff)
+				continue;
+			Eigen::Matrix3d M;
+			M << A[0], A[1], A[2], A[1], A[3], A[4], A[2], A[4], A[5];
+			const double l = Eigen::SelfAdjointEigenSolver<Eigen::Matrix3d>(M, Eigen::EigenvaluesOnly).eigenvalues()(0);
+			reach2[a] = std::max(reach2[a], l > 0.0 ? 1764.0 / l : DBL_MAX);
 		}
 	}
-
-	if (config_.debug) {
-		std::cout << "GridManager: Spherical densities calculated, calculating EMBIS weights..." << std::endl;
-	}
-	//Calculate EMBIS weights
-	for (g = 0; g < s; g++) {
-		const double *combined_ptr = combined_spherical_density[g].data();
-		const double *single_ptr = single_spherical_density[g].data();
-		vec2 &atom_grid = (*grid)[g];
-		for (int p = 0; p < (*num_points)[g]; p++) {
-			atom_grid[GridData::GridIndex::EMBIS_WEIGHT][p] =
-				(combined_ptr[p] != 0.0) ? (atom_grid[GridData::GridIndex::WEIGHT][p] * (single_ptr[p] / combined_ptr[p])) : 0.0;
+	for (int g = 0; g < s; g++)
+		for (int p0 = 0; p0 < (*num_points)[g]; p0 += 256)
+			blk.push_back(g), blk.push_back(p0);
+	//each point sums its atoms in index order inside one block, so the weights do not depend on the thread count
+#pragma omp parallel
+	{
+		vec c7(1536), g2(256), ex(256), sg(256), c(256);
+#pragma omp for schedule(dynamic)
+		for (int b = 0; b < (int)blk.size() / 2; b++) {
+			const int g = blk[2 * b], p0 = blk[2 * b + 1], np = std::min(p0 + 256, (*num_points)[g]) - p0, comparator = needs_helper_grids_ ? g : atom_list[g];
+			vec2 &ag = (*grid)[g];
+			const double *gx = ag[GridData::GridIndex::X].data() + p0, *gy = ag[GridData::GridIndex::Y].data() + p0, *gz = ag[GridData::GridIndex::Z].data() + p0, *w = ag[GridData::GridIndex::WEIGHT].data() + p0;
+			double *e = ag[GridData::GridIndex::EMBIS_WEIGHT].data() + p0;
+			std::fill(sg.begin(), sg.end(), 0.0);
+			std::fill(c.begin(), c.end(), 0.0);
+			for (int a = 0; a < ncen; a++) {
+				const double ax = xyz[3 * a], ay = xyz[3 * a + 1], az = xyz[3 * a + 2];
+				double dmin = DBL_MAX;
+#pragma omp simd reduction(min : dmin)
+				for (int p = 0; p < np; p++)
+					dmin = std::min(dmin, (gx[p] - ax) * (gx[p] - ax) + (gy[p] - ay) * (gy[p] - ay) + (gz[p] - az) * (gz[p] - az));
+				if (dmin > reach2[a])
+					continue;
+#pragma omp simd
+				for (int p = 0; p < np; p++) {
+					const double x = gx[p] - ax, y = gy[p] - ay, z = gz[p] - az;
+					c7[p] = x * x, c7[256 + p] = x * y, c7[512 + p] = x * z;
+					c7[768 + p] = y * y, c7[1024 + p] = y * z, c7[1280 + p] = z * z;
+				}
+				for (int m = soff[a]; m < soff[a + 1]; m++) {
+					const double dp = spf[m], *A = sig_pop[a].first[m - soff[a]].data();
+					if (std::abs(dp) < constants::cutoff)
+						continue;
+#pragma omp simd
+					for (int p = 0; p < np; p++) {
+						g2[p] = A[0] * c7[p] + A[3] * c7[768 + p] + A[5] * c7[1280 + p] + 2 * (A[1] * c7[256 + p] + A[2] * c7[512 + p] + A[4] * c7[1024 + p]);
+						ex[p] = exp_kernel(-sqrt(std::min(g2[p], 1849.0)));
+					}
+#pragma omp simd
+					for (int p = 0; p < np; p++) {
+						ex[p] = g2[p] > 1764.0 ? 0.0 : dp * ex[p];
+						c[p] += ex[p];
+					}
+					if (a == comparator) {
+#pragma omp simd
+						for (int p = 0; p < np; p++)
+							sg[p] += ex[p];
+					}
+				}
+			}
+			for (int p = 0; p < np; p++)
+				e[p] = c[p] != 0.0 ? w[p] * (sg[p] / c[p]) : 0.0;
 		}
 	}
 }
@@ -1568,7 +1617,7 @@ void GridManager::pruneGrid() {
 		std::cout << "GridManager: Pruning grid..." << std::endl;
 	}
 
-	const double cutoff = config_.getCutoff();
+	const double cut0 = config_.getCutoff();
 	const int original_size = grid_data_.total_points;
 
 	//Choose grids to consider for pruning
@@ -1602,6 +1651,9 @@ void GridManager::pruneGrid() {
 		const int n = (*num_points)[g];
 		int p;
 		const auto &_grid = (*grid)[g];
+		//The weight alone is no bound on rho*w: next to a nucleus rho reaches ~Z^3
+		const double z = atom_type_list_[grid_proto_[g]];
+		const double cutoff = cut0 / std::max(1.0, z * z * z);
 		if (config_.debug || config_.all_charges) {
 			const double *w_Becke = _grid[GridData::GridIndex::BECKE_WEIGHT].data();
 			const double *w_TFVC = _grid[GridData::GridIndex::TFVC_WEIGHT].data();
@@ -1677,10 +1729,8 @@ void GridManager::pruneGrid() {
 			grid_data_.num_points_per_atom.end(), 0);
 	}
 
-	if (config_.debug) {
-		std::cout << "GridManager: Grid pruned from " << original_size << " to " << grid_data_.total_points << " points ("
-			<< std::defaultfloat << (100.0 * grid_data_.total_points / original_size) << "%)" << std::endl;
-	}
+	std::cout << "GridManager: Grid pruned from " << original_size << " to " << grid_data_.total_points << " points ("
+		<< std::defaultfloat << (100.0 * grid_data_.total_points / original_size) << "%)" << std::endl;
 }
 
 bvec GridManager::determineAtomsNeedingGrids(const WFN &wave, const ivec &asym_atom_list) {

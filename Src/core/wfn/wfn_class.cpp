@@ -131,9 +131,15 @@ WFN::WFN(const occ::qm::Wavefunction &occ_WF, bool from_file) : WFN()
 	charge = occ_WF.charge();
 	total_energy = occ_WF.energy.total;
 	const occ::Mat3N atom_positions = occ_WF.positions();
+	//OCC's nuclear charge is Z minus the ECP core: the atom keeps Z and the core goes to its ECP count, as in the fchk reader
 	for (long i = 0; i < occ_WF.atoms.size(); i++) {
-		push_back_atom(constants::atnr2letter(occ_WF.atoms[i].atomic_number), atom_positions(0, i), atom_positions(1, i), atom_positions(2, i), static_cast<int>(occ_WF.nuclear_charges()(i)), {});
+		const int Z = occ_WF.atoms[i].atomic_number, core = Z - static_cast<int>(std::lround(occ_WF.nuclear_charges()(i)));
+		push_back_atom(constants::atnr2letter(Z), atom_positions(0, i), atom_positions(1, i), atom_positions(2, i), Z, {});
+		if (core > 0)
+			atoms.back().set_ECP_electrons(core);
 	}
+	if (has_ECPs && ECP_m == 0)
+		ECP_m = 1;
 	auto &shells = occ_WF.basis.shells();
 	auto &mo = occ_WF.mo;
 	const bool unrestricted = (mo.kind == occ::qm::Unrestricted);

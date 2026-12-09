@@ -40,6 +40,14 @@ set_tests_properties(
         RESOURCE_LOCK integration_ccsd_water
 )
 
+# Tests using tests/ci_xcw_h2
+set_tests_properties(
+    TomlIntegrationTests.ci_xcw_h2
+    TomlIntegrationTests.ci_xcw_h2_excited
+    PROPERTIES
+        RESOURCE_LOCK integration_ci_xcw_h2
+)
+
 # Tests using tests/TFVC
 set_tests_properties(
     TomlIntegrationTests.TFVC

@@ -40,49 +40,29 @@ GridManager: Setting up prototype grids for atom types...
 GridManager: Generating integration grids for atoms...
 GridManager: Generated total of 4432 grid points.
 Starting MBIS iterations...
-MBIS iteration: 1 max change: 0.46
-MBIS iteration: 2 max change: 0.13
-MBIS iteration: 3 max change: 0.07
-MBIS iteration: 4 max change: 0.05
-MBIS iteration: 5 max change: 0.03
-MBIS iteration: 6 max change: 0.02
-MBIS iteration: 7 max change: 0.02
-MBIS iteration: 8 max change: 0.01
-MBIS iteration: 9 max change: 0.01
-MBIS converged after 9 iterations with max charge change: 0.01 and max sig change: 0.00
+MBIS converged with max charge change: 7.46e-08, max sig change: 1.33e-08, residual: 2.60e-07 and L: -17.5542982
 Promolecular charges:
-Atom   0: -0.81
-Atom   1: 0.40
-Atom   2: 0.40
+Atom   0: -0.82
+Atom   1: 0.41
+Atom   2: 0.41
 Starting EMBIS iterations...
-EMBIS iteration:    1 max charge/alpha change: 3.19/0.81
-EMBIS iteration:    2 max charge/alpha change: 1.35/0.01
-EMBIS iteration:    3 max charge/alpha change: 0.63/0.01
-EMBIS iteration:    4 max charge/alpha change: 0.33/0.01
-EMBIS iteration:    5 max charge/alpha change: 0.21/0.00
-EMBIS iteration:    6 max charge/alpha change: 0.19/0.00
-EMBIS iteration:    7 max charge/alpha change: 0.17/0.00
-EMBIS iteration:    8 max charge/alpha change: 0.16/0.00
-EMBIS iteration:    9 max charge/alpha change: 0.15/0.00
-EMBIS iteration:   10 max charge/alpha change: 0.13/0.00
-EMBIS iteration:   11 max charge/alpha change: 0.12/0.00
-EMBIS iteration:   12 max charge/alpha change: 0.11/0.00
-EMBIS converged after 12 iterations with max charge change: 0.00 and max sig change: 0.10
+EMBIS converged with max charge change: 4.92e-08, max alpha change: 7.42e-06, residual: 1.00e-07 and L: -17.5486473
 Promolecular charges:
-Atom   0: -0.77
+Atom   0: -0.76
 Atom   1: 0.38
 Atom   2: 0.38
+GridManager: Grid pruned from 4432 to 4432 points (100%)
 Table of Charges in electrons
       Atom     Becke Hirshfeld      TFVC      MBIS     EMBIS
-        O1    -0.158    -0.318    -1.155    -0.811    -0.767
-        H1     0.079     0.159     0.581     0.406     0.384
-        H2     0.079     0.159     0.581     0.406     0.384
+        O1    -0.158    -0.318    -1.155    -0.822    -0.763
+        H1     0.079     0.159     0.581     0.411     0.382
+        H2     0.079     0.159     0.581     0.411     0.382
 Total number of electrons:
  Becke:      10.000373
  Hirshfeld:   9.999701
  TVFC:        9.993404
- MBIS:        9.999176
- EMBIS:       9.999299
+ MBIS:        9.999193
+ EMBIS:       9.999296
 [                Calculating Scattering Factors               ]
 [=============================================================] 100% 
 Writing tsc file...  ... done!

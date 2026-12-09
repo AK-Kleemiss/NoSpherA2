@@ -54,6 +54,10 @@ private:
 	void extend_scan(const double lambda, int& planned_steps, int& extra_steps, const int max_extra_steps);
 	// What a converged lambda step reports: the halting statistic, the table row and the tscb
 	void report_lambda(const double lambda, const occ::qm::Wavefunction& wfn, const bool write_result);
+	// -xcw_casci: the lambda scan over the CI vector of an active space of the lambda-0 RHF orbitals, which stay fixed
+	void run_casci(occ::qm::HartreeFock& hf, occ::qm::Wavefunction& wfn, const bool has_guess);
+	// -xcw_excited: the population of a CIS root of the lambda-0 RHF, the orbitals and both densities fixed
+	void run_excited(occ::qm::HartreeFock& hf, occ::qm::Wavefunction& wfn, const bool has_guess);
 
 	// SCF_coupling: what the SCF asks of the structure factors, see XCW_solver.h
 	void evaluate_cryst_crit(const dMatrix2& dm_eff, const bool incremental) override;
@@ -63,6 +67,8 @@ private:
 	void save_F_calc() override;
 	void restore_F_calc() override;
 	bool grid_on_device() const override;
+	bool F_calc_of(const dMatrix2& dm_eff, cvec& F) override;
+	void evaluate_cryst_crit_from(const cvec& F) override;
 
 	// The full per-lambda Gaussian halting table (SCF log only), then the final estimate; once at the end of run()
 	void report_gaussian_halting_summary();

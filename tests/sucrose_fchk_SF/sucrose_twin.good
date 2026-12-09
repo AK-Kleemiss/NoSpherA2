@@ -33,190 +33,154 @@ GridManager: Setting up prototype grids for atom types...
 GridManager: Generating integration grids for atoms...
 GridManager: Generated total of 78230 grid points.
 Starting MBIS iterations...
-MBIS iteration: 1 max change: 0.661121
-MBIS iteration: 2 max change: 0.092528
-MBIS iteration: 3 max change: 0.065892
-MBIS iteration: 4 max change: 0.046810
-MBIS iteration: 5 max change: 0.036385
-MBIS iteration: 6 max change: 0.029354
-MBIS iteration: 7 max change: 0.023755
-MBIS iteration: 8 max change: 0.019389
-MBIS iteration: 9 max change: 0.015987
-MBIS iteration: 10 max change: 0.013312
-MBIS iteration: 11 max change: 0.011182
-MBIS converged after 11 iterations with max charge change: 0.009465 and max sig change: 0.000940
+MBIS converged with max charge change: 1.093826e-07, max sig change: 1.078582e-08, residual: 1.335000e-07 and L: -317.8734034
 Promolecular charges:
-Atom   0: -0.422153
-Atom   1: -0.619294
-Atom   2: 0.439128
-Atom   3: -0.617882
-Atom   4: 0.439322
-Atom   5: -0.619257
-Atom   6: 0.447799
-Atom   7: -0.594639
-Atom   8: 0.462599
-Atom   9: -0.419269
-Atom  10: -0.655400
-Atom  11: 0.414356
-Atom  12: -0.613313
-Atom  13: 0.441969
-Atom  14: -0.594334
-Atom  15: 0.429142
-Atom  16: -0.653612
-Atom  17: 0.427933
-Atom  18: -0.462584
-Atom  19: 0.089045
-Atom  20: 0.086457
-Atom  21: 0.066851
-Atom  22: 0.095776
-Atom  23: 0.070474
-Atom  24: 0.123412
-Atom  25: 0.076780
-Atom  26: 0.103660
-Atom  27: 0.086066
-Atom  28: 0.032073
-Atom  29: 0.104239
-Atom  30: 0.419222
-Atom  31: 0.074386
-Atom  32: 0.386987
-Atom  33: 0.038924
-Atom  34: 0.052069
-Atom  35: 0.089010
-Atom  36: 0.093392
-Atom  37: 0.108525
-Atom  38: 0.098625
-Atom  39: 0.079713
-Atom  40: 0.082470
-Atom  41: 0.083234
-Atom  42: 0.106093
-Atom  43: 0.079448
-Atom  44: 0.052804
+Atom   0: -0.408230
+Atom   1: -0.607862
+Atom   2: 0.437836
+Atom   3: -0.614767
+Atom   4: 0.438760
+Atom   5: -0.615229
+Atom   6: 0.447189
+Atom   7: -0.590175
+Atom   8: 0.462631
+Atom   9: -0.410767
+Atom  10: -0.652044
+Atom  11: 0.420080
+Atom  12: -0.609138
+Atom  13: 0.441018
+Atom  14: -0.586924
+Atom  15: 0.428013
+Atom  16: -0.643124
+Atom  17: 0.432041
+Atom  18: -0.453291
+Atom  19: 0.078109
+Atom  20: 0.092995
+Atom  21: 0.028142
+Atom  22: 0.107135
+Atom  23: 0.081957
+Atom  24: 0.121672
+Atom  25: 0.080286
+Atom  26: 0.097123
+Atom  27: 0.090429
+Atom  28: 0.016848
+Atom  29: 0.112004
+Atom  30: 0.395375
+Atom  31: 0.080795
+Atom  32: 0.408127
+Atom  33: -0.023109
+Atom  34: 0.068429
+Atom  35: 0.105226
+Atom  36: 0.068425
+Atom  37: 0.116458
+Atom  38: 0.096211
+Atom  39: 0.084209
+Atom  40: 0.070915
+Atom  41: 0.089633
+Atom  42: 0.074689
+Atom  43: 0.089645
+Atom  44: 0.062597
 Starting EMBIS iterations...
-EMBIS iteration:    1 max charge/alpha change: 3.383939/0.655110
-EMBIS iteration:    2 max charge/alpha change: 1.572013/0.015275
-EMBIS iteration:    3 max charge/alpha change: 0.778242/0.015476
-EMBIS iteration:    4 max charge/alpha change: 0.445666/0.013839
-EMBIS iteration:    5 max charge/alpha change: 0.387210/0.012052
-EMBIS iteration:    6 max charge/alpha change: 0.366615/0.010403
-EMBIS iteration:    7 max charge/alpha change: 0.324730/0.008946
-EMBIS iteration:    8 max charge/alpha change: 0.274782/0.007679
-EMBIS iteration:    9 max charge/alpha change: 0.224386/0.006585
-EMBIS iteration:   10 max charge/alpha change: 0.179930/0.005642
-EMBIS iteration:   11 max charge/alpha change: 0.163306/0.004951
-EMBIS iteration:   12 max charge/alpha change: 0.147876/0.004376
-EMBIS iteration:   13 max charge/alpha change: 0.133733/0.003881
-EMBIS iteration:   14 max charge/alpha change: 0.120851/0.003453
-EMBIS iteration:   15 max charge/alpha change: 0.109159/0.003083
-EMBIS iteration:   16 max charge/alpha change: 0.098570/0.002761
-EMBIS iteration:   17 max charge/alpha change: 0.088995/0.002479
-EMBIS iteration:   18 max charge/alpha change: 0.080345/0.002232
-EMBIS iteration:   19 max charge/alpha change: 0.072538/0.002015
-EMBIS iteration:   20 max charge/alpha change: 0.065496/0.001823
-EMBIS iteration:   21 max charge/alpha change: 0.059149/0.001653
-EMBIS iteration:   22 max charge/alpha change: 0.053430/0.001502
-EMBIS iteration:   23 max charge/alpha change: 0.048279/0.001367
-EMBIS iteration:   24 max charge/alpha change: 0.043640/0.001247
-EMBIS iteration:   25 max charge/alpha change: 0.039462/0.001139
-EMBIS iteration:   26 max charge/alpha change: 0.035701/0.001042
-EMBIS converged after 26 iterations with max charge change: 0.000954 and max sig change: 0.032314
+EMBIS converged with max charge change: 4.325043e-08, max alpha change: 7.593305e-07, residual: 5.005359e-08 and L: -317.7310614
 Promolecular charges:
-Atom   0: -0.523390
-Atom   1: -0.626615
-Atom   2: 0.426759
-Atom   3: -0.664938
-Atom   4: 0.427197
-Atom   5: -0.637598
-Atom   6: 0.435097
-Atom   7: -0.630392
-Atom   8: 0.452582
-Atom   9: -0.543003
-Atom  10: -0.665123
-Atom  11: 0.402000
-Atom  12: -0.664846
-Atom  13: 0.431786
-Atom  14: -0.627842
-Atom  15: 0.417836
-Atom  16: -0.671940
-Atom  17: 0.411781
-Atom  18: -0.491136
-Atom  19: 0.055020
-Atom  20: 0.100169
-Atom  21: 0.080810
-Atom  22: 0.107387
-Atom  23: 0.090477
-Atom  24: 0.165361
-Atom  25: 0.109899
-Atom  26: 0.180191
-Atom  27: 0.114884
-Atom  28: 0.070271
-Atom  29: 0.114897
-Atom  30: 0.390840
-Atom  31: 0.116552
-Atom  32: 0.371997
-Atom  33: 0.049863
-Atom  34: 0.087434
-Atom  35: 0.103657
-Atom  36: 0.210120
-Atom  37: 0.113362
-Atom  38: 0.191754
-Atom  39: 0.107971
-Atom  40: 0.034595
-Atom  41: 0.092907
-Atom  42: 0.123033
-Atom  43: 0.086901
-Atom  44: 0.080403
+Atom   0: -0.523833
+Atom   1: -0.628444
+Atom   2: 0.427052
+Atom   3: -0.666484
+Atom   4: 0.427080
+Atom   5: -0.638936
+Atom   6: 0.435167
+Atom   7: -0.629776
+Atom   8: 0.452608
+Atom   9: -0.543009
+Atom  10: -0.666589
+Atom  11: 0.400504
+Atom  12: -0.667865
+Atom  13: 0.431977
+Atom  14: -0.631441
+Atom  15: 0.418309
+Atom  16: -0.671204
+Atom  17: 0.409933
+Atom  18: -0.490323
+Atom  19: 0.045044
+Atom  20: 0.102362
+Atom  21: 0.087413
+Atom  22: 0.106396
+Atom  23: 0.091067
+Atom  24: 0.166189
+Atom  25: 0.111233
+Atom  26: 0.187514
+Atom  27: 0.114469
+Atom  28: 0.065214
+Atom  29: 0.115959
+Atom  30: 0.391945
+Atom  31: 0.118115
+Atom  32: 0.363154
+Atom  33: 0.051037
+Atom  34: 0.089626
+Atom  35: 0.103344
+Atom  36: 0.221934
+Atom  37: 0.111113
+Atom  38: 0.200397
+Atom  39: 0.106676
+Atom  40: 0.021512
+Atom  41: 0.095081
+Atom  42: 0.130340
+Atom  43: 0.086073
+Atom  44: 0.081037
+GridManager: Grid pruned from 78230 to 78230 points (100%)
 Table of Charges in electrons
       Atom     Becke Hirshfeld      TFVC      MBIS     EMBIS
-        O1    -0.021    -0.141    -1.338    -0.419    -0.524
-        O2    -0.173    -0.275    -1.227    -0.618    -0.627
-        H2     0.241     0.216     0.584     0.439     0.427
-        O3    -0.160    -0.263    -1.248    -0.617    -0.665
+        O1    -0.021    -0.141    -1.338    -0.408    -0.524
+        O2    -0.173    -0.275    -1.227    -0.608    -0.628
+        H2     0.241     0.216     0.584     0.438     0.427
+        O3    -0.160    -0.263    -1.248    -0.615    -0.666
         H3     0.242     0.209     0.585     0.439     0.427
-        O4    -0.162    -0.258    -1.224    -0.618    -0.638
-        H4     0.246     0.222     0.595     0.448     0.435
-        O5    -0.147    -0.194    -1.251    -0.594    -0.630
+        O4    -0.162    -0.258    -1.224    -0.615    -0.639
+        H4     0.246     0.222     0.595     0.447     0.435
+        O5    -0.147    -0.194    -1.251    -0.590    -0.630
         H5     0.267     0.239     0.610     0.463     0.453
-        O6    -0.036    -0.178    -1.354    -0.417    -0.543
-        O7    -0.238    -0.298    -1.251    -0.655    -0.665
-        H7     0.227     0.153     0.587     0.416     0.402
-        O8    -0.153    -0.264    -1.249    -0.612    -0.665
-        H8     0.241     0.222     0.592     0.442     0.432
-        O9    -0.131    -0.265    -1.258    -0.593    -0.628
-        H9     0.248     0.209     0.576     0.429     0.418
-       O10    -0.206    -0.321    -1.248    -0.653    -0.672
-       H10     0.225     0.154     0.605     0.429     0.412
-       O11    -0.063    -0.180    -1.353    -0.460    -0.491
-        C1    -0.152     0.024     0.721     0.086     0.054
-        H1     0.130     0.053    -0.089     0.088     0.100
-        C2    -0.195    -0.006     0.836     0.061     0.081
-       H2a     0.120     0.059    -0.058     0.098     0.107
-       H2b     0.113     0.046    -0.078     0.072     0.091
-        C3    -0.176     0.013     0.801     0.122     0.165
-       H3a     0.115     0.043    -0.116     0.078     0.110
-        C4    -0.181     0.010     0.767     0.102     0.181
-       H4a     0.125     0.053    -0.100     0.087     0.115
-        C5    -0.167     0.016     0.778     0.029     0.070
-       H5a     0.125     0.063    -0.088     0.106     0.115
-        C6    -0.170     0.098     1.325     0.415     0.391
-        H6     0.144     0.063    -0.038     0.075     0.117
-        C7    -0.182     0.103     1.301     0.387     0.372
-        C8    -0.178    -0.018     0.829     0.031     0.050
-       H8a     0.092     0.040    -0.120     0.054     0.088
-       H8b     0.105     0.057    -0.081     0.091     0.104
-        C9    -0.165     0.014     0.824     0.090     0.211
-       H9a     0.127     0.064    -0.094     0.110     0.113
-       C10    -0.186     0.008     0.784     0.097     0.192
-      H10a     0.126     0.049    -0.089     0.081     0.108
-       C11    -0.144     0.019     0.718     0.080     0.034
-       H11     0.112     0.052    -0.101     0.085     0.093
-       C12    -0.161    -0.007     0.844     0.101     0.123
-      H12a     0.098     0.057    -0.082     0.081     0.087
-      H12b     0.087     0.042    -0.114     0.054     0.081
+        O6    -0.036    -0.178    -1.354    -0.411    -0.543
+        O7    -0.238    -0.298    -1.251    -0.652    -0.667
+        H7     0.227     0.153     0.587     0.420     0.401
+        O8    -0.153    -0.264    -1.249    -0.609    -0.668
+        H8     0.241     0.222     0.592     0.441     0.432
+        O9    -0.131    -0.265    -1.258    -0.587    -0.631
+        H9     0.248     0.209     0.576     0.428     0.418
+       O10    -0.206    -0.321    -1.248    -0.643    -0.671
+       H10     0.225     0.154     0.605     0.432     0.410
+       O11    -0.063    -0.180    -1.353    -0.453    -0.490
+        C1    -0.152     0.024     0.721     0.078     0.045
+        H1     0.130     0.053    -0.089     0.093     0.102
+        C2    -0.195    -0.006     0.836     0.028     0.087
+       H2a     0.120     0.059    -0.058     0.107     0.106
+       H2b     0.113     0.046    -0.078     0.082     0.091
+        C3    -0.176     0.013     0.801     0.122     0.166
+       H3a     0.115     0.043    -0.116     0.080     0.111
+        C4    -0.181     0.010     0.767     0.097     0.188
+       H4a     0.125     0.053    -0.100     0.090     0.114
+        C5    -0.167     0.016     0.778     0.017     0.065
+       H5a     0.125     0.063    -0.088     0.112     0.116
+        C6    -0.170     0.098     1.325     0.395     0.392
+        H6     0.144     0.063    -0.038     0.081     0.118
+        C7    -0.182     0.103     1.301     0.408     0.363
+        C8    -0.178    -0.018     0.829    -0.023     0.051
+       H8a     0.092     0.040    -0.120     0.068     0.090
+       H8b     0.105     0.057    -0.081     0.105     0.103
+        C9    -0.165     0.014     0.824     0.068     0.222
+       H9a     0.127     0.064    -0.094     0.116     0.111
+       C10    -0.186     0.008     0.784     0.096     0.200
+      H10a     0.126     0.049    -0.089     0.084     0.107
+       C11    -0.144     0.019     0.718     0.071     0.022
+       H11     0.112     0.052    -0.101     0.090     0.095
+       C12    -0.161    -0.007     0.844     0.075     0.130
+      H12a     0.098     0.057    -0.082     0.090     0.086
+      H12b     0.087     0.042    -0.114     0.063     0.081
 Total number of electrons:
  Becke:     181.990404
  Hirshfeld: 181.994881
  TVFC:      181.986806
- MBIS:      181.989723
+ MBIS:      181.989649
  EMBIS:     181.991016
 [                Calculating Scattering Factors               ]
 [=============================================================] 100% 

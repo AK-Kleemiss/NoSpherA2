@@ -656,7 +656,8 @@ TEST(TshbJointTests, SaltedThakkarFillMatchesTheStreamedTable)
 	with.push_back("-tshb");
 	ASSERT_EQ(run.run(with), 0);
 	const std::string log = run.log();
-	EXPECT_NE(log.find("Spherical fill: 7 atom(s) go into the .tshb as Slater records"), std::string::npos) << log;
+	EXPECT_NE(log.find("WARNING: 7 atom(s) are NOT described by the SALTED model"), std::string::npos) << log;
+	EXPECT_NE(log.find("!!! atoms (charge): Co(+"), std::string::npos) << log;
 	EXPECT_NE(log.find("Wrote experimental.tshb: 49 atom(s), 7 of them spherical"), std::string::npos) << log;
 	EXPECT_FALSE(fs::exists(run.dir / "experimental.tscb"));
 	const tshb_block tshb(run.dir / "experimental.tshb");
@@ -782,10 +783,10 @@ TEST(TshbJointTests, SaltedSharedPart0AtomsAreFilledOnce)
 	}
 	const std::string& log = logs[0];
 	int n = 0;
-	for (size_t p = log.find("as Slater records"); p != std::string::npos; p = log.find("as Slater records", p + 1))
+	for (size_t p = log.find("NOT described by the SALTED model"); p != std::string::npos; p = log.find("NOT described by the SALTED model", p + 1))
 		n++;
 	EXPECT_EQ(n, 1) << log;
-	EXPECT_NE(log.find("Spherical fill: 2 atom(s) go into the .tshb as Slater records"), std::string::npos) << log;
+	EXPECT_NE(log.find("WARNING: 2 atom(s) are NOT described by the SALTED model"), std::string::npos) << log;
 	EXPECT_NE(log.find("Wrote experimental.tshb: 32 atom(s)"), std::string::npos) << log;
 	for (int i = 0; i < 3; i++)
 	{
@@ -838,7 +839,7 @@ TEST(TshbJointTests, AnOrbitalLessPartGoesInAsSphericalRecords)
 		EXPECT_EQ(run.log().find("-tshb: the table is written instead"), std::string::npos) << run.log();
 		fs::rename(run.dir / "experimental.tshb", run.dir / names[i]);
 	}
-	EXPECT_NE(run.log().find("Spherical fill: 25 atom(s) go into the .tshb as Slater records"), std::string::npos) << run.log();
+	EXPECT_EQ(run.log().find("NOT described by the SALTED model"), std::string::npos) << "no SALTED here, no banner\n" << run.log();
 	const tshb_block joint = tshb_block::read(run.dir / "joint.tshb");
 	EXPECT_EQ(joint.scatterer_size(), 50u);
 	EXPECT_TRUE(joint.is_complete());
@@ -1077,6 +1078,7 @@ static void density_following_shares(const std::string& scheme)
 	ASSERT_EQ(static_cast<int>(q.size()), w.get_ncen());
 	GridConfiguration config;
 	config.partition_type = scheme == "tfvc" ? PartitionType::TFVC : scheme == "mbis" ? PartitionType::MBIS : PartitionType::EMBIS;
+	config.balanced = true;
 	GridManager gm(config);
 	ivec atoms(w.get_ncen());
 	for (int a = 0; a < w.get_ncen(); a++) atoms[a] = a;
@@ -1091,16 +1093,16 @@ static void density_following_shares(const std::string& scheme)
 		GridData& G = gm.getGridData();
 		std::ostream none(nullptr);
 		const auto m = make_MBIS_vectors(w, G.helper_grids, G.helper_num_points_per_atom, false, none, {}, 1e-8);
-		//Anderson mixing reaches the same fixed point in fewer sweeps
+		//SQUAREM reaches the same fixed point; its stop is stricter, so it can take more sweeps where EM converges fast
 		int plain = 0, mixed = 0;
 		const auto m0 = make_MBIS_vectors(w, G.helper_grids, G.helper_num_points_per_atom, false, none, {}, 1e-8, &plain);
-		const auto m6 = make_MBIS_vectors(w, G.helper_grids, G.helper_num_points_per_atom, false, none, {}, 1e-8, &mixed, 6);
+		const auto m6 = make_MBIS_vectors(w, G.helper_grids, G.helper_num_points_per_atom, false, none, {}, 1e-8, &mixed, 1);
 		for (int a = 0; a < w.get_ncen(); a++)
 			for (int i = 0; i < static_cast<int>(m0[a].second.size()); i++) {
 				EXPECT_NEAR(m0[a].second[i], m6[a].second[i], 1e-6);
 				EXPECT_NEAR(m0[a].first[i], m6[a].first[i], 1e-6);
 			}
-		EXPECT_LT(mixed, plain);
+		EXPECT_LT(mixed, 2000);
 		const auto e = scheme == "embis" ? make_EMBIS_tensors(w, G.helper_grids, G.helper_num_points_per_atom, false, m, none, {}, 1e-8) : std::vector<std::pair<vec2, vec>>();
 		for (int a = 0; a < w.get_ncen(); a++) {
 			ref[a] = w.get_atom_charge(a);
@@ -1166,3 +1168,37 @@ TEST(XcwPartitionTests, TfvcShareKernelIsTheStandAloneOne)
 }
 TEST(XcwPartitionTests, MbisSharesFollowTheDensity) { density_following_shares("mbis"); }
 TEST(XcwPartitionTests, EmbisSharesFollowTheDensity) { density_following_shares("embis"); }
+
+//the acc 2 and 3 tables of a partition against its acc 5 table on alanine (def2-TZVP, -dmin 0.67): max |df| under a
+//bound of about 2.5 times the measured one, and acc 3 closer than acc 2
+static void tsc_grid_accuracy(const std::string& part, const double tol2, const double tol3)
+{
+	std::vector<std::string> args{ "-wfn", fixture("alanine_occ/alanine.owf.fchk"), "-cif", fixture("alanine_occ/alanine.cif"), "-dmin", "0.67", "-acc", "5", "-no_date", "-no_gpu" };
+	if (!part.empty()) args.push_back(part);
+	app_dir run("acc_" + (part.empty() ? std::string("hirsh") : part.substr(1)));
+	ASSERT_EQ(run.run(args), 0) << run.log();
+	const itsc_block ref(run.dir / "experimental.tscb");
+	ASSERT_TRUE(fs::remove(run.dir / "experimental.tscb"));
+	ASSERT_GT(ref.reflection_size(), 1000u);
+	double worst[2] = { 0, 0 };
+	for (int i = 0; i < 2; i++) {
+		args[7] = std::to_string(2 + i);
+		ASSERT_EQ(run.run(args), 0) << part << " acc " << args[7];
+		const itsc_block t(run.dir / "experimental.tscb");
+		ASSERT_TRUE(fs::remove(run.dir / "experimental.tscb"));
+		ASSERT_EQ(t.get_scatterers_string(), ref.get_scatterers_string());
+		ASSERT_EQ(t.reflection_size(), ref.reflection_size());
+		for (int a = 0; a < (int)ref.scatterer_size(); a++)
+			for (int r = 0; r < (int)ref.reflection_size(); r++)
+				worst[i] = std::max(worst[i], std::abs(t.get_sf_for_scatterer(a)[r] - ref.get_sf_for_scatterer(a)[r]));
+	}
+	std::cout << (part.empty() ? "hirsh" : part) << ": " << ref.reflection_size() << " reflections, max |df| acc 2 " << worst[0] << ", acc 3 " << worst[1] << std::endl;
+	EXPECT_LT(worst[0], tol2) << part;
+	EXPECT_LT(worst[1], tol3) << part;
+	EXPECT_LT(worst[1], worst[0]) << part;
+}
+TEST(TscGridAccuracyTests, HirshfeldAcc2And3) { tsc_grid_accuracy("", 1.5e-3, 1.5e-4); }
+TEST(TscGridAccuracyTests, BeckeAcc2And3) { tsc_grid_accuracy("-Becke", 6.5e-3, 2.5e-4); }
+TEST(TscGridAccuracyTests, TfvcAcc2And3) { tsc_grid_accuracy("-TFVC", 6.5e-3, 7e-4); }
+TEST(TscGridAccuracyTests, MbisAcc2And3) { tsc_grid_accuracy("-mbis", 5e-3, 8e-4); }
+TEST(TscGridAccuracyTests, EmbisAcc2And3) { tsc_grid_accuracy("-embis", 4e-3, 1e-3); }

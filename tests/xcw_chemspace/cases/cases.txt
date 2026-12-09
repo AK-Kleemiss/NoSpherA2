@@ -1,0 +1,10 @@
+# id kind lambda_rows extra_flags(comma separated, - for none)
+000_org_00 fit 5 -
+004_org_04 fit 5 -becke,-xcw_partition,ri
+022_spcl_02 fit 5 -tfvc
+031_centro_00 fit 5 -mbis
+041_tm_04_FeCl fit 5 -embis
+047_hv_00_AgCl_def2-svp ecp 2 -
+062_rad_O2 fit 5 -becke
+067_salt_NH4Cl fit 5 -tfvc
+075_z2_water_methanol fit 5 -mbis

@@ -1,8 +1,11 @@
 #include "pch.h"
 #include "ccsd_density.h"
 #include "convenience.h"
+#include "ci_rdm2.h"
+#include "td_density.h"
 
 #include <occ/core/util.h>
+#include <occ/dft/fxc.h>
 #include <occ/driver/method_parser.h>
 #include <occ/main/occ_scf.h>
 #include <toml++/toml.hpp>
@@ -142,8 +145,137 @@ CcsdDensityResult ccsd_density_from_occ_input(const std::string &toml_path, occ:
 	return local ? local_ccsd_natural_orbitals(scf, opts, log) : ccsd_natural_orbitals(scf, opts, log);
 }
 
+occ::qm::cc::CIResult ci_from_occ_input(const std::string &toml_path, occ::io::OccInput config, std::ostream &log)
+{
+	const std::string method = occ::util::to_lower_copy(config.method.name);
+	const auto input = toml::parse_file(toml_path);
+	const auto t = input["scf"];
+	occ::qm::cc::CIOptions o;
+	o.n_active = t["ci_active_orbitals"].value_or(o.n_active);
+	o.n_active_electrons = t["ci_active_electrons"].value_or(o.n_active_electrons);
+	o.n_internal = t["ci_internal"].value_or(o.n_internal);
+	o.nroots = t["ci_roots"].value_or(o.nroots);
+	o.root = t["ci_root"].value_or(o.root);
+	o.multiplicity = t["ci_multiplicity"].value_or(o.multiplicity);
+	o.tol = t["ci_tol"].value_or(o.tol);
+	o.max_memory_mb = t["ci_max_memory_mb"].value_or(static_cast<int64_t>(o.max_memory_mb));
+	if (method == "fci") {
+		o.n_internal = 0;
+		o.n_active = 0;
+		o.n_active_electrons = -1;
+	}
+	else
+		err_checkf(o.n_active > 0 && o.n_active_electrons >= 0, "method = \"casci\" needs ci_active_orbitals and ci_active_electrons in [scf]", log);
+	err_checkf(config.electronic.multiplicity == 1 && config.electronic.spinorbital_kind == occ::qm::SpinorbitalKind::Restricted,
+		"CASCI/FCI needs a closed-shell RHF reference (multiplicity = 1, not unrestricted); ci_multiplicity sets the states'", log);
+	config.method.name = "rhf";
+	config.method.ri_policy = occ::io::RIPolicy::None;
+	const occ::qm::Wavefunction scf = occ::main::run_scf_external(config, false);
+	occ::qm::cc::CIResult r;
+	try { r = occ::qm::cc::casci(scf, o); }
+	catch (const std::exception &e) { err_checkf(false, e.what(), log); }
+	log << "\n" << (method == "fci" ? "FCI" : "CASCI") << "(" << r.n_alpha + r.n_beta << "," << r.n_active << ") above " << r.n_internal
+		<< " internal orbitals, " << r.alpha_strings.size() * r.beta_strings.size() << " determinants, " << r.iterations << " Davidson iterations\n";
+	for (size_t k = 0; k < r.roots.size(); k++)
+		log << "  root " << k << ": E = " << std::fixed << std::setprecision(10) << r.roots[k].energy << " Eh, <S^2> = " << std::setprecision(6) << r.roots[k].s2
+			<< (static_cast<int>(k) == r.root ? "  (density)" : "") << "\n";
+	log << "  active natural occupations:";
+	for (int k = 0; k < r.n_active; k++) log << " " << std::setprecision(6) << r.occupations(r.n_internal + k);
+	log << "\n";
+	//the natural orbitals and the selected root's 2-RDM beside the toml, for -fba / -eli_family on the molden
+	std::filesystem::path base(toml_path);
+	base.replace_extension("");
+	const std::filesystem::path molden = base.string() + ".molden", side = base.string() + ".ci_rdm2";
+	occ::qm::Wavefunction(r.natural).save(molden.string());
+	CiRdm2 c;
+	const occ::qm::cc::CIRoot &sel = r.roots[r.root];
+	c.first = r.n_internal;
+	c.n = r.n_active;
+	c.g1[0].assign(sel.g1a.data(), sel.g1a.data() + sel.g1a.size());
+	c.g1[1].assign(sel.g1b.data(), sel.g1b.data() + sel.g1b.size());
+	c.G.assign(sel.G.data(), sel.G.data() + sel.G.size());
+	c.Gab.assign(sel.Gab.data(), sel.Gab.data() + sel.Gab.size());
+	err_checkf(write_ci_rdm2(side, c), "could not write " + side.string(), log);
+	log << "  natural orbitals in " << molden.filename().string() << ", the 2-RDM in " << side.filename().string() << "\n";
+	return r;
+}
+
+occ::qm::cc::TDResult td_from_occ_input(const std::string &toml_path, occ::io::OccInput config, std::ostream &log)
+{
+	const std::string method = occ::util::to_lower_copy(config.method.name);
+	const auto input = toml::parse_file(toml_path);
+	const auto t = input["scf"];
+	occ::qm::cc::TDOptions o;
+	o.nroots = t["td_roots"].value_or(o.nroots);
+	o.root = t["td_root"].value_or(o.root);
+	o.triplet = t["td_triplet"].value_or(o.triplet);
+	o.solver = occ::util::to_lower_copy(t["td_solver"].value_or(o.solver));
+	err_checkf(o.solver == "auto" || o.solver == "dense" || o.solver == "davidson", "td_solver must be auto, dense or davidson", log);
+	o.tda = method == "cis" || method == "tda";
+	const bool relaxed = t["td_relaxed"].value_or(false);
+	err_checkf(!relaxed || !o.triplet, "td_relaxed needs a singlet root (td_triplet = false)", log);
+	const std::string func = method == "cis" || method == "tdhf" ? "hf" : occ::util::to_lower_copy(t["td_functional"].value_or(std::string("hf")));
+	err_checkf(config.electronic.multiplicity == 1 && config.electronic.spinorbital_kind == occ::qm::SpinorbitalKind::Restricted,
+		"CIS/TDA/TD-DFT needs a closed-shell reference (multiplicity = 1, not unrestricted)", log);
+	config.method.name = func == "hf" ? "rhf" : func;
+	config.method.ri_policy = occ::io::RIPolicy::None;
+	const occ::qm::Wavefunction scf = occ::main::run_scf_external(config, false);
+	occ::qm::cc::TDResult r;
+	occ::qm::cc::TDKernel kernel;
+	occ::Mat dD;
+	int z_it = 0;
+	try {
+		kernel = occ::dft::td_kernel(func, scf.basis, config.method.dft_grid);
+		kernel.jfit = t["td_jfit"].value_or(std::string());
+		kernel.eri_store_mb = static_cast<size_t>(t["td_eri_store_mb"].value_or(static_cast<int64_t>(kernel.eri_store_mb)));
+		r = occ::qm::cc::tddft(scf, kernel, o);
+		dD = relaxed ? occ::qm::cc::td_relaxed_difference_density(scf, kernel, r.roots[r.root], 1e-9, &z_it)
+			: occ::Mat(scf.mo.C * occ::qm::cc::td_difference_density(r.roots[r.root], r.n_occ, r.n_occ + r.n_vir) * scf.mo.C.transpose());
+	}
+	catch (const std::exception &e) { err_checkf(false, e.what(), log); }
+	const occ::Mat Co = scf.mo.C.leftCols(r.n_occ), Cv = scf.mo.C.rightCols(r.n_vir), D0 = 2.0 * Co * Co.transpose();
+	//the relaxed density's natural orbitals: C^T S (D0 + dD) S C in the orthonormal MOs
+	if (relaxed) {
+		const occ::Mat SC = occ::qm::HartreeFock(scf.basis).compute_overlap_matrix() * scf.mo.C;
+		Eigen::SelfAdjointEigenSolver<occ::Mat> nat(SC.transpose() * (D0 + dD) * SC);
+		r.occupations = nat.eigenvalues().reverse();
+		r.natural.mo.C = scf.mo.C * nat.eigenvectors().rowwise().reverse();
+		r.natural.mo.occupation = 0.5 * r.occupations;
+		r.natural.mo.D = 0.5 * r.natural.mo.C * r.occupations.asDiagonal() * r.natural.mo.C.transpose();
+	}
+	log << "\n" << (o.tda ? "TDA" : "RPA") << " " << (o.triplet ? "triplet" : "singlet") << " excitations of " << func << " (" << r.n_occ << " x " << r.n_vir << " pairs, " << r.solver;
+	if (r.solver == "davidson") log << ": " << r.info.iterations << " iterations, " << r.info.products << " products";
+	log << "):\n";
+	for (size_t k = 0; k < r.roots.size(); k++)
+		log << "  root " << k << ": " << std::fixed << std::setprecision(8) << r.roots[k].omega << " Eh = " << std::setprecision(4) << r.roots[k].omega * 27.211386245988
+			<< " eV, f = " << std::setprecision(6) << r.roots[k].f << (static_cast<int>(k) == r.root ? "  (density)" : "") << "\n";
+	log << "  " << (relaxed ? "relaxed (Z-vector, " + std::to_string(z_it) + " CG iterations)" : std::string("unrelaxed")) << " density of root " << r.root << ", natural occupations either side of the ground state's gap: " << std::setprecision(6) << r.occupations(r.n_occ - 1) << " " << r.occupations(r.n_occ) << "\n";
+	//the natural orbitals and the root's transition and difference densities beside the toml
+	std::filesystem::path base(toml_path);
+	base.replace_extension("");
+	const std::filesystem::path molden = base.string() + ".molden", side = base.string() + ".td_dens";
+	occ::qm::Wavefunction(r.natural).save(molden.string());
+	const occ::qm::cc::TDRoot &sel = r.roots[r.root];
+	TdDensity td;
+	td.root = r.root;
+	td.omega = sel.omega;
+	td.mu = { sel.mu(0), sel.mu(1), sel.mu(2) };
+	td.C = r.natural.mo.C;
+	td.T = o.triplet ? occ::Mat::Zero(Co.rows(), Co.rows()) : occ::qm::cc::td_transition_density(sel, Co, Cv);
+	td.dD = dD;
+	td.D0 = D0;
+	err_checkf(write_td_density(side, td), "could not write " + side.string(), log);
+	log << "  natural orbitals in " << molden.filename().string() << ", the transition and difference densities in " << side.filename().string() << "\n";
+	return r;
+}
+
 occ::qm::Wavefunction wavefunction_from_occ_input(const std::string &toml_path, const occ::io::OccInput &config, std::ostream &log)
 {
+	const std::string method = occ::util::to_lower_copy(config.method.name);
+	if (method == "casci" || method == "fci")
+		return ci_from_occ_input(toml_path, config, log).natural;
+	if (method == "cis" || method == "tda" || method == "tdhf" || method == "tddft")
+		return td_from_occ_input(toml_path, config, log).natural;
 	const auto kind = occ::driver::parse_method_string(config.method.name).kind;
 	bool mpn_triples = false;
 	if (kind != occ::driver::MethodKind::MP2 && kind != occ::driver::MethodKind::CCSD && kind != occ::driver::MethodKind::CCSD_T &&

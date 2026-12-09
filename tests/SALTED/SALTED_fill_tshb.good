@@ -9,8 +9,7 @@ Please give credit and cite corresponding pieces!
 This Software is published with BSD-2 clause license.
 Reading:                                  "Co110.xyz" done!
 Number of atoms in Wavefunction file: 49 Number of MOs: 0
-WARNING: Not all species in the structure are known to the model. The following species are not known: Co F F F F F F 
-I will fill out these atoms using spherical Thakkar densities!
+WARNING: Not all species in the structure are known to the model. The following species are not known: Co F
 Using "model.salted" for the prediction
 Reading:                                  "Co110.cif" done!
 Generating hkl indices up to d=:              0.80... done!
@@ -88,8 +87,12 @@ Performing the remaining calculation of spherical atoms...
 Number of protons: 285
 Number of electrons: 0.0000
 Reading:                                  "Co110.cif" done!
-Spherical fill: 7 of 7 atom(s) given a fractional charge (-0.2056 to 0.6344).
-Spherical fill: 7 atom(s) go into the .tshb as Slater records
+!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+!!! WARNING: 7 atom(s) are NOT described by the SALTED model but by spherical (Thakkar) densities
+!!! their form factors are IAM quality; use a model that covers these elements and environments
+!!! atoms (charge): Co(+0.634) F21(-0.206) F22(-0.154) F23(-0.199) F11(-0.187) F12(-0.153)
+!!!       F13(-0.144)
+!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
 Wrote experimental.tshb: 49 atom(s), 7 of them spherical
 Writing tsc file...  ... done!
   (no table: experimental.tshb holds the fitted densities)
