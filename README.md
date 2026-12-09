@@ -47,14 +47,50 @@ If you already cloned it without submodules, update them manually:
 git submodule update --init --recursive
 ```
 
-#### Quick build
+### Quick build (recommended)
 
-After cloning, one command does everything below: it downloads micromamba into `.mambaenv`, installs CMake 3.x there, runs the bootstrap, then configures and builds the release preset for this machine. No CMake on the system is needed.
+After cloning, a single command builds NoSpherA2. No system CMake, compiler package or library install is needed: everything except git (and, on Windows, the Visual Studio C++ tools) is downloaded into `.mambaenv` inside the repository.
 
-- Windows: double-click `build.bat`, or run `build.bat` / `make`. Visual Studio or the Build Tools with "Desktop development with C++" must be installed; the script sets up the developer environment itself.
-- Linux and macOS: `./build.sh` or `make`. Needs `git` and `curl` or `wget`, plus the Xcode command-line tools on macOS.
+| System | Command | Needs |
+|---|---|---|
+| Windows x64 / ARM64 | double-click `build.bat`, or run `.\build.bat` in cmd or PowerShell | git; Visual Studio 2022/2026 or the Build Tools with "Desktop development with C++" |
+| Linux x86_64 / aarch64 | `./build.sh` | git, `curl` or `wget` |
+| macOS arm64 / x86_64 | `./build.sh` | git, `curl` or `wget`, Xcode command-line tools (`xcode-select --install`) |
+| any of the above, with GNU make | `make` | as above (`make` calls `build.ps1` on Windows, `build.sh` elsewhere) |
 
-A preset name as argument (`build.bat debug-windows`, `./build.sh debug-linux`, `make PRESET=debug-linux`) builds that preset instead. The binaries land in `build/<preset>/bin`. The steps below do the same by hand.
+What the script does, in order:
+
+1. initialises any submodule that is not checked out yet (checked-out ones are left where they are);
+2. downloads micromamba to `.mambaenv/bootstrap` and installs a pinned CMake 3.x into `.mambaenv/tools`;
+3. on Windows, finds Visual Studio with `vswhere` and loads its developer environment, so no Developer shell is needed;
+4. runs the dependency bootstrap (`cmake -P scripts/BootstrapMicromamba.cmake`: clang/lld, MKL or OpenBLAS, Rust and the other build dependencies; a CUDA or HIP toolkit if a matching GPU driver is found);
+5. configures and builds the release preset for this machine: `release-windows`, `release-windows-arm64`, `release-linux`, `release-macos-arm64` or `release-macos-x86_64`.
+
+The executable lands in `build/<preset>/bin` (`NoSpherA2.exe` on Windows, `NoSpherA2` elsewhere); the script prints the folder at the end.
+
+Running the script again is cheap: micromamba, CMake and the environments are reused (an environment is only updated when its `environment*.yaml` changed), and only changed sources are recompiled. To start from scratch, delete `build/<preset>` (and `.mambaenv` for a fresh toolchain).
+
+Any configure preset from `CMakePresets.json` can be given as argument, e.g. a debug build or one with the test suite:
+
+```sh
+./build.sh debug-linux
+./build.sh release-linux-tests          # then: ctest --preset release-linux-tests --output-on-failure
+.\build.bat release-windows-tests
+make PRESET=debug-macos-arm64
+```
+
+`build.bat` only starts `build.ps1` with `-ExecutionPolicy Bypass`; from PowerShell, `powershell -ExecutionPolicy Bypass -File build.ps1 [preset]` does the same.
+
+#### Troubleshooting the quick build
+
+- **"Could not add a CUDA toolkit; building without the GPU path"** (with a libmamba "Could not solve" message) is not an error: the NVIDIA driver is too old for the packaged CUDA toolkits, and NoSpherA2 is built for the CPU. Update the driver for the GPU path.
+- **"Could not find mktemp or powsershell to make temporary directory"** (featomic, Windows): fixed in the current master, which gives featomic a temporary folder in the build tree when neither `mktemp` nor PowerShell 7 (`pwsh`) is found. In an older checkout, update it, install PowerShell 7 (`winget install Microsoft.PowerShell`), or set `$env:RUNNER_TEMP = $env:TEMP` before running `build.bat`.
+- **"no Visual Studio C++ tools found"**: install the Build Tools with `winget install Microsoft.VisualStudio.2022.BuildTools --override "--add Microsoft.VisualStudio.Workload.VCTools --includeRecommended --passive"`.
+- **Downloads fail** behind a proxy: set `HTTPS_PROXY` (and `HTTP_PROXY`) before running the script; micromamba, CMake and cargo honour them.
+
+### Manual build
+
+The quick build runs the following steps; use them to control each stage, e.g. from an IDE.
 
 #### Prerequisites
 
