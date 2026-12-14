@@ -260,6 +260,8 @@ code outside the target writes `core/<folder>/<file>`. The root keeps the CLI fr
 
 ## Current Validation Notes
 
+As of 2026-12-14 (BITE 1cc7fa2, DUSK b1fd479), no NoSpherA2 source changed for the bump; results move in the last bits only. `ctest` on a CUDA `release-windows-tests` build reports **1504 passed, 0 failed, 12 skipped** (2 disabled) of 1518. See `UNIT_TESTS_STATUS.md`.
+
 As of 2026-12-07 (DUSK 527f4ab), NoSpherA2's AutoAux follows DUSK's and the paper's l range and ECP valence, and double hybrids are refused in `-occ` and `-eqc_method`. `ctest` on a CUDA `release-windows-tests` build reports **1504 passed, 0 failed, 12 skipped** (2 disabled) of 1518. See `UNIT_TESTS_STATUS.md`.
 
 As of 2026-12-03 (later, branch `interaction-dusk-d4-ce`), `-interaction_energy` and `-interaction_energies` fill E_pol from DUSK's CE polarisabilities in the analytic field of the fitted density and E_disp from DUSK's D4 (`-d4 <functional>`, default pbe); `ctest` on a CUDA `release-windows-tests` build reports **1504 passed, 0 failed, 12 skipped** (2 disabled) of 1518. See `UNIT_TESTS_STATUS.md`.
