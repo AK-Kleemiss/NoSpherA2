@@ -14,6 +14,8 @@
 #include "wfn_class.h"
 #include "basis_set.h"
 #include "citations.h"
+#include "tuning.h"
+#include <numeric>
 #include <nlohmann/json.hpp>
 #include <cstring>
 #include <filesystem>
@@ -48,6 +50,8 @@ SALTEDPredictor::SALTEDPredictor(WFN wavy_in, options& opt_in)
 	std::filesystem::path _path = opt_in.salted_model_dir;
 	SALTED_DIR = opt_in.salted_model_dir;
 	debug = opt_in.debug;
+	charge_correction = opt_in.salted_charge_correction;
+	input_wavy = wavy_in;
 
 	if (opt_in.salted_model_dir.empty() && opt_in.coef_file != "") {
 		std::cout << "Using density coefficients found in: " << opt_in.coef_file << std::endl;
@@ -209,6 +213,7 @@ void SALTEDPredictor::estimate_fill_charges(const WFN& wavy_in, const std::vecto
 			filled_eeq_charge = 0.0;
 			applied_fill_charge = 0.0;
 			opt_in.spherical_fill_charges.clear();
+			fill_records.clear();
 			for (int a = 0; a < ncen_in; a++)
 			{
 				if (!use_thakkar[a]) continue;
@@ -228,6 +233,7 @@ void SALTEDPredictor::estimate_fill_charges(const WFN& wavy_in, const std::vecto
 					wavy_in.get_atom_coordinate(a, 1),
 					wavy_in.get_atom_coordinate(a, 2),
 					qf});
+				fill_records.push_back(opt_in.spherical_fill_charges.back());
 			}
 		}
 		catch (const std::exception &e)
@@ -266,6 +272,36 @@ static ivec map_atoms(const WFN& full, const WFN& part)
 	return idx;
 }
 
+void SALTEDPredictor::set_charge_scope(const vec& weight_of_input)
+{
+	err_checkf((int)weight_of_input.size() == input_wavy.get_ncen(), "Charge scope: weights for " + std::to_string(weight_of_input.size())
+		+ " of " + std::to_string(input_wavy.get_ncen()) + " atoms", std::cout);
+	const ivec idx = map_atoms(input_wavy, wavy);
+	charge_weight.assign(wavy.get_ncen(), 0.0);
+	scope_fill_charge = 0.0;
+	double predicted = 0.0;
+	for (int a = 0; a < input_wavy.get_ncen(); a++)
+	{
+		if (weight_of_input[a] == 0.0) continue;
+		if (idx[a] >= 0)
+		{
+			charge_weight[idx[a]] = weight_of_input[a];
+			predicted += weight_of_input[a];
+			continue;
+		}
+		//a filled atom: its record holds the input's own coordinates
+		for (const auto& r : fill_records)
+			if (r[0] == input_wavy.get_atom_coordinate(a, 0) && r[1] == input_wavy.get_atom_coordinate(a, 1) && r[2] == input_wavy.get_atom_coordinate(a, 2))
+				scope_fill_charge += weight_of_input[a] * r[3];
+	}
+	//no predicted atom in the asymmetric unit: nothing of the prediction reaches the table, the whole structure is corrected
+	if (predicted == 0.0)
+	{
+		charge_weight.clear();
+		scope_fill_charge = 0.0;
+	}
+}
+
 // Each atom's first coefficient in the auxiliary basis, as the density evaluation indexes it; one entry past the end.
 static ivec coef_offsets(const WFN& w)
 {
@@ -289,6 +325,7 @@ void SALTEDPredictor::build_merged(const WFN& wavy_in, options& opt_in, const pa
 		sub_opt.salted_model_dir = model;
 		sub_opt.needs_Thakkar_fill = false;
 		sub_opt.spherical_fill_charges.clear();
+		sub_opt.salted_charge_correction = false;   // the stitched density is corrected once
 		auto sub = std::make_unique<SALTEDPredictor>(wavy_in, sub_opt);
 		if (!sub->basis_set_loaded())
 			load_basis_into_WFN(sub->wavy, sub->get_model_basis());
@@ -970,7 +1007,7 @@ void calculateConjugate(SALTEDDescriptors& v2)
 	}
 }
 
-void SALTEDPredictor::setup_atomic_environment()
+std::vector<int32_t> SALTEDPredictor::collect_centres()
 {
 	SALTED_Utils::set_lmax_nmax(lmax, nmax, *get_model_basis(), config.species);
 
@@ -993,6 +1030,17 @@ void SALTEDPredictor::setup_atomic_environment()
 	}
 	// The atoms featomic makes a descriptor centre of; counted here, from the same symbols, so the two cannot disagree
 	natoms = static_cast<int>(atomic_symbols.size());
+	for (int i = 0; i < natoms; i++)
+	{
+		atom_idx[atomic_symbols[i]].push_back(i);
+		natom_dict[atomic_symbols[i]] += 1;
+	}
+	return sel;
+}
+
+void SALTEDPredictor::setup_atomic_environment()
+{
+	std::vector<int32_t> sel = collect_centres();
 
 	// Print all Atomic symbols
 	if (debug)
@@ -1004,13 +1052,6 @@ void SALTEDPredictor::setup_atomic_environment()
 		}
 		std::cout << std::endl;
 	}
-
-	for (int i = 0; i < natoms; i++)
-	{
-		atom_idx[atomic_symbols[i]].push_back(i);
-		natom_dict[atomic_symbols[i]] += 1;
-	}
-
 
 	SALTED_Utils::FeatomicHyperParameters hp{
 		.cutoff_radius = config.rcut1,
@@ -1030,9 +1071,56 @@ void SALTEDPredictor::setup_atomic_environment()
 		}
 	};
 
+	// featomic's memory grows with every atom of the system it is handed, not only with the selected
+	// samples (a 241k-atom system died on one 256 GiB allocation with 8192 centres selected), so a
+	// selection on a large system hands it only the atoms within the descriptor cutoff of its centres,
+	// which is the whole environment the expansion sees (positions and cutoffs in Angstrom)
+	featomic::SimpleSystem local_system;
+	const featomic::SimpleSystem* sys = &featomic_system;
+	if (!sel.empty() && featomic_system.size() > 5000 && featomic_system.size() > 4 * sel.size())
+	{
+		const double rc = std::max(config.rcut1, config.rcut2) + 0.01;
+		const double rc2 = rc * rc;
+		const double* pos = featomic_system.positions();
+		const int32_t* typ = featomic_system.types();
+		const int n = static_cast<int>(featomic_system.size());
+		double lo[3] = { DBL_MAX, DBL_MAX, DBL_MAX };
+		for (int i = 0; i < n; i++)
+			for (int d = 0; d < 3; d++) lo[d] = std::min(lo[d], pos[3 * i + d]);
+		auto key = [&](const double* p, const int ox = 0, const int oy = 0, const int oz = 0) {
+			return (((long long)((p[0] - lo[0]) / rc) + ox) << 42) | (((long long)((p[1] - lo[1]) / rc) + oy) << 21) | ((long long)((p[2] - lo[2]) / rc) + oz);
+		};
+		std::unordered_map<long long, ivec> grid;
+		for (int i = 0; i < n; i++) grid[key(pos + 3 * i)].push_back(i);
+		std::vector<char> keep(n, 0);
+		for (const int32_t s : sel)
+			for (int ox = -1; ox <= 1; ox++)
+				for (int oy = -1; oy <= 1; oy++)
+					for (int oz = -1; oz <= 1; oz++)
+					{
+						const auto it = grid.find(key(pos + 3 * s, ox, oy, oz));
+						if (it == grid.end()) continue;
+						for (const int j : it->second)
+						{
+							if (keep[j]) continue;
+							const double dx = pos[3 * j] - pos[3 * s], dy = pos[3 * j + 1] - pos[3 * s + 1], dz = pos[3 * j + 2] - pos[3 * s + 2];
+							if (dx * dx + dy * dy + dz * dz <= rc2) keep[j] = 1;
+						}
+					}
+		ivec to_local(n, -1);
+		for (int i = 0; i < n; i++)
+			if (keep[i])
+			{
+				to_local[i] = static_cast<int>(local_system.size());
+				local_system.add_atom(typ[i], { pos[3 * i], pos[3 * i + 1], pos[3 * i + 2] });
+			}
+		for (int32_t& s : sel) s = to_local[s];
+		sys = &local_system;
+	}
+
 	// RASCALINE (Generate descriptors)
 	const auto _t_desc = std::chrono::steady_clock::now();
-	v1 = SALTED_Utils::calculate_SALTED_descriptors(featomic_system, hp, sel);
+	v1 = SALTED_Utils::calculate_SALTED_descriptors(*sys, hp, sel);
 
 	if ((config.nrad2 != config.nrad1) || (config.nang2 != config.nang1) || (config.sig2 != config.sig1) || (config.rcut2 != config.rcut1) || (config.neighspe2 != config.neighspe1))
 	{
@@ -1041,7 +1129,7 @@ void SALTEDPredictor::setup_atomic_environment()
 		hp.atomic_gaussian_width = config.sig2;
 		hp.cutoff_radius = config.rcut2;
 		hp.neighspe = config.neighspe2;
-		v2 = SALTED_Utils::calculate_SALTED_descriptors(featomic_system, hp, sel);
+		v2 = SALTED_Utils::calculate_SALTED_descriptors(*sys, hp, sel);
 	}
 	else
 	{
@@ -1336,7 +1424,8 @@ vec SALTEDPredictor::predict()
 		psi_nm[spe_idx].resize(lmax[config.species[spe_idx]] + 1);
 	// The only quantity that crosses lambda: set at lam = 0, reused above it when zeta != 1
 	std::vector<dMatrix2> kernell0(config.species.size());
-	env_score.assign(wavy.get_ncen(), -1.0);
+	//chunked predictions accumulate their centres' scores into one vector
+	if ((int)env_score.size() != wavy.get_ncen()) env_score.assign(wavy.get_ncen(), -1.0);
 	// One output buffer for every lambda, sized for the largest: a fresh one per lambda is a serial
 	// zero fill of all of it, and the sparse equicomb writes every element it returns
 	vec p;
@@ -1800,7 +1889,7 @@ vec SALTEDPredictor::gen_SALTED_densities()
 	using namespace std;
 	citations::cite(citations::Method::SALTED, std::cout);
 	if (!sub_models.empty())
-		return merge_predictions();
+		return correct_charge(merge_predictions());
 	if (coef_file != "")
 	{
 		vec coefs{};
@@ -1818,6 +1907,43 @@ vec SALTEDPredictor::gen_SALTED_densities()
 	_time_point start;
 	if (debug)
 		start = get_time();
+
+	// featomic and the per-lambda features hold every centre at once, of order 1 MB per centre for a typical
+	// model (a 237k-atom structure asked featomic for 256 GiB): beyond the chunk size the centres are predicted
+	// in slices, each against the whole structure as environment, and scattered into one coefficient vector
+	int chunk = 8192;
+	if (const char* ck = tuning("NOS_SALTED_CHUNK")) chunk = std::stoi(ck);
+	const int n_want = centres.empty() ? wavy.get_ncen() : (int)centres.size();
+	if (chunk > 0 && n_want > chunk && !score_only)
+	{
+		const ivec want = std::move(centres);
+		ivec all;
+		if (want.empty()) { all.resize(wavy.get_ncen()); std::iota(all.begin(), all.end(), 0); }
+		const ivec& src = want.empty() ? all : want;
+		const ivec off = coef_offsets(wavy);
+		vec coefs(off.back(), 0.0);
+		const int n_chunks = (n_want + chunk - 1) / chunk;
+		std::cout << "Predicting " << n_want << " atoms in " << n_chunks << " chunks of up to " << chunk << std::endl;
+		// the model data of every species any chunk holds, before the chunks narrow atom_idx
+		centres = want;
+		collect_centres();
+		read_model_data();
+		for (int c0 = 0; c0 < n_want; c0 += chunk)
+		{
+			centres.assign(src.begin() + c0, src.begin() + std::min(n_want, c0 + chunk));
+			setup_atomic_environment();
+			const vec part = predict();
+			for (int r = 0, i = 0; r < (int)centres.size(); r++)
+			{
+				const int a = centres[r], n = off[a + 1] - off[a];
+				std::copy(part.begin() + i, part.begin() + i + n, coefs.begin() + off[a]);
+				i += n;
+			}
+		}
+		centres = want;
+		shrink_intermediate_vectors();
+		return centres.empty() ? correct_charge(std::move(coefs)) : coefs;
+	}
 
 	setup_atomic_environment();
 
@@ -1840,6 +1966,41 @@ vec SALTEDPredictor::gen_SALTED_densities()
 		coefs.swap(full);
 	}
 	shrink_intermediate_vectors();
+	return centres.empty() && !score_only ? correct_charge(std::move(coefs)) : coefs;
+}
+
+vec SALTEDPredictor::correct_charge(vec coefs)
+{
+	if (!charge_correction) return coefs;
+	//a caller that loads the basis after predicting finds it loaded
+	if (!bbasis_set_loaded && aux_density_table(wavy.get_atoms()).n_coef != (int)coefs.size())
+	{
+		load_basis_into_WFN(wavy, get_model_basis());
+		bbasis_set_loaded = true;
+	}
+	//the filled atoms are gone from wavy and carry Z - q_f, so the predicted ones take the rest of the net charge
+	//a crystal (set_charge_scope): the asymmetric unit, each atom by its site weight; else the whole structure
+	const bool scoped = !charge_weight.empty();
+	const double fill = scoped ? scope_fill_charge : applied_fill_charge;
+	double n = fill - wavy.get_charge(), formula = 0.0;
+	for (int a = 0; a < wavy.get_ncen(); a++)
+	{
+		const double w = scoped ? charge_weight[a] : 1.0;
+		n += w * (wavy.get_atom_charge(a) - wavy.get_atom_ECP_electrons(a));
+		formula += w;
+	}
+	const double dn = SALTED_Utils::population_charge_correction(wavy.get_atoms(), coefs, n, scoped ? &charge_weight : nullptr);
+	std::cout << "SALTED charge correction: " << std::fixed << std::setprecision(4) << n - dn << " -> " << n << " electrons on ";
+	if (scoped)
+		std::cout << "the asymmetric unit (" << std::setprecision(2) << formula << std::setprecision(4) << " atoms by site weight, its "
+				  << wavy.get_ncen() << "-atom cluster shifted alike";
+	else
+		std::cout << wavy.get_ncen() << " atoms (";
+	std::cout << std::showpos << (scoped ? "; " : "") << dn;
+	if (fill != 0.0) std::cout << ", of which " << fill << " from the spherically filled atoms";
+	std::cout << std::noshowpos << ")" << std::endl;
+	if (std::abs(dn - fill) > 0.5)
+		std::cout << "WARNING: the prediction misses the electron count by more than 0.5 e; check the charge (-charge) and whether the model covers this structure" << std::endl;
 	return coefs;
 }
 

@@ -34,33 +34,34 @@ Descriptor sets identical: sharing one copy
 [#############################################################] 100% 
 [              Calculating descriptors for l = 5              ]
 [#############################################################] 100% 
+SALTED charge correction: 88.2483 -> 87.5751 electrons on the asymmetric unit (23.00 atoms by site weight, its 23-atom cluster shifted alike; -0.6732, of which -0.4249 from the spherically filled atoms)
                                            ... done!
 Table of Charges in electrons
        Atom      ML
-       O11    -0.644
-       N11    -0.890
-       N12    -1.049
-       N13    -0.867
-       C11     0.294
-       C12     0.263
-       C13     0.280
-       C14     0.390
-       C15     0.276
-       C16     0.275
-       C17     0.280
-       C18     0.278
-       H11     0.173
-       H13     0.194
-      H15a     0.031
-      H15b     0.048
-      H16a     0.045
-      H16b     0.062
-      H17a     0.028
-      H17b     0.026
-      H18a     0.113
-      H18b     0.072
-      H18c     0.073
-Total number of analytical Electrons: 88.2483
+       O11    -0.578
+       N11    -0.829
+       N12    -0.988
+       N13    -0.807
+       C11     0.337
+       C12     0.307
+       C13     0.324
+       C14     0.433
+       C15     0.320
+       C16     0.319
+       C17     0.324
+       C18     0.322
+       H11     0.179
+       H13     0.200
+      H15a     0.038
+      H15b     0.055
+      H16a     0.052
+      H16b     0.069
+      H17a     0.036
+      H17b     0.034
+      H18a     0.119
+      H18b     0.079
+      H18c     0.080
+Total number of analytical Electrons: 87.5751
 23 atom(s) go into the .tshb, no table
                                           ... done!
 Performing the remaining calculation of spherical atoms...
@@ -94,33 +95,34 @@ Descriptor sets identical: sharing one copy
 [#############################################################] 100% 
 [              Calculating descriptors for l = 5              ]
 [#############################################################] 100% 
+SALTED charge correction: 88.3723 -> 87.5647 electrons on the asymmetric unit (23.00 atoms by site weight, its 23-atom cluster shifted alike; -0.8075, of which -0.4353 from the spherically filled atoms)
                                            ... done!
 Table of Charges in electrons
        Atom      ML
-       O21    -0.643
-       N21    -0.889
-       N22    -1.048
-       N23    -0.885
-       C21     0.292
-       C22     0.261
-       C23     0.272
-       C24     0.391
-       C25     0.270
-       C26     0.270
-       C27     0.284
-       C28     0.281
-       H21     0.173
-       H23     0.193
-      H25a     0.054
-      H25b     0.024
-      H26a     0.047
-      H26b     0.028
-      H27a     0.017
-      H27b     0.016
-      H28a     0.075
-      H28b     0.077
-      H28c     0.067
-Total number of analytical Electrons: 88.3723
+       O21    -0.564
+       N21    -0.817
+       N22    -0.974
+       N23    -0.813
+       C21     0.345
+       C22     0.313
+       C23     0.324
+       C24     0.442
+       C25     0.322
+       C26     0.322
+       C27     0.336
+       C28     0.333
+       H21     0.181
+       H23     0.200
+      H25a     0.062
+      H25b     0.033
+      H26a     0.056
+      H26b     0.037
+      H27a     0.026
+      H27b     0.025
+      H28a     0.084
+      H28b     0.086
+      H28c     0.076
+Total number of analytical Electrons: 87.5647
 23 atom(s) go into the .tshb, no table
                                           ... done!
 Performing the remaining calculation of spherical atoms...

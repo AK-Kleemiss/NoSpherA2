@@ -443,6 +443,7 @@ public:
 	void set_coordinate(const unsigned int& axis, const double& value);
 	const d3 get_pos() const { return { x,y,z }; };
 	void set_frac_coords(const d3& frac);
+	const d3& get_frac_coords() const { return frac_coords; };
 	std::string get_label() const { return label; };
 	int get_nr() const { return nr; };
 	void set_label(const std::string& l) { label = l; };

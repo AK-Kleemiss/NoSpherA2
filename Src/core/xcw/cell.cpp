@@ -535,7 +535,17 @@ ivec cell::choose_kept_operations(const std::vector<asym_atom>& asym_atoms, cons
 			if (std::includes(subgroups[coset_subgroup].begin(), subgroups[coset_subgroup].end(), subgroups[kept_subgroup].begin(), subgroups[kept_subgroup].end()))
 				pairs.push_back({ static_cast<double>(num_classes) * class_count(subgroups[kept_subgroup]) / class_count(subgroups[coset_subgroup]), coset_subgroup, kept_subgroup });
 	std::sort(pairs.begin(), pairs.end());
-	// Fewest classes, then most inversion partners, then fewest operations; first every applied operation stays out, then only those whose powers are all applied, then none
+	// A kept set is valid if its sym_facts count every position once and none is zero
+	std::set<ivec> seen;
+	auto valid = [&](const ivec& kept) {
+		std::string failed;
+		const vec weights = position_count_weights(asym_atoms, kept, num_sym_ops, failed);
+		bool nonzero = !weights.empty();
+		for (int atom = 0; atom < weights.size(); atom++) nonzero = nonzero && std::abs(weights[atom]) > 1e-6;
+		return nonzero;
+		};
+	// Kept sets ranked by fewest classes, then most inversion partners, then fewest operations; first every applied operation stays out,
+	// then only those whose powers are all applied, then none. The first valid one is kept, all operations if none is
 	bvec forbidden(num_sym_ops, false);
 	for (int op = 0; op < applied_symmetry.size(); op++) forbidden[applied_symmetry[op]] = true;
 	for (int attempt = 0; attempt < 3; attempt++) {
@@ -546,31 +556,42 @@ ivec cell::choose_kept_operations(const std::vector<asym_atom>& asym_atoms, cons
 					forbidden[op] = applied[power];
 		}
 		if (attempt == 2) forbidden.assign(num_sym_ops, false);
-		ivec best_kept;
-		int best_cost = num_classes + 1, best_partners = -1;
-		for (int pair = 0; pair < pairs.size(); pair++) {
+		ivec2 candidates;
+		std::set<std::tuple<int, int, int, int>> ranked;
+		// Hands out, best first, the kept sets found so far that no pair with a lowest cost of at least below can beat
+		auto first_valid = [&](const double below) {
+			while (!ranked.empty() && std::get<0>(*ranked.begin()) < below - 1e-9) {
+				const int candidate = std::get<3>(*ranked.begin());
+				ranked.erase(ranked.begin());
+				if (valid(candidates[candidate])) return candidates[candidate];
+			}
+			return ivec();
+			};
+		ivec chosen;
+		for (int pair = 0; pair < pairs.size() && chosen.empty(); pair++) {
 			const auto& [lowest_cost, coset_subgroup, kept_subgroup] = pairs[pair];
-			if (lowest_cost > best_cost + 1e-9) break;
+			chosen = first_valid(lowest_cost);
 			bool deletes_none = true;
 			for (int op = 0; op < subgroups[kept_subgroup].size(); op++)
 				deletes_none = deletes_none && !forbidden[subgroups[kept_subgroup][op]];
-			if (!deletes_none || !families_fit(product, subgroups[coset_subgroup], subgroups[kept_subgroup], lands_in_model)) continue;
+			if (!chosen.empty() || !deletes_none || !families_fit(product, subgroups[coset_subgroup], subgroups[kept_subgroup], lands_in_model)) continue;
 			const ivec kept = cheapest_kept_set(product, rotation_class, identity, subgroups[coset_subgroup], subgroups[kept_subgroup], forbidden);
-			if (kept.empty()) continue;
-			const int cost = class_count(kept), partners = inversion_partners(kept);
-			if (cost < best_cost || (cost == best_cost && (partners > best_partners || (partners == best_partners && kept.size() < best_kept.size())))) {
-				best_kept = kept;
-				best_cost = cost;
-				best_partners = partners;
-			}
+			if (kept.empty() || !seen.insert(kept).second) continue;
+			ranked.insert({ class_count(kept), -inversion_partners(kept), static_cast<int>(kept.size()), static_cast<int>(candidates.size()) });
+			candidates.push_back(kept);
 		}
-		if (best_kept.empty()) continue;
+		if (chosen.empty()) chosen = first_valid(std::numeric_limits<double>::infinity());
+		if (chosen.empty()) continue;
 		if (attempt > 0)
-			std::cout << "No kept symmetry operations count every position once with all applied operations deleted, some of them stay in the sum\n";
-		return best_kept;
+			std::cout << "No kept symmetry operations give nonzero sym_facts counting every position once with all applied operations deleted, some of them stay in the sum\n";
+		return chosen;
 	}
-	err_checkf(false, "No kept symmetry operations count every position once", std::cout);
-	return {};
+	ivec all_operations(num_sym_ops);
+	std::iota(all_operations.begin(), all_operations.end(), 0);
+	if (!seen.insert(all_operations).second || !valid(all_operations))
+		throw std::runtime_error("A valid crystallographic model of the unit cell cannot be produced from the given species. Please check that symmetry operations are applied correctly.");
+	std::cout << "No subgroup of the symmetry operations gives nonzero sym_facts counting every position once, all operations stay in the sum\n";
+	return all_operations;
 }
 
 // Deletes every operation not in kept and enlarges hkl by the kept rotations, the entries the grid integrates; applied_symmetry
@@ -858,7 +879,19 @@ ivec cell::apply_grown(const hkl_list& hkl, hkl_list& hkl_enlarged, std::vector<
 
 // The structure factor is right if the sym_facts of all atoms a kept operation puts on a position add up to 1 there
 void cell::set_sym_fact_from_position_counts(std::vector<asym_atom>& asym_atoms, const int operations_before_deletion) {
-	const int kept_operations = static_cast<int>(sym[0][0].size());
+	ivec kept(sym[0][0].size());
+	std::iota(kept.begin(), kept.end(), 0);
+	std::string failed;
+	const vec weights = position_count_weights(asym_atoms, kept, operations_before_deletion, failed);
+	err_checkf(failed.empty(), failed, std::cout);
+	for (int atom = 0; atom < asym_atoms.size(); atom++)
+		asym_atoms[atom].sym_fact = weights[atom];
+}
+
+vec cell::position_count_weights(const std::vector<asym_atom>& asym_atoms, const ivec& ops, const int operations_before_deletion, std::string& failed) {
+	vec weights(asym_atoms.size());
+	for (int atom = 0; atom < asym_atoms.size(); atom++)
+		weights[atom] = asym_atoms[atom].sym_fact;
 	for (int parent_idx = 0; parent_idx < asym_atoms.size(); parent_idx++) {
 		if (asym_atoms[parent_idx].grown) {
 			continue;
@@ -875,8 +908,8 @@ void cell::set_sym_fact_from_position_counts(std::vector<asym_atom>& asym_atoms,
 		ivec2 landings_per_position;
 		for (int member = 0; member < family.size(); member++) {
 			const asym_atom& atom = asym_atoms[family[member]];
-			for (int sym_op = 0; sym_op < kept_operations; sym_op++) {
-				const vec image = apply_symmetry({ atom.frac_pos[0], atom.frac_pos[1], atom.frac_pos[2] }, sym_op);
+			for (int op = 0; op < ops.size(); op++) {
+				const vec image = apply_symmetry({ atom.frac_pos[0], atom.frac_pos[1], atom.frac_pos[2] }, ops[op]);
 				int position_idx = 0;
 				while (position_idx < positions.size() && !check_special(positions[position_idx], image, 1e-2)) {
 					position_idx++;
@@ -889,8 +922,10 @@ void cell::set_sym_fact_from_position_counts(std::vector<asym_atom>& asym_atoms,
 			}
 		}
 		// All operations together put the asymmetric atom on (all operations / operations leaving it in place) positions
-		err_checkf(positions.size() * asym_atoms[parent_idx].cryst_mult == operations_before_deletion,
-			"The kept symmetry operations do not reach every position of atom " + asym_atoms[parent_idx].label, std::cout);
+		if (positions.size() * asym_atoms[parent_idx].cryst_mult != operations_before_deletion) {
+			failed = "The kept symmetry operations do not reach every position of atom " + asym_atoms[parent_idx].label;
+			return {};
+		}
 		// One condition per position: the weights of all members landing there add up to 1
 		Eigen::MatrixXd landing_counts(positions.size(), family.size());
 		for (int position_idx = 0; position_idx < positions.size(); position_idx++) {
@@ -900,13 +935,15 @@ void cell::set_sym_fact_from_position_counts(std::vector<asym_atom>& asym_atoms,
 		}
 		const Eigen::VectorXd one_per_position = Eigen::VectorXd::Ones(positions.size());
 		// When several weightings fulfil the conditions, the minimum norm solution shares the weight evenly between members
-		const Eigen::VectorXd weights = landing_counts.completeOrthogonalDecomposition().solve(one_per_position);
-		const double largest_deviation = (landing_counts * weights - one_per_position).cwiseAbs().maxCoeff();
-		err_checkf(largest_deviation < 1e-8, "No sym_facts count every position of atom " + asym_atoms[parent_idx].label + " exactly once under the kept symmetry operations", std::cout);
-		for (int member = 0; member < family.size(); member++) {
-			asym_atoms[family[member]].sym_fact = weights[member];
+		const Eigen::VectorXd solution = landing_counts.completeOrthogonalDecomposition().solve(one_per_position);
+		if ((landing_counts * solution - one_per_position).cwiseAbs().maxCoeff() >= 1e-8) {
+			failed = "No sym_facts count every position of atom " + asym_atoms[parent_idx].label + " exactly once under the kept symmetry operations";
+			return {};
 		}
+		for (int member = 0; member < family.size(); member++)
+			weights[family[member]] = solution[member];
 	}
+	return weights;
 }
 
 int cell::equal_to_concatenation(const int op_a, const int op_b) {

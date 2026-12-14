@@ -508,8 +508,9 @@ namespace NoSpherA2UnitTests
 		EXPECT_LT(cell_coverage_error(sym0, trans0, cl, asym), 1e-12);
 	}
 
-	// I-4, C1 grown by 2z and -4: the kept -4^3 makes the -4 image redundant, only weights 1, 1, 0 count every position once
-	TEST(CellMathIoTests, GrownI4barChainGivesTheRedundantImageNoWeight)
+	// I-4, C1 grown by 2z and -4: keeping -4^3 would leave the -4 image weight 0, so 2z stays with I and I.2z, and the
+	// pair C1, its 2z image shares the weight 1/2 each
+	TEST(CellMathIoTests, GrownI4barChainGivesNoImageZeroWeight)
 	{
 		const std::filesystem::path p = write_text("i4bar_chain.cif",
 			"data_t\n_cell_length_a 10.0\n_cell_length_b 10.0\n_cell_length_c 11.0\n"
@@ -527,12 +528,26 @@ namespace NoSpherA2UnitTests
 			make_xyz(cl, "c_4bar", 6, 0.2, -0.1, -0.3) };
 		const ivec applied = grow_and_project(cl, asym, xyz);
 		ASSERT_EQ(asym.size(), 3u);
-		EXPECT_EQ(applied, (ivec{ 1, 2, 5, 6 }));
+		EXPECT_EQ(applied, (ivec{ 2, 3, 6, 7 }));
 		EXPECT_EQ(cl.get_trans()[0].size(), 4u);
-		EXPECT_NEAR(asym[0].sym_fact, 1.0, 1e-12);
-		EXPECT_NEAR(asym[1].sym_fact, 1.0, 1e-12);
-		EXPECT_NEAR(asym[2].sym_fact, 0.0, 1e-12);
+		EXPECT_NEAR(asym[0].sym_fact, 0.5, 1e-12);
+		EXPECT_NEAR(asym[1].sym_fact, 0.5, 1e-12);
+		EXPECT_NEAR(asym[2].sym_fact, 1.0, 1e-12);
 		EXPECT_LT(cell_coverage_error(sym0, trans0, cl, asym), 1e-12);
+	}
+
+	// an atom whose multiplicity disagrees with the operations reaches too few positions under any kept set, all operations included
+	TEST(CellMathIoTests, NoValidKeptSetThrows)
+	{
+		cell cl = p1bar_cell();
+		std::vector<asym_atom> asym = { make_asym("C1", 6, { 0.1, 0.2, 0.3 }) };
+		std::vector<asym_atom> xyz = { make_xyz(cl, "x0", 6, 0.1, 0.2, 0.3), make_xyz(cl, "x1", 6, -0.1, -0.2, -0.3) };
+		cl.asym_unit_cryst_mult(asym);
+		cl.grow_asym_atoms(asym, xyz);
+		cl.resolve_internal_symmetry(asym);
+		asym[0].cryst_mult = 2;
+		hkl_list hkl = { { 1, 0, 0 } }, enlarged;
+		EXPECT_THROW(cl.apply_grown(hkl, enlarged, asym), std::runtime_error);
 	}
 
 	// I-4, C1 grown by 2z, -4 and I.-4, applied operations that do not form a group: 1 and I.2z put the four atoms on all eight positions once

@@ -11,7 +11,9 @@ namespace crystal_energies {
 	struct symop { ivec2 rot; vec trans; };
 	//w neighbours of A have this energy (A,B and its inverse image), contact: two atoms closer than the cutoff
 	struct pair { int A, B, op, w = 1; ivec n; double distance; bool contact = true; vec centroid_A, centroid_B, t; vec2 R; std::string symop; DensityFitting::Interaction_Energy E; };
-	struct job { std::filesystem::path cif, output; double cutoff = 3.8, lattice = 0.0; pathvec structures, coefficients; };
+	struct job { std::filesystem::path cif, output; double cutoff = 3.8, lattice = 0.0; pathvec structures, coefficients; std::vector<std::optional<int>> charges; };
+	//True and q set when s is a whole integer (-1, +2), the optional net charge after a molecule
+	bool read_charge(const std::string& s, int& q);
 	//M in e bohr, volume in bohr^3, Z molecules per cell, E = -2 pi |M|^2 / (3 V Z) Hartree per molecule
 	struct dipole { vec M; double volume = 0.0, E = 0.0; int Z = 0; };
 	//c' = D c for a density moved by the orthogonal matrix R, D in the m = -l..l order of the aux basis

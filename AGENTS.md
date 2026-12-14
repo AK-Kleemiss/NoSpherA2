@@ -329,6 +329,31 @@ As of 2026-12-03 (`-synthetic_sf`), a wavefunction and a CIF give a synthetic SH
 factors on the `-hkl_min_max` box) through `structure_factors` built on a given reflection list; four `SyntheticSf*` tests and
 `TomlIntegrationTests.SyntheticSf` are new. `ctest --preset release-windows -j 8` (HIP build, no device) reports **1557 passed,
 0 failed, 25 skipped** (2 disabled) of 1584. See `UNIT_TESTS_STATUS.md`.
+As of 2026-12-09 (grown models without zero weights, branch `Subgroup_projection`), `cell::choose_kept_operations` tests the
+D.L kept sets in the order of its ranking and keeps the first whose sym_facts count every position once with none zero, as
+`reference_weights` of the symmetry-weights notebook does; all operations are the fallback, and if they fail too it throws.
+`CellMathIoTests.GrownI4barChainGivesNoImageZeroWeight` (was `...GivesTheRedundantImageNoWeight`, weights 1, 1, 0) and
+`NoValidKeptSetThrows` are new. `ctest` on a CPU-only `release-windows-tests` build (MSVC 14.52 `cl`, `build/cl-cpu-tests`)
+reports **1553 passed, 0 failed, 25 skipped** (2 disabled) of 1580. See `UNIT_TESTS_STATUS.md`.
+
+As of 2026-12-08 (macromolecule properties, branch `macromol-properties`), the fitted-density cube goes through a cell list
+above 10000 atoms (bit-identical on ubiquitin, `-tune NOS_MACROMOL_CELLS` forces it below) and `-esp_farfield <r>` sums atoms
+beyond r bohr as net point charges in the surface ESP (ubiquitin extremes move by at most 4.5e-3 au at r = 16); two
+`DensitySourceTests` are new. `ctest --preset release-windows-tests -j 8` (CUDA build, GPU present) reports **1577 passed,
+1 failed, 16 skipped** (2 disabled) of 1594; the failure (`SaltedFchkEquicombTests.NearSymmetricSitesKeepTheNorm`, GPU
+equicomb, untouched here) passes rerun alone - device contention under -j 8. See `UNIT_TESTS_STATUS.md`.
+
+As of 2026-12-07 (charge correction scoped to the asymmetric unit), a table run with a CIF corrects the SALTED prediction to the electron count of the asymmetric unit (site weights 1 / multiplicity, filled atoms with their fill charge, per `-mtc` part) instead of the whole displayed cluster, whose net charge is unknown; one test is new and three goldens changed in the log line only. `ctest` on the `release-windows-tests` build reports **1578 passed, 0 failed, 14 skipped** (2 disabled) of 1594. See `UNIT_TESTS_STATUS.md`.
+
+As of 2026-12-03 (`salted-charge-correction` rebased onto master `d16ca416`: chemical-space CI, CI/TD densities through occ, balanced tsc grids, spherical fill of empty `-mtc` parts), `ctest --preset release-windows-tests -j 8` on a CUDA build (GPU present) reports **1577 passed, 0 failed, 14 skipped** (2 disabled) of 1593; the `SALTED_fill_tshb` and `SALTED_disorder_tshb` goldens, changed on both sides, pass. See `UNIT_TESTS_STATUS.md`.
+
+As of 2026-12-02 (interaction-energy charges), `-interaction_energy <A> [<qA>] <B> [<qB>]` and the `molecule <structure> [<charge>] [<coef.npy>]` lines of `-interaction_energies` take an optional net charge per molecule (0 for an .xyz without one), to which their SALTED prediction is now corrected; two tests are new. `ctest` on the `release-windows-tests` build reports **1515 passed, 0 failed, 12 skipped** (2 disabled) of 1529. See `UNIT_TESTS_STATUS.md`.
+
+As of 2026-12-01 (SALTED charge correction), every SALTED prediction is shifted in its l = 0 coefficients to the exact electron
+count (SALTED's `charge_correction: population`, without its wrong-sign shift of a negative population; `-no_salted_charge_correction`
+turns it off); seven `SaltedChargeCorrectionTests` and `TomlIntegrationTests.SaltedNoChargeCorrection` are new and four SALTED goldens were
+regenerated. `ctest` on the `release-windows-tests` build reports **1504 passed, 0 failed, 12 skipped** (2 disabled) of 1518. See
+`UNIT_TESTS_STATUS.md`.
 
 As of 2026-11-29 (CI-XCW prototype, production TD-DFT), XCW's coupling is pinned to occ's restricted (half) density for CI
 densities, `CI_XCW_solver` (no flag) fits CI weights at fixed orbitals and `fit_population` an excited-state population;

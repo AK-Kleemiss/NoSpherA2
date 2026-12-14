@@ -108,6 +108,7 @@ set_tests_properties(
 # Tests using tests/SALTED
 set_tests_properties(
     TomlIntegrationTests.SALTED
+    TomlIntegrationTests.SaltedNoChargeCorrection
     TomlIntegrationTests.SaltedFillTshb
     TomlIntegrationTests.SALTED_write_coefs
     TomlIntegrationTests.SALTED_coef_file
