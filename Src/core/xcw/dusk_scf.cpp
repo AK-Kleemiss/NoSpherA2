@@ -12,6 +12,12 @@ dusk::Matrix to_dusk(const dMatrix2& A) {
 	return M;
 }
 
+dMatrix2 from_dusk(const dusk::Matrix& A) {
+	dMatrix2 M(A.rows, A.cols);
+	std::copy(A.data(), A.data() + A.size(), M.data());
+	return M;
+}
+
 dMatrix2 half_density(const dusk::Wavefunction& w) {
 	const int n = static_cast<int>(w.nbf);
 	dMatrix2 D(n, n);
@@ -161,7 +167,8 @@ bool dusk_solver::run(const double lambda, dusk::Wavefunction& wfn, const bool u
 	scf.set_strength(index_, lambda);
 	if (use_guess) scf.set_guess(wfn);
 	const int evaluations = xcw->evaluations;
-	const dusk::Result r = scf.run();
+	last = scf.run();
+	const dusk::Result& r = last;
 	wfn = r.wfn;
 	const double E = r.energy - r.components.at("perturbation");
 	std::ostringstream s;
@@ -176,6 +183,10 @@ bool dusk_solver::run(const double lambda, dusk::Wavefunction& wfn, const bool u
 		writer_->log << "dusk: converged at the noise floor of the criterion: commutator " << std::scientific << std::setprecision(2) << r.criteria.commutator
 			<< ", orbital gradient " << r.criteria.gradient << ", density change RMS " << r.criteria.density_rms << " max " << r.criteria.density_max
 			<< std::defaultfloat << std::endl;
+	if (r.converged && wfn.unrestricted) {
+		const double sz = 0.5 * std::abs(wfn.nalpha - wfn.nbeta);
+		writer_->log << "<S^2>: expected " << std::fixed << std::setprecision(4) << sz * (sz + 1.0) << ", found " << r.s_squared << std::defaultfloat << std::endl;
+	}
 	writer_->v.lambda = lambda;
 	writer_->v.E_total = E;
 	writer_->v.quant = r.energy;

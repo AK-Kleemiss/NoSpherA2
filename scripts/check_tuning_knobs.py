@@ -2,7 +2,7 @@
 """Check that docs/wiki/Tuning-Knobs.md lists every -tune knob the sources read, and nothing else.
 
 A knob is a literal name passed to tuning() or to one of its wrappers (tuning_double in basin_integration.cpp,
-read_threshold in rgbi.cpp, nao_knob in nao.cpp). A knob read through a variable or a
+read_threshold in rgbi.cpp, nao_knob in nao.cpp, knob in AtomGrid.cpp). A knob read through a variable or a
 new wrapper is invisible here: add the wrapper to CALL. It also checks that the table -tune list prints
 (documented_knobs in Src/core/base/tuning.cpp) holds the page's first two columns, without the backticks.
 Exit status 1 when the sets differ.
@@ -14,7 +14,7 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PAGE = os.path.join(ROOT, "docs", "wiki", "Tuning-Knobs.md")
-CALL = re.compile(r'\b(?:tuning|tuning_double|read_threshold|nao_knob)\(\s*"([A-Z][A-Z0-9_]+)"')
+CALL = re.compile(r'\b(?:tuning|tuning_double|read_threshold|nao_knob|knob)\(\s*"([A-Z][A-Z0-9_]+)"')
 #A knob name in the first column of a table row, with or without =VALUE
 ROW = re.compile(r"^\| `([A-Z][A-Z0-9_]+)[`=]", re.M)
 REGISTRY = os.path.join(ROOT, "Src", "core", "base", "tuning.cpp")

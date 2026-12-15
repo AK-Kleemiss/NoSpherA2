@@ -26,7 +26,7 @@ int main(int argc, char** argv)
 	std::wstring lib(32768, L'\0');
 	lib.resize(GetModuleFileNameW(nullptr, lib.data(), static_cast<DWORD>(lib.size())));
 	lib = lib.substr(0, lib.find_last_of(L"\\/") + 1) + L"NoSpherA2.dll";
-	// tbb12.dll and libiomp5md.dll are found in the exe's directory, which is the library's
+	// libiomp5md.dll is found in the exe's directory, which is the library's
 	if (HMODULE h = LoadLibraryW(lib.c_str()))
 		run = reinterpret_cast<nos_main_t>(GetProcAddress(h, "nosphera2_main"));
 	if (!run)

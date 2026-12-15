@@ -98,6 +98,8 @@ struct options
 	bool finished = false;
 	bool all_charges = false;
 	bool SALTED = false;
+	//-no_salted_charge_correction: leave the predicted l = 0 coefficients as the model gives them
+	bool salted_charge_correction = true;
 	bool Olex2_1_3_switch = false;
 	bool iam_switch = false;
 	bool read_k_pts = false;
@@ -127,6 +129,8 @@ struct options
 	// everywhere else here. Empty means "no charges known" -> neutral fill,
 	// which is the previous behaviour.
 	std::vector<std::array<double, 4>> spherical_fill_charges{};
+	//CIF labels of the atoms the last spherical fill covered, for the warning banner: its table may key them by atomID
+	std::vector<std::string> spherical_fill_labels{};
 	//Reflections per block when streaming the tsc; 0 restores the single allocation of the whole scatterers x reflections x 16 byte table
 	//The exact block size is not performance-critical
 	size_t tsc_block_size = 1000;
@@ -261,6 +265,10 @@ struct options
 	bool do_XCW = false;
 	//-xcw_partition: how XCW shares rho among the atoms, "grid" (the -hirsh/-becke/-tfvc weights) or "ri" (an RI fit)
 	std::string xcw_partition = "grid";
+	//-xcw_casci <orbitals> <electrons>: the CI weights of that active space over the lambda-0 orbitals fitted instead of the orbitals
+	int xcw_casci_orbitals = 0, xcw_casci_electrons = 0;
+	//-xcw_excited <root>: the population of that CIS root (0-based) over the lambda-0 RHF fitted, -1 off
+	int xcw_excited_root = -1;
 	bool rgbi = false;
 	//-npa: NAO/NPA, run in-process
 	bool npa = false;

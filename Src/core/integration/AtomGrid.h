@@ -16,7 +16,9 @@ public:
 		const double alpha_min[],
 		std::ostream &file,
 		const double radial_step_scale = 1.0,
-		const bool generic_rotation = false);
+		const bool generic_rotation = false,
+		const int scheme = 0,
+		const int core_electrons = 0);
 
 	~AtomGrid();
 
@@ -36,7 +38,8 @@ public:
 		double grid_aw[],
 		double grid_becke_w[],
 		double grid_TFVC_w[],
-		const vec &chi) const;
+		const vec &chi,
+		const bool tfvc_only = false) const;
 
 	void get_radial_grid(double grid_r_bohr[], double grid_w[]) const;
 	void get_radial_distances(double grid_r_bohr[]) const;
@@ -111,8 +114,8 @@ double get_r_outer(const double &max_error,
 
 double get_h(const double &max_error, const int &l, const double &guess);
 
-//start: the shells to iterate from instead of the element guess; sweeps: the iterations it took; anderson: steps of
-//Anderson mixing on the shell parameters, 0 the plain fixed point
+//start: the shells to iterate from instead of the element guess; sweeps: the iterations it took; mix: 1 SQUAREM
+//on the shell parameters, 0 the plain fixed point; trace: the per-iteration lines, file gets them only with debug
 std::vector<std::pair<vec, vec>> make_MBIS_vectors(
 	const WFN &wavy,
 	const vec3 &grid,
@@ -122,7 +125,8 @@ std::vector<std::pair<vec, vec>> make_MBIS_vectors(
 	const std::vector<std::pair<vec, vec>> &start = {},
 	const double crit = 0.001,
 	int *sweeps = nullptr,
-	const int anderson = 0);
+	const int mix = 0,
+	std::ostream *trace = nullptr);
 
 std::vector<std::pair<vec2, vec>> make_EMBIS_tensors(
 	const WFN &wavy,
@@ -134,4 +138,5 @@ std::vector<std::pair<vec2, vec>> make_EMBIS_tensors(
 	const std::vector<std::pair<vec2, vec>> &start = {},
 	const double crit = 0.001,
 	int *sweeps = nullptr,
-	const int anderson = 0);
+	const int mix = 0,
+	std::ostream *trace = nullptr);

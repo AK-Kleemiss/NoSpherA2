@@ -1,0 +1,35 @@
+data_xcw_model
+_space_group_name_H-M_alt          'P -1'
+loop_
+  _space_group_symop_id
+  _space_group_symop_operation_xyz
+ 1 x,y,z
+ 2 -x,-y,-z
+
+_cell_length_a                     5.1332
+_cell_length_b                     4.5580
+_cell_length_c                     3.0144
+_cell_angle_alpha                  90.000
+_cell_angle_beta                   98.000
+_cell_angle_gamma                  90.000
+_cell_volume                       69.8411
+_diffrn_radiation_wavelength       0.71073
+loop_
+  _atom_site_label
+  _atom_site_type_symbol
+  _atom_site_fract_x
+  _atom_site_fract_y
+  _atom_site_fract_z
+  _atom_site_U_iso_or_equiv
+  _atom_site_adp_type
+  _atom_site_occupancy
+ C1 C 0.630548050 0.506128641 0.507657922 0.01800 Uiso 1
+ H2 H 0.746488766 0.307745813 0.496839849 0.03000 Uiso 1
+ H3 H 0.733480484 0.714786572 0.531314995 0.03000 Uiso 1
+
+loop_
+  _atom_type_symbol
+  _atom_type_scat_dispersion_real
+  _atom_type_scat_dispersion_imag
+  C 0 0
+  H 0 0

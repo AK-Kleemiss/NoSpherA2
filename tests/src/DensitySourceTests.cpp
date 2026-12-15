@@ -6,6 +6,7 @@
 #include "core/wfn/basis_set.h"
 #include "core/salted/SALTED_utilities.h"
 #include "core/properties/properties.h"
+#include "core/properties/macromol.h"
 
 #include <numeric>
 
@@ -352,4 +353,54 @@ TEST(DensitySourceTests, CubeFunctionsTakeAFittedDensity)
 	std::vector<cube> with_elf;
 	for (int t = 0; t < 16; t++) with_elf.push_back(grid(t == cube_type::Rho || t == cube_type::Elf));
 	EXPECT_EXIT(Calc_Prop(with_elf, M, radius, quiet, true, false), ::testing::ExitedWithCode(ERROR_CHECK_EXIT_CODE), ".*");
+}
+
+TEST(DensitySourceTests, CellListedRhoMatchesThePlainCube)
+{
+	const Gaussian_Molecule M = make_molecule();
+	const int n = 9;
+	const double h = 0.9;
+	auto grid = [&]() {
+		cube c({ n, n, n }, 2, true);
+		for (int k = 0; k < 3; k++) {
+			c.set_origin(k, -0.5 * (n - 1) * h + (k == 0 ? 0.9 : 0.0));
+			c.set_vector(k, k, h);
+		}
+		c.calc_dv();
+		return c;
+	};
+	std::ostringstream quiet;
+	//radius 0.4 A so the visibility mask zeroes part of the box in both paths
+	for (const double radius : { 5.0, 0.4 }) {
+		cube plain = grid(), celled = grid();
+		Calc_Rho(plain, M, radius, quiet, false);
+		macromol::Calc_Rho_cells(celled, M, radius, quiet);
+		for (int i = 0; i < n; i++)
+			for (int j = 0; j < n; j++)
+				for (int k = 0; k < n; k++)
+					EXPECT_EQ(plain.get_value(i, j, k), celled.get_value(i, j, k)) << radius << " " << i << " " << j << " " << k;
+	}
+	//cells smaller than the reach still hold every contributing atom
+	cube fine = grid();
+	const macromol::AtomCells cells(M.table(), constants::ang2bohr(5.0), 1.5);
+	fine.evaluate_on_grid([&](const d3& p) { return static_cast<double>(cells.at(p).size()); }, false);
+	EXPECT_EQ(fine.get_value(n / 2, n / 2, n / 2), 2.0);
+}
+
+TEST(DensitySourceTests, FarFieldEspIsTheMonopoleTail)
+{
+	const Gaussian_Molecule M = make_molecule();
+	//every atom within the radius: the hybrid is the exact sum
+	const macromol::FarFieldESP all_near(M, 1e3);
+	const d3 p_close{ 2.5, 0.4, -0.3 };
+	EXPECT_EQ(all_near(p_close), M.esp(p_close));
+	//every atom beyond it: the point-charge tail, exact up to the excluded multipoles
+	const macromol::FarFieldESP all_far(M, 1e-3);
+	const d3 p_far{ 30.0, 4.0, -2.0 };
+	double tail = 0.0;
+	for (const Gaussian_Atom& a : M.atoms())
+		tail += a.charge() / array_length(p_far, a.centre());
+	EXPECT_NEAR(all_far(p_far), tail, 1e-12);
+	//the dipole tails of the excluded atoms, ~p / r^2 with p of order 1 e bohr at r = 30 bohr
+	EXPECT_NEAR(all_far(p_far), M.esp(p_far), 5e-3);
 }

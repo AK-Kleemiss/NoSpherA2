@@ -14,6 +14,8 @@ struct UT_Result {
 
 static const std::regex kNumberPattern(R"([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)");
 static const std::regex kGpuBackend(R"( on (CUDA|HIP)\b)");
+static const std::regex kSweepCount(R"(^(E?MBIS (?:NOT )?converged) after \d+ iterations)");
+static const std::regex kFieldCount(R"(^(Quadrature points sent along the field: )\d+)");
 
 static std::vector<std::string> read_lines_stripped(const std::filesystem::path& path)
 {
@@ -38,6 +40,12 @@ static std::vector<std::string> read_lines_stripped(const std::filesystem::path&
 		if (line.rfind("GPU in use:", 0) == 0) {
 			line = std::regex_replace(line, kGpuBackend, " on <gpu>");
 		}
+		// "MBIS converged after 64 iterations ...": the sweep count of the SQUAREM fixed point
+		// moves with the thread count (reduction order) while the charges agree, so only it is masked.
+		line = std::regex_replace(line, kSweepCount, "$1 after <n> iterations");
+		// which points count as near a basin boundary turns on the last bits of the density, so the
+		// count differs between ISAs (38500 vs 38938 for uh6) while the populations agree
+		line = std::regex_replace(line, kFieldCount, "$1<n>");
 		if (!line.empty() && !is_citation && !is_placement) {
 			lines.push_back(line);
 		}
@@ -649,6 +657,20 @@ TEST(TomlIntegrationTests, P1_test_XCW_twin)
 	EXPECT_TRUE(result.success) << result.message;
 }
 
+// -xcw_casci: the CI weights of H2's (2,2) space over fixed lambda-0 orbitals, scanned in lambda
+TEST(TomlIntegrationTests, ci_xcw_h2)
+{
+	const UT_Result result = run_inprocess_test(get_repo_root(), "ci_xcw_h2");
+	EXPECT_TRUE(result.success) << result.message;
+}
+
+// -xcw_excited: the population of H2's CIS root 0 against CASCI truth, p = 0.313667
+TEST(TomlIntegrationTests, ci_xcw_h2_excited)
+{
+	const UT_Result result = run_inprocess_test(get_repo_root(), "ci_xcw_h2_excited");
+	EXPECT_TRUE(result.success) << result.message;
+}
+
 TEST(TomlIntegrationTests, P1_F2_test_XCW_full)
 {
 	if (const char* env = std::getenv("RUN_FULL_TEST"); !env || std::string(env) == "0" || std::string(env) == "false") {
@@ -799,6 +821,12 @@ TEST(TomlIntegrationTests, SaltedDisorderTshb)
 TEST(TomlIntegrationTests, SALTED)
 {
 	const UT_Result result = run_inprocess_test(get_repo_root(), "SALTED");
+	EXPECT_TRUE(result.success) << result.message;
+}
+
+TEST(TomlIntegrationTests, SaltedNoChargeCorrection)
+{
+	const UT_Result result = run_inprocess_test(get_repo_root(), "SALTED_no_charge_correction");
 	EXPECT_TRUE(result.success) << result.message;
 }
 
@@ -1056,6 +1084,103 @@ TEST(TomlIntegrationTests, SF_mbis)
 TEST(TomlIntegrationTests, SF_embis)
 {
 	const UT_Result result = run_inprocess_test(get_repo_root(), "SF_embis");
+	EXPECT_TRUE(result.success) << result.message;
+}
+
+// The epoxide tests again on the ORCA 7.0.0 (gbw format v3) wavefunction in tests/epoxide_gbw_orca7
+TEST(TomlIntegrationTests, RiFit_orca7)
+{
+	const UT_Result result = run_inprocess_test(get_repo_root(), "ri_fit_orca7");
+	EXPECT_TRUE(result.success) << result.message;
+}
+
+TEST(TomlIntegrationTests, RiFitMultipoles_orca7)
+{
+	const UT_Result result = run_inprocess_test(get_repo_root(), "ri_fit_multipoles_orca7");
+	EXPECT_TRUE(result.success) << result.message;
+}
+
+TEST(TomlIntegrationTests, ELI_contributions_epoxide_orca7)
+{
+	const UT_Result result = run_inprocess_test(get_repo_root(), "ELI_contributions_epoxide_orca7");
+	EXPECT_TRUE(result.success) << result.message;
+}
+
+TEST(TomlIntegrationTests, cube_rho_orca7)
+{
+	const UT_Result result = run_inprocess_test(get_repo_root(), "cube_rho_orca7");
+	EXPECT_TRUE(result.success) << result.message;
+}
+
+TEST(TomlIntegrationTests, cube_esp_orca7)
+{
+	const UT_Result result = run_inprocess_test(get_repo_root(), "cube_esp_orca7");
+	EXPECT_TRUE(result.success) << result.message;
+}
+
+TEST(TomlIntegrationTests, cube_elf_orca7)
+{
+	const UT_Result result = run_inprocess_test(get_repo_root(), "cube_elf_orca7");
+	EXPECT_TRUE(result.success) << result.message;
+}
+
+TEST(TomlIntegrationTests, cube_hirsh_orca7)
+{
+	const UT_Result result = run_inprocess_test(get_repo_root(), "cube_hirsh_orca7");
+	EXPECT_TRUE(result.success) << result.message;
+}
+
+TEST(TomlIntegrationTests, cube_MO_orca7)
+{
+	const UT_Result result = run_inprocess_test(get_repo_root(), "cube_MO_orca7");
+	EXPECT_TRUE(result.success) << result.message;
+}
+
+TEST(TomlIntegrationTests, esp_isosurface_orca7)
+{
+	const UT_Result result = run_inprocess_test(get_repo_root(), "esp_isosurface_orca7");
+	EXPECT_TRUE(result.success) << result.message;
+}
+
+TEST(TomlIntegrationTests, dipole_moments_orca7)
+{
+	const UT_Result result = run_inprocess_test(get_repo_root(), "dipole_moments_orca7");
+	EXPECT_TRUE(result.success) << result.message;
+}
+
+TEST(TomlIntegrationTests, laplacian_bonds_orca7)
+{
+	const UT_Result result = run_inprocess_test(get_repo_root(), "laplacian_bonds_orca7");
+	EXPECT_TRUE(result.success) << result.message;
+}
+
+TEST(TomlIntegrationTests, laplacian_bond_paths_orca7)
+{
+	const UT_Result result = run_inprocess_test(get_repo_root(), "laplacian_bond_paths_orca7");
+	EXPECT_TRUE(result.success) << result.message;
+}
+
+TEST(TomlIntegrationTests, convert_to_47_orca7)
+{
+	const UT_Result result = run_inprocess_test(get_repo_root(), "convert_to_47_orca7");
+	EXPECT_TRUE(result.success) << result.message;
+}
+
+TEST(TomlIntegrationTests, SF_becke_orca7)
+{
+	const UT_Result result = run_inprocess_test(get_repo_root(), "SF_becke_orca7");
+	EXPECT_TRUE(result.success) << result.message;
+}
+
+TEST(TomlIntegrationTests, SF_mbis_orca7)
+{
+	const UT_Result result = run_inprocess_test(get_repo_root(), "SF_mbis_orca7");
+	EXPECT_TRUE(result.success) << result.message;
+}
+
+TEST(TomlIntegrationTests, SF_embis_orca7)
+{
+	const UT_Result result = run_inprocess_test(get_repo_root(), "SF_embis_orca7");
 	EXPECT_TRUE(result.success) << result.message;
 }
 

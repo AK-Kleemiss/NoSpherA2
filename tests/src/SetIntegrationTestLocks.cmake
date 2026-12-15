@@ -40,6 +40,14 @@ set_tests_properties(
         RESOURCE_LOCK integration_ccsd_water
 )
 
+# Tests using tests/ci_xcw_h2
+set_tests_properties(
+    TomlIntegrationTests.ci_xcw_h2
+    TomlIntegrationTests.ci_xcw_h2_excited
+    PROPERTIES
+        RESOURCE_LOCK integration_ci_xcw_h2
+)
+
 # Tests using tests/TFVC
 set_tests_properties(
     TomlIntegrationTests.TFVC
@@ -100,6 +108,7 @@ set_tests_properties(
 # Tests using tests/SALTED
 set_tests_properties(
     TomlIntegrationTests.SALTED
+    TomlIntegrationTests.SaltedNoChargeCorrection
     TomlIntegrationTests.SaltedFillTshb
     TomlIntegrationTests.SALTED_write_coefs
     TomlIntegrationTests.SALTED_coef_file
@@ -172,6 +181,28 @@ set_tests_properties(
     TscLabelConverterTests.ErrorsAreReportedNotThrown
     PROPERTIES
         RESOURCE_LOCK integration_epoxide_gbw
+)
+
+# The same tests on the ORCA 7 files in tests/epoxide_gbw_orca7, with their own shared NoSpherA2.log and cubes
+set_tests_properties(
+    TomlIntegrationTests.RiFit_orca7
+    TomlIntegrationTests.RiFitMultipoles_orca7
+    TomlIntegrationTests.ELI_contributions_epoxide_orca7
+    TomlIntegrationTests.cube_rho_orca7
+    TomlIntegrationTests.cube_esp_orca7
+    TomlIntegrationTests.cube_elf_orca7
+    TomlIntegrationTests.cube_hirsh_orca7
+    TomlIntegrationTests.cube_MO_orca7
+    TomlIntegrationTests.esp_isosurface_orca7
+    TomlIntegrationTests.dipole_moments_orca7
+    TomlIntegrationTests.laplacian_bonds_orca7
+    TomlIntegrationTests.laplacian_bond_paths_orca7
+    TomlIntegrationTests.convert_to_47_orca7
+    TomlIntegrationTests.SF_becke_orca7
+    TomlIntegrationTests.SF_mbis_orca7
+    TomlIntegrationTests.SF_embis_orca7
+    PROPERTIES
+        RESOURCE_LOCK integration_epoxide_gbw_orca7
 )
 
 # Tests that call run_app in the ctest working directory tests/src: all of them write

@@ -137,7 +137,8 @@ inline void sincos_shared_n(const int n, const double* x, double* s, double* c) 
 // -fno-trapping-math. x below -708.39 gives 0; for x <= 0 only, 2^k overflows above 709.
 // MSVC takes the CRT: /fp:fast folds (x/ln2 + 1.5*2^52) - 1.5*2^52 back to x/ln2 (MBIS diverged), and with float_control
 // precise the kernel was 15 % slower than its vectorised CRT exp, which these loops get anyway (sucrose MBIS 0.98 -> 0.82 s).
-#ifdef _MSC_VER
+// clang-cl has no vector exp without a veclib and calls the scalar CRT one lane at a time, so it takes the kernel.
+#if defined(_MSC_VER) && !defined(__clang__)
 inline double exp_kernel(const double x) { return std::exp(x); }
 #else
 inline double exp_kernel(const double x) {

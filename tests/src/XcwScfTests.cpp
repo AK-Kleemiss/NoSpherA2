@@ -1,6 +1,6 @@
 //XCW SCF driver: XCW_wrapper::run on the P1 fixture through the settings file, observed through
-//SCF.log, stdout and the files a run leaves behind; what dusk keeps out of SCF.log (<S^2>, the
-//stability analysis, the Hessian check) through dusk's result of the same SCF (p1_scf).
+//SCF.log, stdout and the files a run leaves behind; what dusk keeps out of SCF.log (the stability
+//analysis, the Hessian check) through dusk's result of the same SCF (p1_scf).
 //
 //Every run uses the sto-3g basis of tests/P1_test at a single lambda on every 8th reflection of
 //P1_test.hkl (402 of 3215). The GooF values of the subset are nobody's golden, so the runs check

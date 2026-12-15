@@ -1,0 +1,30 @@
+data_chemspace
+_space_group_name_H-M_alt 'P 1'
+loop_
+_space_group_symop_operation_xyz
+x,y,z
+_cell_length_a 23.440404
+_cell_length_b 23.440418
+_cell_length_c 23.440403
+_cell_angle_alpha 90
+_cell_angle_beta 90
+_cell_angle_gamma 90
+_diffrn_radiation_wavelength 0.71073
+loop_
+_atom_site_label
+_atom_site_type_symbol
+_atom_site_fract_x
+_atom_site_fract_y
+_atom_site_fract_z
+_atom_site_U_iso_or_equiv
+_atom_site_adp_type
+_atom_site_occupancy
+Ni1 Ni 0.49999994 0.49999988 0.49999992 0.02 Uiso 1
+C2 C 0.54543599 0.54543612 0.54543599 0.02 Uiso 1
+C3 C 0.54543621 0.45456372 0.45456386 0.02 Uiso 1
+C4 C 0.45456384 0.54543621 0.45456391 0.02 Uiso 1
+C5 C 0.45456391 0.45456380 0.54543614 0.02 Uiso 1
+O6 O 0.57338593 0.57338626 0.57338602 0.02 Uiso 1
+O7 O 0.57338630 0.42661367 0.42661389 0.02 Uiso 1
+O8 O 0.42661395 0.57338656 0.42661402 0.02 Uiso 1
+O9 O 0.42661393 0.42661379 0.57338626 0.02 Uiso 1

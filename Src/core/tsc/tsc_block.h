@@ -433,6 +433,8 @@ private:
 			*this = std::forward<Block>(rhs);
 			return;
 		}
+		if (rhs.reflection_size() == 0)
+			return;
 
 		verify_compatible_reflections(rhs, log);
 

@@ -16,7 +16,8 @@ struct CiRdm2
 	size_t at(const int t, const int u, const int v, const int w) const { return ((size_t(t) * n + u) * n + v) * n + w; }
 };
 
-//Reads <stem>.out or <stem>.log next to wave.get_path().  false, with the reason on log, when there is no
+//<stem>.ci_rdm2 next to wave.get_path() when it is there (occ's CI, written by -occ with method casci or fci; one
+//root, so no norm or root count to check), else <stem>.out or <stem>.log.  false, with the reason on log, when there is no
 //single-root det block, the WFN is unrestricted, or the CI 1-RDM does not reproduce the WFN occupations
 //(1e-4: catches a truncated print, a phase error and a CI in other orbitals than the gbw holds)
 bool load_ci_rdm2(const WFN& wave, CiRdm2& r, std::ostream& log);
@@ -24,6 +25,9 @@ bool load_ci_rdm2(const WFN& wave, CiRdm2& r, std::ostream& log);
 //On-top alpha-beta pair density rho_2^ab(r,r) at p, the internal orbitals doubly occupied in every determinant;
 //rho[0], rho[1] get rho_alpha, rho_beta of the same 2-RDM, so a single determinant gives exactly rho_a rho_b
 double ci_on_top_ab(const WFN& wave, const CiRdm2& r, const d3& p, double rho[2]);
+
+//The sidecar load_ci_rdm2 reads first; false when it cannot be written
+bool write_ci_rdm2(const std::filesystem::path& path, const CiRdm2& r);
 
 //Exported for the tests: dets as (ORCA string, coefficient), n orbitals, into r.g1/G/Gab in that orbital basis
 void ci_rdm2_from_dets(const std::vector<std::pair<std::string, double>>& dets, CiRdm2& r);

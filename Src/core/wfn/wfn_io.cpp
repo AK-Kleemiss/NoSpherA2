@@ -345,9 +345,11 @@ bool WFN::read_molden(const std::filesystem::path &filename, std::ostream &file,
 		return f;
 	};
 	//Everything up to [Atoms] that is not a section header is the title
+	string title;
 	while (read_line_or_fail(rf, line, "[Atoms]", file), line.find("[Atoms]") == string::npos)
 		if (line.find("[") == string::npos)
-			comment += trim(line);
+			title += trim(line);
+	comment += title;
 	const bool angstrom = line.find("ngs") != string::npos;
 	//----------------------------- Atoms: label index charge x y z ------------------------------
 	while (read_line_or_fail(rf, line, "the atoms", file), line.find("[") == string::npos)
@@ -359,6 +361,20 @@ bool WFN::read_molden(const std::filesystem::path &filename, std::ostream &file,
 		const double scale = angstrom ? constants::ang2bohr(1.0) : 1.0;
 		err_checkf(push_back_atom(f[0], scale * stod(f[3]), scale * stod(f[4]), scale * stod(f[5]), stoi(f[2])), "Error pushing back atom", file);
 	}
+	//[Pseudo] (DUSK): "label index Z_eff" per ECP atom, [Atoms] keeping the true Z
+	if (line.find("[Pseudo]") != string::npos)
+	{
+		while (read_line_or_fail(rf, line, "[Pseudo]", file), line.find("[") == string::npos)
+		{
+			const svec f = fields();
+			if (f.size() < 3)
+				continue;
+			const int a = stoi(f[1]) - 1, core = (a >= 0 && a < ncen) ? get_atom_charge(a) - stoi(f[2]) : -1;
+			err_checkf(core >= 0, "Bad [Pseudo] line: '" + line + "'", file);
+			set_atom_ECP_electrons(a, core);
+		}
+		set_has_ECPs(true, false, 1);
+	}
 	err_checkf(line.find("[STO]") == string::npos, "ERROR: STOs are not yet suupported!", file);
 	err_checkf(ncen > 0, "No atoms in molden file", file);
 	err_checkf(line.find("[GTO]") != string::npos, "Expected [GTO] after the atoms but found: '" + line + "'", file);
@@ -367,6 +383,9 @@ bool WFN::read_molden(const std::filesystem::path &filename, std::ostream &file,
 	//write; the format's documentation describes the other convention and nothing in a file says which. A norm-based
 	//detector does not work, the contracted self-overlap depends on which cartesian component the writer normalised; only
 	//MO orthonormality discriminates (MoldenConventionTests). A file in the other convention gives a density off by orders of magnitude.
+	//occ and DUSK name themselves in the title and write coefficients of normalised primitives: times (2a/pi)^(3/4) (4a)^(l/2), bare;
+	//DUSK writes BITE's (libcint's) pure phases, flipped to ORCA's below
+	const bool dusk_file = title == "dusk", normprim = dusk_file || title.find("Written by occ") != string::npos;
 	int atoms_with_basis = 0;
 	while (atoms_with_basis < ncen && (read_line_or_fail(rf, line, "the basis set", file), line.find("[") == string::npos))
 	{
@@ -386,13 +405,26 @@ bool WFN::read_molden(const std::filesystem::path &filename, std::ostream &file,
 			err_checkf(f[0].size() == 1 && shell_type > 0, "Unknown shell type in " + where + ": '" + line + "'", file);
 			const int number_of_functions = stoi(f[1]);
 			err_checkf(number_of_functions > 0, "Shell without primitives in " + where + ": '" + line + "'", file);
+			vec a(number_of_functions), c(number_of_functions);
 			for (int i = 0; i < number_of_functions; i++)
 			{
 				read_line_or_fail(rf, line, where, file);
 				vec v;
 				append_numbers(line, v, where, file);
 				err_checkf(v.size() == 2, "Expected 'exponent coefficient' in " + where + " but found: '" + line + "'", file);
-				err_checkf(atoms[atom_based].push_back_basis_set(v[0], v[1], static_cast<int>(shell_type), shell), "Error pushing back basis", file);
+				a[i] = v[0];
+				c[i] = v[1];
+			}
+			//normalised primitives leave the contraction to the reader (DUSK writes the basis file's coefficients, def2-SVP's
+			//are not unit): 1/sqrt(sum_pq c_p c_q (2 sqrt(a_p a_q)/(a_p + a_q))^(l + 3/2))
+			double norm = 0;
+			for (int i = 0; i < number_of_functions && normprim; i++)
+				for (int j = 0; j < number_of_functions; j++) norm += c[i] * c[j] * pow(2.0 * sqrt(a[i] * a[j]) / (a[i] + a[j]), shell_type + 0.5);
+			for (int i = 0; i < number_of_functions; i++)
+			{
+				if (normprim)
+					c[i] *= pow(2.0 * a[i] / constants::PI, 0.75) * pow(4.0 * a[i], 0.5 * (shell_type - 1)) / sqrt(norm);
+				err_checkf(atoms[atom_based].push_back_basis_set(a[i], c[i], static_cast<int>(shell_type), shell), "Error pushing back basis", file);
 			}
 			shell++;
 		}
@@ -476,8 +508,10 @@ bool WFN::read_molden(const std::filesystem::path &filename, std::ostream &file,
 			vec v;
 			append_numbers(line, v, "coefficient " + to_string(i + 1) + " of " + mo, file);
 			err_checkf(v.size() == 2 && static_cast<int>(v[0]) == i + 1, "Expected coefficient " + to_string(i + 1) + " of " + mo + " but found: '" + line + "'", file);
-			coefficients.back().push_back(v[1]);
 			const int l = prims[basis_run].get_type() - 1, size = shellsizes[basis_run], n = nfunc(l);
+			if (dusk_file && spherical && l > 1 && orca_pure_sign_flips((run + 1) / 2))
+				v[1] = -v[1];
+			coefficients.back().push_back(v[1]);
 			if (run == 0)
 				shell.assign(n, vec(size));
 			for (int s = 0; s < size; s++)
@@ -1066,6 +1100,18 @@ bool WFN::read_gbw(const std::filesystem::path &filename, std::ostream &file, co
 	int ECP_start_bit = 32;
 	int soi = constants::soi;
 	int geo_int_lim = 5;
+	//ORCA 7 (version word "OI" 3 behind the magic, 2 up to ORCA 6) writes the geometry as one array per quantity and puts
+	//a header in front of every array of the geometry and MO sections; basis set and ECP sections are unchanged
+	bool typed_arrays = false;
+	//int64 element size, rows, columns in front of every array of a version 3 file; a no-op for older files
+	auto array_header = [&](const int64_t elem_size, const int64_t rows, const int64_t cols, const string &what) {
+		if (!typed_arrays)
+			return;
+		int64_t h[3]{ 0, 0, 0 };
+		rd(h, sizeof(h), what + " array header");
+		err_checkf(h[0] == elem_size && h[1] == rows && h[2] == cols, "gbw version 3: " + what + " array of " + to_string(h[1]) + " x " + to_string(h[2])
+			+ " elements of " + to_string(h[0]) + " bytes, expected " + to_string(rows) + " x " + to_string(cols) + " of " + to_string(elem_size), file);
+	};
 
 	try
 	{
@@ -1079,6 +1125,14 @@ bool WFN::read_gbw(const std::filesystem::path &filename, std::ostream &file, co
 			ECP_start_bit += 24;
 			soi = 8;
 			geo_int_lim = 1;
+			int64_t version = 0;
+			rd(&version, sizeof(version), "format version");
+			if ((version & 0xffff) == 0x494f) // "OI"
+			{
+				version >>= 16;
+				err_checkf(version <= 3, "gbw format version " + to_string(version) + " is newer than ORCA 7's (3) and not supported", file);
+				typed_arrays = version == 3;
+			}
 		}
 		// Reading geometry
 		rf.seekg(geo_start_bit, ios::beg);
@@ -1097,16 +1151,44 @@ bool WFN::read_gbw(const std::filesystem::path &filename, std::ostream &file, co
 		//file atom -> WFN atom, -1 for an embedding atom ("Na> 1.0 x y z NewECP ..." in the input: a capped ECP or
 		//point charge, written as Z 119 with its charge in ch and no basis). Not part of the molecule, so dropped here.
 		ivec idx(at, -1);
+		//version 3: coordinates (at x 3), then charges, nuclear exponents, masses (doubles) and Z (int32) as 1 x at arrays;
+		//fragment numbers and some empty arrays follow, which are not needed
+		vec geo_arrays;
+		ivec geo_Z;
+		if (typed_arrays)
+		{
+			geo_arrays.resize(6 * size_t(at));
+			geo_Z.resize(at);
+			array_header(8, at, 3, "coordinates");
+			rd(geo_arrays.data(), constants::sod * 3 * at, "coordinates");
+			const char *names[3] = { "nuclear charges", "nuclear exponents", "masses" };
+			for (int i = 0; i < 3; i++)
+			{
+				array_header(8, 1, at, names[i]);
+				rd(geo_arrays.data() + size_t(3 + i) * at, constants::sod * at, names[i]);
+			}
+			array_header(4, 1, at, "atomic numbers");
+			rd(geo_Z.data(), constants::soi * at, "atomic numbers");
+		}
 		for (int a = 0; a < at; a++)
 		{
-			for (int i = 0; i < 6; i++)
+			if (typed_arrays)
 			{
-				rd(&geo_vals[i], constants::sod, "geo_val");
+				for (int i = 0; i < 6; i++)
+					geo_vals[i] = i < 3 ? geo_arrays[size_t(a) * 3 + i] : geo_arrays[size_t(i) * at + a];
+				geo_ints[0] = geo_Z[a];
 			}
-			for (int i = 0; i < geo_int_lim; i++)
+			else
 			{
-				geo_ints[i] = 0;
-				rd(&geo_ints[i], soi, "geo_int");
+				for (int i = 0; i < 6; i++)
+				{
+					rd(&geo_vals[i], constants::sod, "geo_val");
+				}
+				for (int i = 0; i < geo_int_lim; i++)
+				{
+					geo_ints[i] = 0;
+					rd(&geo_ints[i], soi, "geo_int");
+				}
 			}
 			if (geo_ints[0] == 119)
 				continue;
@@ -1215,7 +1297,7 @@ bool WFN::read_gbw(const std::filesystem::path &filename, std::ostream &file, co
 		int operators = 0;
 		int64_t dimension_i64 = 0;
 		rd(&operators, constants::soi, "operators");
-		rd(&dimension_i64, soi, "MO dimension");
+		rd(&dimension_i64, soi, "MO dimension"); //version 3: int32 dimension and an int32 0, the bytes of version 2's int64
 		int dimension = static_cast<int>(dimension_i64);
 		err_checkf(operators == 1 || operators == 2, "gbw with " + to_string(operators) + " operators", file);
 		err_checkf(dimension == expected_coefs, "MO matrix dimension " + to_string(dimension) + " but the basis set has " + to_string(expected_coefs) + " functions", file);
@@ -1237,18 +1319,23 @@ bool WFN::read_gbw(const std::filesystem::path &filename, std::ostream &file, co
 			cores[i].resize(dimension, 0);
 			if (debug)
 				file << "operators: " << operators << " coef_nr: " << coef_nr << " dimension: " << dimension << "\n";
+			array_header(8, dimension, dimension, "MO coefficients");
 			rd(coefficients[i].data(), constants::sod * coef_nr, "coefficients");
 			if (debug)
 				file << "I read the coefficients successfully\n";
+			array_header(8, 1, dimension, "occupations");
 			rd(occupations[i].data(), constants::sod * dimension, "occupations");
 			if (debug)
 				file << "I read the occupations successfully\n";
+			array_header(8, 1, dimension, "orbital energies");
 			rd(energies[i].data(), constants::sod * dimension, "energies");
 			if (debug)
 				file << "I read the energies successfully\n";
+			array_header(4, 1, dimension, "irreps");
 			rd(irreps[i].data(), constants::soi * dimension, "irreps");
 			if (debug)
 				file << "I read the irreps successfully\n";
+			array_header(4, 1, dimension, "cores");
 			rd(cores[i].data(), constants::soi * dimension, "cores");
 			if (debug)
 			{

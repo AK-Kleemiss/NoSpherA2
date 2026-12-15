@@ -134,6 +134,9 @@ static WFN setup_partition_grid(
 	GridManager& grid_manager)
 {
 	GridConfiguration config;
+	//-tune NOS_RI_GRID_ACC=n: accuracy of the partition grid behind the RI restraints
+	if (tuning("NOS_RI_GRID_ACC"))
+		config.accuracy = std::atoi(tuning("NOS_RI_GRID_ACC"));
 	config.partition_type = scheme_partition(scheme);
 	config.pbc = 0;
 	config.debug = false;
@@ -408,13 +411,24 @@ vec DensityFitting::population_targets(const WFN& wavy, const CHARGE_SCHEME sche
 			populations[a] = wavy.get_atom_charge(a) - wavy.get_atom_ECP_electrons(a);
 	}
 	else if (scheme == DensityFitting::CHARGE_SCHEME::SANDERSON_ESTIMATE) {
+		//atoms without an electronegativity stay neutral and stay out of the compound mean
+		const int nchi = static_cast<int>(sizeof(constants::allen_electronegativities) / sizeof(double));
+		vec chi(wavy.get_ncen(), 0.0);
 		double compound = 1.0;
-		for (int a = 0; a < wavy.get_ncen(); ++a)
-			compound *= constants::allen_electronegativities[wavy.get_atom_charge(a) - 1];
-		compound = std::pow(compound, 1.0 / wavy.get_ncen());
+		int n = 0;
 		for (int a = 0; a < wavy.get_ncen(); ++a) {
-			const double chi = constants::allen_electronegativities[wavy.get_atom_charge(a) - 1];
-			populations[a] = wavy.get_atom_charge(a) + (compound - chi) / (1.57 * std::sqrt(chi)) - wavy.get_atom_ECP_electrons(a);
+			const int Z = wavy.get_atom_charge(a);
+			if (Z >= 1 && Z <= nchi) chi[a] = constants::allen_electronegativities[Z - 1];
+			if (chi[a] > 0) {
+				compound *= chi[a];
+				n++;
+			}
+		}
+		if (n > 0) compound = std::pow(compound, 1.0 / n);
+		for (int a = 0; a < wavy.get_ncen(); ++a) {
+			//d is Sanderson's partial charge, negative on the more electronegative atoms, which therefore gain electrons
+			const double d = chi[a] > 0 ? (compound - chi[a]) / (1.57 * std::sqrt(chi[a])) : 0.0;
+			populations[a] = wavy.get_atom_charge(a) - d - wavy.get_atom_ECP_electrons(a);
 		}
 	}
 	else if (scheme == DensityFitting::CHARGE_SCHEME::MULLIKEN) {

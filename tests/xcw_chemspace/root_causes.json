@@ -1,0 +1,41 @@
+[
+ {
+  "cause": "A: ECP basis run all-electron: XCW's BasisSet::to_AOBasis drops the ECP (TODO), so def2-SVP on Ag/Pd/Pt/I/Hg puts the core electrons into valence functions: NaN SCF spinning in TRAH, heap corruption in occ's atomic guess (SIGABRT), or a silent fit at R1 0.7 [NoSpherA2 XCW, refused cleanly in 02]",
+  "match_oracle": "ecp_basis_refused"
+ },
+ {
+  "cause": "B: the library's x2c-SVPall/x2c-TZVPall(-P) CSVs (BasisSetGenerator) keep one shell per l: the general contractions are flattened, 1888 of 3476 coefficients 0; XCW on them corrupts the heap in occ's Schwarz screening (SIGABRT) or refuses [BasisSetGenerator data, reported; jorge-DZP/TZP used instead]",
+  "match_oracle": "1_exit|truth",
+  "match_case": "_x2c"
+ },
+ {
+  "cause": "C: lambda step does not converge: DIIS/TRAH reach max_iter and the halving continuation gives up (NO2, formate, HSO4-, NO, CuCl2-, AgCl2-/Ag(NH3)2+ all-electron, HF); the scan stops with an explicit line [XCW SCF, solver test set]",
+  "match_oracle": "4_max_iter|4_scan_stopped|1_exception_text|6_electron_count",
+  "match_case": "rad_NO2|ion_formate|ion_HSO4|tm_01|cc_ccsdt_F|hv_01|jg_00"
+ },
+ {
+  "cause": "D: fit moves away from the truth while chi^2 falls (overfitting / halting too late): R against the truth rises after lambda 0.01 [XCW halting, finding]",
+  "match_oracle": "5_"
+ },
+ {
+  "cause": "E: run-to-run nondeterminism at 4 threads: energies differ by 1e-8 Eh between identical runs (save/read and -cpus 1 vs 4 cannot be resolved below it), 3.6e-6 Eh and a different number of lambda rows on (NH4)2ZnCl4 / NH4+ with gaussian_halt, and an intermittent SIGSEGV (rc -11) in 2 of 7 runs of NH4+ (-tfvc) that did not reproduce in 3 reruns [XCW, finding]",
+  "match_oracle": "8_"
+ },
+ {
+  "cause": "F: wrong charge or multiplicity in the model is fitted silently: water as a 12-electron dianion and triplet O2 as a closed-shell singlet run to the end with no warning; nothing in CIF + hkl tells XCW the electron count [XCW, not fixed]",
+  "match_oracle": "wrong_model"
+ },
+ {
+  "cause": "G: dodecane (38 atoms) with MBIS shares and gaussian_halt: repeated step halving and share refits, killed at the 1500 s cap after 25 solves [XCW share refits, finding]",
+  "match_oracle": "1_exit",
+  "match_case": "org_18"
+ },
+ {
+  "cause": "I: slow lambda scans, 10x the median of the size class: the same SCFs as C (step halving, max_iter solves) and the all-electron heavy atoms; not hangs [XCW SCF, finding]",
+  "match_oracle": "1_timeout_10x_median"
+ },
+ {
+  "cause": "H: other",
+  "match_oracle": "."
+ }
+]

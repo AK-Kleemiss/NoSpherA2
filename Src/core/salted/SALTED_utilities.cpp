@@ -7,6 +7,7 @@
 #include "integration_params.h"
 #include "SALTED_io.h"
 #include "constants.h"
+#include "nos_math.h"
 #include "atoms.h"
 #include "cube.h"
 #include "wfn_class.h"
@@ -84,6 +85,72 @@ void SALTED_Utils::set_lmax_nmax(std::unordered_map<std::string, int>& lmax, std
 		for (int l = 0; l <= max_l; ++l)
 			nmax[spe + std::to_string(l)] = static_cast<int>(shell_ids[l].size());
 	}
+}
+
+double SALTED_Utils::population_charge_correction(const std::vector<atom>& atoms, vec& coefs, const double nelectrons, const vec* weight)
+{
+	const int n = (int)atoms.size();
+	std::vector<ivec> idx(n);
+	vec2 q(n);
+	vec2 S(n);
+	vec pop(n, 0.0);
+	int c = 0;
+	for (int a = 0; a < n; a++)
+	{
+		vec2 nc, ex;
+		int prim = 0;
+		for (unsigned int s = 0; s < atoms[a].get_shellcount().size(); s++)
+		{
+			const int l = atoms[a].get_basis_set_entry(prim).get_type(), np = atoms[a].get_shellcount()[s];
+			if (l != 0) { c += 2 * l + 1; prim += np; continue; }
+			vec co(np), e(np);
+			for (int p = 0; p < np; p++, prim++)
+			{
+				co[p] = atoms[a].get_basis_set_entry(prim).get_coefficient();
+				e[p] = atoms[a].get_basis_set_entry(prim).get_exponent();
+			}
+			nc.push_back(Int_Params::normalize_gto(co, e, 0));
+			ex.push_back(e);
+			double qi = 0.0;
+			for (int p = 0; p < np; p++) qi += nc.back()[p] * constants::PI / (2.0 * std::pow(e[p], 1.5));
+			q[a].push_back(qi);
+			idx[a].push_back(c);
+			pop[a] += qi * coefs[c++];
+		}
+		const int m = (int)nc.size();
+		S[a].assign((size_t)m * m, 0.0);
+		//functions R(r) Y00: int Y00^2 exp(-(a+b) r^2) d^3r = (pi / (a + b))^1.5 / (4 pi)
+		for (int i = 0; i < m; i++)
+			for (int j = 0; j < m; j++)
+			{
+				double s = 0.0;
+				for (int p = 0; p < (int)nc[i].size(); p++)
+					for (int r = 0; r < (int)nc[j].size(); r++)
+						s += nc[i][p] * nc[j][r] * std::pow(constants::PI / (ex[i][p] + ex[j][r]), 1.5);
+				S[a][(size_t)i * m + j] = s / (4.0 * constants::PI);
+			}
+	}
+	err_checkf(c == (int)coefs.size(), "Charge correction: " + std::to_string(coefs.size()) + " coefficients for a basis of " + std::to_string(c), std::cout);
+	err_checkf(weight == nullptr || (int)weight->size() == n, "Charge correction: weights for " + std::to_string(weight ? weight->size() : 0) + " of " + std::to_string(n) + " atoms", std::cout);
+	double total = 0.0, wsum = 0.0;
+	for (int a = 0; a < n; a++)
+	{
+		const double w = weight ? (*weight)[a] : 1.0;
+		total += w * pop[a];
+		wsum += w * std::max(pop[a], 0.0);
+	}
+	err_checkf(wsum > 0.0, "Charge correction needs a positive l = 0 electron population", std::cout);
+	//atom a takes dN max(pop_a, 0) / sum max(pop_b, 0) along S_aa^-1 q_a, the smallest change of its l = 0 block in the overlap norm
+	const double dn = nelectrons - total;
+	for (int a = 0; a < n; a++)
+	{
+		if (pop[a] <= 0.0) continue;
+		vec Sa = S[a], t = q[a];
+		solve_spd_system(Sa, t.size(), t);
+		const double f = dn * pop[a] / wsum / std::inner_product(q[a].begin(), q[a].end(), t.begin(), 0.0);
+		for (int i = 0; i < (int)idx[a].size(); i++) coefs[idx[a][i]] += f * t[i];
+	}
+	return dn;
 }
 
 std::vector<char> SALTED_Utils::filter_input(WFN& wavy, options& opt, const SALTEDConfig& config) {
@@ -176,12 +243,15 @@ std::vector<char> SALTED_Utils::filter_input(WFN& wavy, options& opt, const SALT
 	{
 		if (n_unknown > 0)
 		{
-			std::cout << "WARNING: Not all species in the structure are known to the model. The following species are not known: ";
+			std::cout << "WARNING: Not all species in the structure are known to the model. The following species are not known:";
+			std::vector<std::string> listed;   // each element once, the banner after the fill names the atoms
 			for (int a = 0; a < ncen_in; a++)
 			{
-				if (is_species_of_atom_defined_in_model(constants::atnr2letter(wavy.get_atom_charge(a))))
+				const std::string el = constants::atnr2letter(wavy.get_atom_charge(a));
+				if (is_species_of_atom_defined_in_model(el) && std::find(listed.begin(), listed.end(), el) == listed.end())
 				{
-					std::cout << constants::atnr2letter(wavy.get_atom_charge(a)) << " ";
+					listed.push_back(el);
+					std::cout << " " << el;
 				}
 			}
 			std::cout << std::endl;
@@ -192,7 +262,6 @@ std::vector<char> SALTED_Utils::filter_input(WFN& wavy, options& opt, const SALT
 				<< rcut << " A descriptor cutoff, so there is no environment to predict from."
 				<< " Isolated solvent is the usual cause." << std::endl;
 		}
-		std::cout << "I will fill out these atoms using spherical Thakkar densities!\n";
 		// make a copy of initial wavefunction, to leave the initial one untouched!
 		for (int a = ncen_in - 1; a >= 0; a--)
 		{
@@ -271,14 +340,15 @@ static metatensor::TensorMap get_feats_projs(featomic::SimpleSystem featomic_sys
 	//featomic's rayon pool is built on first use from RAYON_NUM_THREADS and otherwise
 	//takes every logical core, ignoring -cpus and OMP_NUM_THREADS
 #ifdef _OPENMP
-	if (std::getenv("RAYON_NUM_THREADS") == nullptr) { // Flawfinder: ignore
-		const std::string n = std::to_string(omp_get_max_threads());
 #ifdef _WIN32
-		_putenv_s("RAYON_NUM_THREADS", n.c_str());
+	//the process block, which rayon reads: a static CRT's getenv is the snapshot from DLL load,
+	//and Olex2 sets this after loading the DLL
+	if (GetEnvironmentVariableA("RAYON_NUM_THREADS", nullptr, 0) == 0)
+		SetEnvironmentVariableA("RAYON_NUM_THREADS", std::to_string(omp_get_max_threads()).c_str());
 #else
-		setenv("RAYON_NUM_THREADS", n.c_str(), 1);
+	if (std::getenv("RAYON_NUM_THREADS") == nullptr) // Flawfinder: ignore
+		setenv("RAYON_NUM_THREADS", std::to_string(omp_get_max_threads()).c_str(), 1);
 #endif
-	}
 #endif
 	const auto t0 = std::chrono::steady_clock::now();
 	auto calculator = featomic::Calculator("spherical_expansion", modif_param.to_json().c_str());

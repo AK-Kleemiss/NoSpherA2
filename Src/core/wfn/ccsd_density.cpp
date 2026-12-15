@@ -6,6 +6,10 @@
 #include "wfn_dusk.h"
 #include "nos_math.h"
 #include "fchk.h"
+#include "ci_rdm2.h"
+#include "td_density.h"
+#include <dusk/ci.hpp>
+#include <dusk/tddft.hpp>
 #include <dusk/ecp.hpp>
 #include <dusk/io.hpp>
 #include <dusk/mp2.hpp>
@@ -94,7 +98,9 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 	err_checkf(!double_hybrid(m), "-occ: method = \"" + method + "\" is a double hybrid; DUSK has no density with its MP2 part", log);
 	err_checkf(corr || !(m.starts_with("mp") || m.starts_with("ccsd") || m.starts_with("scs-") || m.starts_with("sos-") || m.starts_with("lccsd")),
 		"-occ: method = \"" + method + "\" needs DUSK correlated densities, not available yet; mp2, mp3, mp4(sdq), mp4, ccsd and ccsd(t) have them", log);
-	err_checkf(!corr || !fitted, "-occ: method = \"" + method + "\" needs density-fitted correlation in DUSK, not available yet; " + m + " runs on exact integrals", log);
+	//determinant CI on the RHF orbitals, linear response on the closed-shell SCF of td_functional (cis and tdhf: HF)
+	const bool ci = m == "casci" || m == "fci", td = m == "cis" || m == "tda" || m == "tdhf" || m == "tddft";
+	err_checkf(!(corr || ci) || !fitted, "-occ: method = \"" + method + "\" needs density-fitted correlation in DUSK, not available yet; " + m + " runs on exact integrals", log);
 	const int frozen = integer("scf.ccsd_frozen_core", "-1");
 	const std::string backend = to_lower(take("scf.ccsd_backend", "exact")), tol = take("scf.ccsd_tol", "");
 	take("scf.ccsd_max_memory_gb", "");
@@ -118,6 +124,19 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 		return 0.0;
 	};
 	const double conv = tol.empty() ? 0.0 : real("ccsd_tol", tol);
+	const int ci_orbitals = integer("scf.ci_active_orbitals", "0"), ci_electrons = integer("scf.ci_active_electrons", "-1"), ci_internal = integer("scf.ci_internal", "-1"),
+		ci_roots = integer("scf.ci_roots", "1"), ci_root = integer("scf.ci_root", "0"), ci_mult = integer("scf.ci_multiplicity", "1"), ci_memory = integer("scf.ci_max_memory_mb", "0");
+	const double ci_tol = real("ci_tol", take("scf.ci_tol", "1e-10"));
+	const int td_roots = integer("scf.td_roots", "5"), td_root = integer("scf.td_root", "0");
+	const bool td_triplet = to_lower(take("scf.td_triplet", "false")) != "false", td_relaxed = to_lower(take("scf.td_relaxed", "false")) != "false";
+	const std::string td_solver = to_lower(take("scf.td_solver", "auto")), td_xc = to_lower(take("scf.td_functional", "hf")), td_func = (m == "cis" || m == "tdhf") ? "hf" : td_xc;
+	err_checkf(!ci || m == "fci" || (ci_orbitals > 0 && ci_electrons >= 0), "-occ: method = \"casci\" needs ci_active_orbitals and ci_active_electrons in [scf]", log);
+	err_checkf(!ci || mult == 1, "-occ: CASCI/FCI needs a closed-shell RHF reference (multiplicity = 1); ci_multiplicity sets the states'", log);
+	err_checkf(!ci || (ci_root >= 0 && ci_root < ci_roots), "-occ: ci_root must be below ci_roots", log);
+	err_checkf(!td || mult == 1, "-occ: CIS/TDA/TD-DFT needs a closed-shell reference (multiplicity = 1)", log);
+	err_checkf(!td || (td_root >= 0 && td_root < td_roots), "-occ: td_root must be below td_roots", log);
+	err_checkf(td_solver == "auto" || td_solver == "dense" || td_solver == "davidson", "-occ: td_solver must be auto, dense or davidson", log);
+	err_checkf(!td_relaxed || !td_triplet, "-occ: td_relaxed needs a singlet root (td_triplet = false)", log);
 	//the level follows the largest Lebedev rule; radial precision and smallest angular rule are read and ignored
 	take("scf.dft_grid_min_angular", "");
 	take("scf.dft_grid_radial_precision", "");
@@ -151,13 +170,14 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 			e.semilocal.clear();
 			for (int l = 0; l < static_cast<int>(ecp[c].potential.semilocal.size()); l++) e.semilocal.push_back(terms(ecp[c].potential.semilocal[l]));
 		}
-		in.options.method = (m == "rhf" || m == "uhf" || corr) ? "hf" : m;
+		in.options.method = (m == "rhf" || m == "uhf" || corr || ci) ? "hf" : td ? td_func : m;
 		in.options.reference = (m == "uhf" || mult != 1) ? dusk::Reference::Unrestricted : dusk::Reference::Restricted;
 		in.options.grid_level = max_angular <= 110 ? 1 : max_angular <= 194 ? 2 : max_angular <= 302 ? 3 : max_angular <= 434 ? 4 : 5;
 		in.options.threads = threads;
 		if (memory_mb > 0) in.options.memory_mb = memory_mb;
+		if (ci && ci_memory > 0) in.options.memory_mb = ci_memory;
 		in.options.verbosity = 0;
-		if (!df.empty() && !corr) {
+		if (!df.empty() && !corr && !ci) {
 			in.aux_basis = dusk_basis(*BasisSetLibrary::get_basis_set(df), Z);
 			in.options.jk = dusk::JKMethod::RI;
 		}
@@ -172,7 +192,7 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 		out << (r.converged ? "converged" : "NOT converged") << " in " << r.iterations << " iterations, E = " << std::fixed << std::setprecision(10) << r.energy << std::endl;
 		err_checkf(r.converged, "-occ: the DUSK SCF of " + toml.string() + " did not converge in " + std::to_string(r.iterations) + " iterations", log);
 		const std::filesystem::path owf = toml.stem().string() + ".owf." + output;
-		if (!corr) {
+		if (!corr && !ci && !td) {
 			WFN wavy = wfn_from_dusk(r, in);
 			if (output == "fchk") {
 				err_checkf(r.wfn.nmo == r.wfn.nbf, "-occ: " + owf.string() + " would need all orbitals, the basis is linearly dependent", log);
@@ -183,6 +203,107 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 			return wavy;
 		}
 		err_checkf(output.empty() || output == "fchk", "-occ: output = \"" + output + "\" of a correlated density is not written; fchk is", log);
+		//the natural orbitals (molden with their occupations) and the root's RDMs or response densities beside the toml
+		std::filesystem::path base = toml;
+		base.replace_extension("");
+		const std::filesystem::path molden = base.string() + ".molden";
+		err_checkf(r.wfn.nmo == r.wfn.nbf, "-occ: " + owf.string() + " would need all orbitals, the basis is linearly dependent", log);
+		if (ci) {
+			const bool full = m == "fci";
+			dusk::CIOptions co;
+			co.frozen_core = full ? 0 : ci_internal >= 0 ? ci_internal : (r.wfn.nalpha + r.wfn.nbeta - ci_electrons) / 2;
+			co.active_orbitals = full ? -1 : ci_orbitals;
+			co.active_electrons = full ? -1 : ci_electrons;
+			co.nroots = ci_roots;
+			co.multiplicity = ci_mult;
+			co.conv_residual = ci_tol;
+			const dusk::CIResult c = dusk::ci(scf, r, co);
+			log << "\n" << (full ? "FCI" : "CASCI") << "(" << c.nalpha + c.nbeta << "," << c.active_orbitals << ") above " << c.frozen_core
+				<< " internal orbitals, " << c.determinants << " determinants, " << c.iterations << " Davidson iterations\n";
+			for (int k = 0; k < static_cast<int>(c.roots.size()); k++)
+				log << "  root " << k << ": E = " << std::fixed << std::setprecision(10) << c.roots[k].energy << " Eh, <S^2> = " << std::setprecision(6) << c.roots[k].s_squared
+					<< (k == ci_root ? "  (density)" : "") << "\n";
+			const dusk::CIRoot sel = dusk::rotate_rdms(c.roots[ci_root], c.roots[ci_root].U);
+			log << "  active natural occupations:";
+			for (int k = 0; k < c.active_orbitals; k++) log << " " << std::setprecision(6) << sel.occupations[c.frozen_core + k];
+			log << std::defaultfloat << "\n";
+			dusk::Result nat = r;
+			nat.wfn.C[0] = sel.natural_orbitals;
+			nat.wfn.eps[0] = sel.occupations;
+			nat.wfn.D = sel.D;
+			nat.energy = sel.energy;
+			nat.components.erase("perturbation");
+			const std::array<vec, 2> occupations{ sel.occupations, vec() };
+			dusk::write_molden(molden, mol, dusk_bite_basis(in), nat.wfn, &occupations);
+			CiRdm2 rdm;
+			rdm.first = c.frozen_core;
+			rdm.n = c.active_orbitals;
+			rdm.g1[0] = sel.dm1[0].a;
+			rdm.g1[1] = sel.dm1[1].a;
+			rdm.G = sel.dm2_total.a;
+			rdm.Gab = sel.dm2[1].a;
+			const std::filesystem::path side = base.string() + ".ci_rdm2";
+			err_checkf(write_ci_rdm2(side, rdm), "-occ: could not write " + side.string(), log);
+			log << "  natural orbitals in " << molden.filename().string() << ", the 2-RDM in " << side.filename().string() << std::endl;
+			out << "E(" << m << ") = " << std::fixed << std::setprecision(10) << sel.energy << std::defaultfloat << std::endl;
+			if (output == "fchk") write_pure_fchk(owf, in, nat.wfn, nat.wfn.total_density(), sel.energy);
+			return wfn_from_dusk(nat, in, &occupations);
+		}
+		if (td) {
+			dusk::TDOptions to;
+			to.nroots = td_roots;
+			to.kind = (m == "cis" || m == "tda") ? dusk::TDKind::TDA : dusk::TDKind::RPA;
+			to.triplet = td_triplet;
+			to.relaxed = td_relaxed;
+			to.solver = td_solver == "dense" ? dusk::TDSolver::Dense : td_solver == "davidson" ? dusk::TDSolver::Davidson : dusk::TDSolver::Auto;
+			const dusk::TDResult res = dusk::tddft(scf, r, to);
+			err_checkf(td_root < static_cast<int>(res.states.size()), "-occ: td_root = " + std::to_string(td_root) + ", but the response has only " + std::to_string(res.states.size()) + " real roots", log);
+			const dusk::ExcitedState& st = res.states[td_root];
+			const std::array<dusk::Matrix, 2>& dd = td_relaxed ? st.relaxed_difference_density : st.difference_density;
+			//a restricted reference holds the alpha density only (D[1] empty)
+			std::array<dusk::Matrix, 2> D{ r.wfn.D[0], r.wfn.unrestricted ? r.wfn.D[1] : r.wfn.D[0] };
+			for (int s = 0; s < 2; s++)
+				for (int i = 0; i < static_cast<int>(D[s].a.size()); i++) D[s].a[i] += dd[s].a[i];
+			std::array<vec, 2> occupations;
+			dusk::Result nat = r;
+			nat.wfn = natural_orbitals(r.wfn, D, scf.overlap(), occupations, log);
+			nat.energy = r.energy + st.energy;
+			nat.components.erase("perturbation");
+			const int no = r.wfn.nalpha;
+			log << "\n" << (to.kind == dusk::TDKind::TDA ? "TDA" : "RPA") << " " << (td_triplet ? "triplet" : "singlet") << " excitations of " << td_func << " (" << no << " x "
+				<< r.wfn.nmo - no << " pairs, " << (res.dense ? "dense" : "davidson");
+			if (!res.dense) log << ": " << res.iterations << " iterations, " << res.products << " products";
+			if (res.skipped) log << "; " << res.skipped << " imaginary roots skipped";
+			log << "):\n";
+			for (int k = 0; k < static_cast<int>(res.states.size()); k++)
+				log << "  root " << k << ": " << std::fixed << std::setprecision(8) << res.states[k].energy << " Eh = " << std::setprecision(4) << res.states[k].energy * 27.211386245988
+					<< " eV, f = " << std::setprecision(6) << res.states[k].oscillator_strength << (k == td_root ? "  (density)" : "") << "\n";
+			log << "  " << (td_relaxed ? "relaxed (Z-vector, " + std::to_string(res.products) + " response products in all)" : std::string("unrelaxed")) << " density of root " << td_root
+				<< ", natural occupations either side of the ground state's gap: " << std::setprecision(6) << occupations[0][no - 1] << " " << occupations[0][no] << std::defaultfloat << "\n";
+			const std::array<vec, 2> mo_occ{ occupations[0], vec() };
+			dusk::write_molden(molden, mol, dusk_bite_basis(in), nat.wfn, &mo_occ);
+			const int n = static_cast<int>(r.wfn.nbf);
+			TdDensity t;
+			t.root = td_root;
+			t.omega = st.energy;
+			t.mu = { st.transition_dipole[0], st.transition_dipole[1], st.transition_dipole[2] };
+			t.C = reshape<dMatrix2>(nat.wfn.C[0].a, Shape2D(n, n));
+			t.T = t.dD = dMatrix2(n, n);
+			t.D0 = reshape<dMatrix2>(r.wfn.total_density().a, Shape2D(n, n));
+			//a triplet's alpha and beta transition densities cancel
+			for (int i = 0; i < n * n; i++) {
+				t.T.data()[i] = st.transition_density[0].a[i] + st.transition_density[1].a[i];
+				t.dD.data()[i] = dd[0].a[i] + dd[1].a[i];
+			}
+			const std::filesystem::path side = base.string() + ".td_dens";
+			err_checkf(write_td_density(side, t), "-occ: could not write " + side.string(), log);
+			log << "  natural orbitals in " << molden.filename().string() << ", the transition and difference densities in " << side.filename().string() << std::endl;
+			out << "E(" << m << ", root " << td_root << ") = " << std::fixed << std::setprecision(10) << nat.energy << std::defaultfloat << std::endl;
+			dusk::Matrix Dt = D[0];
+			for (int i = 0; i < static_cast<int>(Dt.a.size()); i++) Dt.a[i] += D[1].a[i];
+			if (output == "fchk") write_pure_fchk(owf, in, nat.wfn, Dt, nat.energy);
+			return wfn_from_dusk(nat, in, &occupations);
+		}
 		//chemical core (1s for Li-Ne, [Ne] for Na-Ar, [Ar]3d beyond) less the orbitals an ECP replaces, at least one occupied
 		//orbital correlated
 		int core = frozen;

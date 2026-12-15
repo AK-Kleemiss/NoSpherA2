@@ -19,20 +19,21 @@ XCW orbital basis set: sto-3g-basis
 Screened out 1802 unique pairs of mu, nu (33.64%) 
 GridManager: Setting up prototype grids for atom types...
 GridManager: Generating integration grids for atoms...
-GridManager: Generated total of 80442 grid points.
-Total number of grid points after pruning: 80442
+GridManager: Generated total of 99070 grid points.
+GridManager: Grid pruned from 99070 to 96629 points (98%)
+Total number of grid points after pruning: 96629
 AO values calculated for all grids.
-XCW grid transform: Fourier-Bessel, L 12, 193 table nodes, 6 prototypes
+XCW grid transform: Fourier-Bessel, L 15, 275 table nodes, 6 prototypes
 More detailed output in SCF.log file...
 ____________________________________________________________________________________________________________________________
  Lambda		Criterion	GooF(F2)	R1(gt)		Total Energy		Perturbation	Target quantity		Crit(all)	R1(all)		wR2		wR2(all)
 									(%)			(Eh)				(a. u.)			(a. u.)
 ____________________________________________________________________________________________________________________________
- 0.00000	31.0540		5.5973		0.02530		-1961.925585145		0.000			-1961.925585145		29.9945		0.02573		0.04934		0.04935
- 0.01000	20.2051		4.5229		0.02344		-1961.886080035		0.202			-1961.684028909		19.5288		0.02385		0.03987		0.03988
- 0.02000	16.6489		4.1087		0.02250		-1961.834742099		0.333			-1961.501763648		16.0972		0.02289		0.03622		0.03623
- 0.03000	14.6088		3.8493		0.02182		-1961.784493820		0.438			-1961.346231054		14.1281		0.02219		0.03393		0.03395
- 0.04000	13.2259		3.6620		0.02130		-1961.736481299		0.529			-1961.207444789		12.7933		0.02166		0.03228		0.03230
- 0.05000	12.2053		3.5167		0.02088		-1961.690784784		0.610			-1961.080520379		11.8081		0.02123		0.03100		0.03102
-XCW final model: lambda 0.05000 R1 0.02088 wR2 0.03100 R1(all) 0.02123 wR2(all) 0.03102 GooF 3.5167 scale 5.250493 weight sigma
+ 0.00000	31.1157		5.6030		0.02533		-1961.925585145		0.000			-1961.925585145		30.0541		0.02575		0.04939		0.04940
+ 0.01000	20.2393		4.5269		0.02346		-1961.885977308		0.202			-1961.683583998		19.5619		0.02386		0.03990		0.03992
+ 0.02000	16.6734		4.1119		0.02252		-1961.834498645		0.333			-1961.501030236		16.1208		0.02290		0.03625		0.03626
+ 0.03000	14.6275		3.8520		0.02184		-1961.784108393		0.439			-1961.345283504		14.1462		0.02221		0.03395		0.03397
+ 0.04000	13.2407		3.6642		0.02132		-1961.735957339		0.530			-1961.206330783		12.8076		0.02167		0.03230		0.03232
+ 0.05000	12.2171		3.5186		0.02089		-1961.690128399		0.611			-1961.079274438		11.8195		0.02124		0.03102		0.03103
+XCW final model: lambda 0.05000 R1 0.02089 wR2 0.03102 R1(all) 0.02124 wR2(all) 0.03103 GooF 3.5186 scale 5.250581 weight sigma
 Finished XCW fitting procedure.

@@ -106,8 +106,9 @@ Shell saddle merge (phi 0.9900, shell persistence 0.0005): 0 same-atom pairs tes
 GridManager: Setting up prototype grids for atom types...
 GridManager: Generating integration grids for atoms...
 GridManager: Generated total of 66074 grid points.
+GridManager: Grid pruned from 66074 to 63224 points (95.69%)
   QTAIM basin field on the host: auto, the host field costs 2.87 us a point, below 15
-Quadrature points sent along the field: 42019, left the grid: 0
+Quadrature points sent along the field: 40511, left the grid: 0
 
 QTAIM Analysis (atomic quadrature grids):
 [QTAIM] Bader, Atoms in Molecules: A Quantum Theory, Oxford University Press (1990), DOI 10.1093/oso/9780198551683.001.0001
@@ -147,8 +148,9 @@ Delocalization indices (13 occupied orbitals):
 GridManager: Setting up prototype grids for atom types...
 GridManager: Generating integration grids for atoms...
 GridManager: Generated total of 66074 grid points.
+GridManager: Grid pruned from 66074 to 63224 points (96%)
   ELI-D basin field on the host: auto, the host field costs 5.38 us a point, below 15
-Quadrature points sent along the field: 46898, left the grid: 0
+Quadrature points sent along the field: 45388, left the grid: 0
 
 ELI-D Analysis (atomic quadrature grids):
   basin  label               electrons      volume         maximum        x          y          z
@@ -170,8 +172,9 @@ Shell saddle merge (phi 0.9900, shell persistence 0.0005): 0 same-atom pairs tes
 GridManager: Setting up prototype grids for atom types...
 GridManager: Generating integration grids for atoms...
 GridManager: Generated total of 66074 grid points.
+GridManager: Grid pruned from 66074 to 63224 points (95.69%)
   ELI-D basin field on the host: the spin-resolved ELI-D
-Quadrature points sent along the field: 48010, left the grid: 0
+Quadrature points sent along the field: 46500, left the grid: 0
 
 ELI-D alpha-alpha Analysis (atomic quadrature grids), 54 maxima, 40 unified into core/shell basins, 3 empty surface attractors (below 5e-5 e, not listed), 11 basins:
   basin  label               electrons    N_alpha     N_beta       spin  <ELI-q>      volume         maximum        x          y          z
@@ -192,8 +195,9 @@ Shell saddle merge (phi 0.9900, shell persistence 0.0005): 0 same-atom pairs tes
 GridManager: Setting up prototype grids for atom types...
 GridManager: Generating integration grids for atoms...
 GridManager: Generated total of 66074 grid points.
+GridManager: Grid pruned from 66074 to 63224 points (95.69%)
   ELI-D basin field on the host: the spin-resolved ELI-D
-Quadrature points sent along the field: 43460, left the grid: 0
+Quadrature points sent along the field: 41950, left the grid: 0
 
 ELI-D beta-beta Analysis (atomic quadrature grids), 15 maxima, 5 empty surface attractors (below 5e-5 e, not listed), 10 basins:
   basin  label               electrons    N_alpha     N_beta       spin  <ELI-q>      volume         maximum        x          y          z
@@ -213,8 +217,9 @@ Shell saddle merge (phi 0.9900, shell persistence 0.0005): 0 same-atom pairs tes
 GridManager: Setting up prototype grids for atom types...
 GridManager: Generating integration grids for atoms...
 GridManager: Generated total of 66074 grid points.
+GridManager: Grid pruned from 66074 to 63224 points (95.69%)
   ELI-D basin field on the host: the spin-resolved ELI-D
-Quadrature points sent along the field: 47481, left the grid: 0
+Quadrature points sent along the field: 45971, left the grid: 0
 
 ELI-D triplet Analysis (atomic quadrature grids), 38 maxima, 23 unified into core/shell basins, 4 empty surface attractors (below 5e-5 e, not listed), 11 basins:
   basin  label               electrons    N_alpha     N_beta       spin  <ELI-q>      volume         maximum        x          y          z

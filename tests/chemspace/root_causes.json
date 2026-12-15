@@ -1,0 +1,40 @@
+[
+ {
+  "cause": "A: -occ with an ECP basis drops the ECP atoms (WFN from occ::qm::Wavefunction takes OCC's nuclear charge Z-core as Z; the CIF atom matches no wavefunction atom, its row is missing and no core is added) [NoSpherA2 wfn_class.cpp, fixed in 02]",
+  "match_oracle": "3_electron_count$|4_charge_sum|4_missing_rows|4_F000|1_exit|5_",
+  "match_case": "_(hv|ln|salt_(CsI|RbBr|BaO|SrCl2)|cp2Ru)",
+  "match_partition": "hirshfeld"
+ },
+ {
+  "cause": "B: sharp partitions (Becke, TFVC, MBIS, EMBIS) integrate the density on the atom grids to 1e-3..2e-2 e at -acc 2; quadrature error, below 7e-4 at -acc 3 and 2e-4 at -acc 4 (e1_partition_acc.json) [NoSpherA2 grid level; not changed]",
+  "match_oracle": "3_electron_count$|4_charge_sum",
+  "match_partition": "becke|tfvc|mbis|embis"
+ },
+ {
+  "cause": "C: Hirshfeld at -acc 2: the electron-count error grows with the electron count and passes 1e-3 e on molecules above ~80 electrons (1.2e-5 relative) [grid level; not changed]",
+  "match_oracle": "3_electron_count$|4_charge_sum",
+  "match_partition": "hirshfeld"
+ },
+ {
+  "cause": "D: electron-count error not monotonic in -acc: acc 1 beats acc 3 at the 1e-4 level in a few cases; acc 2 is worse than acc 1 in 27 % of the cases (median errors 4.6e-4, 2.1e-4, 3.6e-5 at acc 1, 2, 3) [finding, not changed]",
+  "match_oracle": "3_electron_count_converges"
+ },
+ {
+  "cause": "E: occ UHF SCF stalls: DIIS stops at max|FDS-SDF| 4e-4, TRAH steps with rho < 0, 1e-9 Eh per iteration (killed at iteration 80) [occ, reported in engine_findings]",
+  "match_oracle": "1_exit",
+  "match_case": "mindless_13"
+ },
+ {
+  "cause": "F: occ DF store budget (NoSpherA2 passes half of RAM as df_store_memory_mb) plus the SCF's own matrices exceed RAM on the 300/400-atom rubredoxin cut-outs (sto-3g with def2-universal-jkfit, 944/1236 bf): OOM-killed [NoSpherA2 set_occ_df_budget + occ, engine_findings]",
+  "match_oracle": "1_exit",
+  "match_case": "rubredoxin"
+ },
+ {
+  "cause": "H: SCF-bound outliers: open-shell mindless molecules, lanthanide chlorides and K2SO4 take 10-30x the median of their size class in occ's SCF (slow DIIS/TRAH convergence), not a hang [occ, engine_findings]",
+  "match_oracle": "1_timeout_10x_median"
+ },
+ {
+  "cause": "G: other",
+  "match_oracle": "."
+ }
+]

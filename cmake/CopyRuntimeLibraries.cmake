@@ -61,9 +61,9 @@ function(nosphera2_copy_runtime_libraries target)
         )
     endif()
 
+    unset(_copy_commands)
     # ArmPL is linked statically and OpenMP is the compiler's (libomp below, vcomp): no runtime of its own
     if(NOSPHERA2_ARMPL)
-        unset(_openmp_real_source)
         unset(_extra_runtime_source)
         if(NOSPHERA2_ARMPL_DLL)
             # Windows Debug links the ArmPL DLL instead (see CMakeLists.txt)
@@ -87,6 +87,8 @@ function(nosphera2_copy_runtime_libraries target)
             "${_openmp_source}"
             _openmp_real_source
         )
+        list(APPEND _copy_commands COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+            "${_openmp_real_source}" "$<TARGET_FILE_DIR:${target}>/${_openmp_destination_name}")
     endif()
 
     # Windows searches the executable directory automatically.
@@ -100,15 +102,11 @@ function(nosphera2_copy_runtime_libraries target)
         )
     endif()
 
-    # OpenMP: copy the real file under its public runtime name.
-    if(DEFINED _openmp_real_source)
+    if(_copy_commands)
         add_custom_command(
             TARGET "${target}"
             POST_BUILD
-            COMMAND
-                "${CMAKE_COMMAND}" -E copy_if_different
-                "${_openmp_real_source}"
-                "$<TARGET_FILE_DIR:${target}>/${_openmp_destination_name}"
+            ${_copy_commands}
             COMMENT
                 "Copying the OpenMP runtime for ${target}"
             VERBATIM

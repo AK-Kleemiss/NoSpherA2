@@ -1,0 +1,1 @@
+normal normal_conv params 45 basis_set sto-3g max_iter 100 F charge -1 mult 6 uhf start 0 step_size 0.01 end 0.04

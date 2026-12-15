@@ -38,6 +38,14 @@ else()
     set(NOSPHERA2_OPENBLAS OFF)
 endif()
 
+#Windows x64: static CRT (/MT) in every target, so no output needs the VC redistributable (Olex2 installs
+#14.40, older than the STL we compile against); the default also reaches libxc's and gtest's older policy
+#ranges. ARM64 keeps /MD for ArmPL.
+if(MSVC AND NOT NOSPHERA2_OPENBLAS)
+    set(CMAKE_POLICY_DEFAULT_CMP0091 NEW)
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+endif()
+
 option(NOSPHERA2_BUILD_TESTS "Build NoSpherA2 tests" OFF)
 option(NOSPHERA2_DEPENDENCIES_ONLY "Build dependencies without building NoSpherA2" OFF)
 option(NOSPHERA2_PROFILE_SYMBOLS "Release code with a PDB, so VTune and the VS profiler resolve functions (scripts/profile_cpu.ps1)" OFF)
@@ -232,18 +240,18 @@ if(NOSPHERA2_USE_CUDA)
         #IN_LIST against bare numbers silently matches almost nothing, and in a directory
         #that has seen more than one toolkit it goes stale as well. The version is neither.
         #
-        #CUDA 13 dropped Volta, so 70 appears only on a 12.x toolkit - which is what a V100
-        #needs anyway. Blackwell arrived with 12.8, so a 12.8 or 12.9 toolkit is the one
-        #that covers everything from a V100 to an RTX 50 in a single binary, which is why
-        #the CI release build pins 12.9 (scripts/GpuToolkit.cmake).
+        #CUDA 13 dropped Pascal and Volta, so 61 and 70 appear only on a 12.x toolkit - which
+        #is what a GTX 10 or V100 needs anyway. Blackwell arrived with 12.8, so a 12.8 or 12.9
+        #toolkit is the one that covers everything from a GTX 10 to an RTX 50 in a single
+        #binary, which is why the CI release build pins 12.9 (scripts/GpuToolkit.cmake).
         if(_nosphera2_CUDA_arch_managed)
             if(NOSPHERA2_CUDA_PORTABLE)
                 if(CMAKE_CUDA_COMPILER_VERSION VERSION_GREATER_EQUAL 13)
                     set(_arch_list 75 80 86 89 90 100 120)
                 elseif(CMAKE_CUDA_COMPILER_VERSION VERSION_GREATER_EQUAL 12.8)
-                    set(_arch_list 70 75 80 86 89 90 100 120)
+                    set(_arch_list 61 70 75 80 86 89 90 100 120)
                 else()
-                    set(_arch_list 70 75 80 86 89 90)
+                    set(_arch_list 61 70 75 80 86 89 90)
                 endif()
             else()
                 set(_arch_list native)
@@ -549,6 +557,28 @@ set(FEATOMIC_USE_STATIC_METATENSOR ON CACHE BOOL
 )
 set(BUILD_SHARED_LIBS OFF)
 
+#featomic's get_tempdir (featomic/cmake/tempdir.cmake) makes its scratch dir with mktemp or pwsh (PowerShell 7) only,
+#not with the Windows PowerShell 5.1 every Windows has, and stops the configure otherwise ("Could not find mktemp or
+#powsershell"). Without either, hand it a dir in the build tree through RUNNER_TEMP, the variable it honours first.
+if(NOT DEFINED ENV{RUNNER_TEMP})
+    find_program(NOSPHERA2_MKTEMP_EXE NAMES mktemp)
+    find_program(NOSPHERA2_PWSH_EXE NAMES pwsh)
+    if(NOT NOSPHERA2_MKTEMP_EXE AND NOT NOSPHERA2_PWSH_EXE)
+        set(_featomic_tmp "${CMAKE_BINARY_DIR}/_deps/featomic-tmp")
+        file(MAKE_DIRECTORY "${_featomic_tmp}")
+        set(ENV{RUNNER_TEMP} "${_featomic_tmp}")
+        message(STATUS "featomic: no mktemp or pwsh found, temporary dirs go to ${_featomic_tmp}")
+    endif()
+endif()
+#featomic caches the cargo version before it asks rustc for the system libraries its static lib needs
+#(CARGO_DEFAULT_LIBRARIES: ws2_32, ntdll, synchronization, ... on Windows) and repeats the query only when
+#that version changes. A configure that stopped in between (e.g. in get_tempdir above) leaves the list
+#unset for good, and the link then fails with undefined WakeByAddressSingle, closesocket, NtReadFile, ...
+#from featomic.lib. Forget the cached version so the query runs again.
+if(NOT DEFINED CACHE{CARGO_DEFAULT_LIBRARIES})
+    unset(CACHED_LAST_CARGO_VERSION CACHE)
+endif()
+
 # Short on purpose: cargo nests metatensor's CMake build about 150 characters below this, and MSVC's link fails past MAX_PATH.
 add_subdirectory(
     featomic/featomic
@@ -735,6 +765,12 @@ add_subdirectory(dusk "${CMAKE_BINARY_DIR}/_deps/dusk" EXCLUDE_FROM_ALL)
 # ---------------------------------------------------------------------------
 # Basis Set Generation
 # ---------------------------------------------------------------------------
+#Linux: every target from here on (converter, launcher, library, tests) links libstdc++ statically.
+#GCC >= 13.2 headers make <iostream> need GLIBCXX_3.4.32, which the host libstdc++ may lack (Rocky 9:
+#3.4.29) when the conda toolchain brings a newer one; the converter runs mid-build and fails first
+if(LINUX)
+    add_link_options($<HOST_LINK:-static-libstdc++>)
+endif()
 add_subdirectory(
     BasisSetGenerator
     "${CMAKE_BINARY_DIR}/tools/BasisSetConverter"
@@ -750,8 +786,12 @@ function(enable_googletests)
     googletest
     URL https://github.com/google/googletest/archive/03597a01ee50ed33e9dfd640b249b4be3799d395.zip
     )
-    # For Windows: Prevent overriding the parent project's compiler/linker settings
-    set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
+    #Windows: gtest follows CMAKE_MSVC_RUNTIME_LIBRARY (/MT) where it is set, the shared CRT elsewhere
+    if(DEFINED CMAKE_MSVC_RUNTIME_LIBRARY)
+        set(gtest_force_shared_crt OFF CACHE BOOL "" FORCE)
+    else()
+        set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
+    endif()
     FetchContent_MakeAvailable(googletest)
     #gtest builds with -WX on clang-cl too, and clang 20 flags its char8_t printer
     if(MSVC AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang")

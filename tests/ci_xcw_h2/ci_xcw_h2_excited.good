@@ -1,0 +1,31 @@
+    _   __     _____       __              ___   ___
+   / | / /___ / ___/____  / /_  ___  _____/   | |__ \
+  /  |/ / __ \\__ \/ __ \/ __ \/ _ \/ ___/ /| | __/ /
+ / /|  / /_/ /__/ / /_/ / / / /  __/ /  / ___ |/ __/
+/_/ |_/\____/____/ .___/_/ /_/\___/_/  /_/  |_/____/
+                /_/
+This software is part of the cuQCT software suite developed by Florian Kleemiss.
+Please give credit and cite corresponding pieces!
+This Software is published with BSD-2 clause license.
+Reading:                                     "h2.cif" done!
+Reading:                                 "h2_exc.hkl" done!
+Nr of reflections read from file: 895
+Number of symmetry operations: 1
+Nr of reflections to be used: 895
+Generating k-points...                            ... done!
+Number of k-points to evaluate: 895
+XCW: I/sigma(I) >= 2 (F/sigma(F) >= 4): 895 of 895 reflections in the fit; R1 and Criterion are over these, R1(all) and Crit(all) over all
+XCW orbital basis set: sto-3g-basis
+Screened out 0 unique pairs of mu, nu (0.00%) 
+GridManager: Setting up prototype grids for atom types...
+GridManager: Generating integration grids for atoms...
+GridManager: Generated total of 6420 grid points.
+GridManager: Grid pruned from 6420 to 6408 points (1e+02%)
+Total number of grid points after pruning: 6408
+AO values calculated for all grids.
+XCW grid transform: Fourier-Bessel, L 11, 48 |k| nodes, 1 prototypes
+More detailed output in SCF.log file...
+XCW excited state: CIS root 0 of the lambda-0 RHF (E -0.881732451 Eh), omega 0.45162320 Eh = 12.2893 eV, f 1.447633
+XCW excited-state population p 0.314095, E(p) -0.739879967 Eh, Criterion 0.9885 GooF(F2) 0.9959 R1 0.00411 wR2 0.01120
+XCW final model: lambda 0.00000 R1 0.00411 wR2 0.01120 GooF 0.9959 scale 99.999256 weight sigma
+Finished XCW fitting procedure.

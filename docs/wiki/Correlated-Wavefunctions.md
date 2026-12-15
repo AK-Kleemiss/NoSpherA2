@@ -35,7 +35,9 @@ October 2026 scattering-factor comparison against ORCA 6.1. Everything else is s
 | ORCA CASSCF | the CASSCF `.gbw` (with `ActOrbs NatOrbs`) | verified (`-fba`) |
 | ORCA full CI (CASSCF over every orbital) | the `.gbw`, with `job.densities` / `job.densitiesinfo` beside it | verified (`-fba`, LiH) |
 | ORCA AutoCI CCSD(T), MP2-MP4 | `job.json` from `orca_2json` | verified for scattering factors; `-fba` not run on it |
-| DUSK (`-occ input.toml`, MP2 and CCSD) | `<stem>.owf.fchk` with `output = "fchk"`, else none | verified for scattering factors; `-fba`/`-nbo` on the fchk not verified |
+| DUSK (`-occ input.toml`, MP2, MPn and CC) | `<stem>.owf.fchk` with `output = "fchk"`, else none | verified for scattering factors; `-fba`/`-nbo` on the fchk not verified |
+| DUSK CASCI / FCI (`-occ input.toml`, `method = "casci"` / `"fci"`) | `<toml stem>.molden` + `<toml stem>.ci_rdm2`, written beside the toml | verified against PySCF on occ (energies, RDMs), to be rerun on DUSK; the 2-RDM is read by `-fba` / `-eli_family` on the molden |
+| DUSK CIS / TDA / TD-DFT (`-occ input.toml`, `method = "cis"`, `"tda"`, `"tdhf"`, `"tddft"`) | `<toml stem>.molden` (natural orbitals) + `<toml stem>.td_dens` (AO transition and difference densities) | verified against PySCF tdscf on occ (energies, oscillator strengths, difference-density populations), to be rerun on DUSK; scattering factors only, no 2-RDM |
 | PySCF natural orbitals | `.molden` from `pyscf.tools.molden.from_mo(..., occ=n)` | verified (`-fba`, FCI references) |
 | Molpro, Psi4, other molden writers | `.molden` with `Occup=` per orbital | not verified |
 | any program writing `.wfx`/`.wfn` natural orbitals | `.wfx`, `.wfn` | not verified; primitive files, so no NBO/NPA/RGBI/E2(D) |
@@ -118,14 +120,30 @@ this case.
 
 ## 3. DUSK inside NoSpherA2 (`-occ`)
 
-`-occ input.toml` with `method = "mp2"` (relaxed) or `"ccsd"` (unrelaxed) runs HF and the correlated density in
-DUSK inside NoSpherA2, and the natural orbitals go straight on to the scattering factors; `"ccsd(t)"`, MP3, MP4 and
-local CCSD are refused until DUSK has them. Methods and `[scf]` keys: [Command reference](Command-Reference.md#correlated-densities-mp2-ccsd-ccsdt).
+`-occ input.toml` with `method = "mp2"` (relaxed), `"mp3"`, `"mp4(sdq)"`, `"mp4"`, `"ccsd"` or `"ccsd(t)"`
+(unrelaxed) runs HF and the correlated density in DUSK inside NoSpherA2, and the natural orbitals go straight on to
+the scattering factors. Methods and `[scf]` keys: [Command reference](Command-Reference.md#correlated-densities-mp2-ccsd-ccsdt).
 
 With `output = "fchk"` the natural orbitals are written to `<stem>.owf.fchk`, the correlated density as
 `Total SCF Density` and the occupations in place of the orbital energies. Whether the analysis tools (`-fba`, `-nbo`,
 `-eli_analysis`, `-topology`) take the occupations from that file is not verified; for bonding analysis of a
 correlated density use an ORCA or molden file.
+
+`method = "casci"` (`ci_active_orbitals`, `ci_active_electrons` in `[scf]`) or `"fci"` runs DUSK's determinant CI
+(`dusk/ci.hpp`) on the RHF orbitals instead. Unlike the densities above it writes two files beside the toml:
+`<stem>.molden`, the natural orbitals with their occupations (internal 2, the active ones from the CI, virtual 0),
+and `<stem>.ci_rdm2`, the active 1- and 2-RDM of the selected root in those orbitals. `-fba <stem>.molden` and
+`-eli_family <stem>.molden` find the `.ci_rdm2` and use the exact pair density, as with an ORCA determinant print.
+The `.ci_rdm2` is binary and in this machine's byte order.
+
+`method = "cis"`, `"tda"`, `"tdhf"` or `"tddft"` runs DUSK's linear response (`dusk/tddft.hpp`) on a closed-shell
+SCF: CIS / TDA and TDHF / RPA on HF, TDA and RPA on the functional named by `td_functional` (LDA, GGA, global and
+range-separated hybrids, and meta-GGAs), singlets or with `td_triplet = true` triplets. The `-occ` wavefunction is
+the natural orbitals of the unrelaxed density of root `td_root`, D = D0 + dD with
+dD_ab = sum_i (X_ia X_ib + Y_ia Y_ib), dD_ij = -sum_a (X_ia X_ja + Y_ia Y_ja); the log lists every root with its
+excitation energy and oscillator strength. With `td_relaxed = true` the relaxed (Z-vector) density of a singlet
+root is used instead. Beside the toml go `<stem>.molden` (those natural orbitals with their occupations) and
+`<stem>.td_dens` (binary: the root's AO transition density, the difference density used and the ground-state density).
 
 ## 4. PySCF, Molpro and other molden writers
 
@@ -165,12 +183,14 @@ correlated value with no further approximation.
 | scattering factors, `.tsc`/`.tscb` | exact | Fourier transform of ρ |
 | QTAIM populations and charges | exact | integrals of ρ |
 | NPA, NAO occupancies, NBO occupancies | exact | from the 1-RDM in the NAO basis |
-| delocalisation index DI and localisation index λ | **exact** with an ORCA determinant print beside the gbw (below), else **approximate**: Müller pair density, √(n_i n_j) | the exact DI needs the 2-RDM; see [section 9](#9-how-good-the-müller-di-is) |
+| delocalisation index DI and localisation index λ | **exact** with an ORCA determinant print beside the gbw (below) or DUSK's `.ci_rdm2` beside the molden, else **approximate**: Müller pair density, √(n_i n_j) | the exact DI needs the 2-RDM; see [section 9](#9-how-good-the-müller-di-is) |
 | ELI-D, ELI-q (and their α/β/triplet members) | **approximate**: the single-determinant formulas evaluated with the natural orbitals and their occupations; the log prints a WARNING when no 2-RDM was found | the correlated ELI needs the 2-RDM |
 | RGBI | **approximate**: a 1-RDM bond index on the natural orbitals | no 2-RDM behind it |
+| excited-state density (DUSK CIS / TDA / TD-DFT) | unrelaxed by default (exact for the CIS wavefunction itself); `td_relaxed = true` gives the relaxed (Z-vector) density of a singlet root | DUSK's relaxed dipoles of water's first singlet are within 1.6e-8 au (HF, PBE) and 2.4e-7 au (PBE0) of PySCF's finite-field derivatives (dusk/docs/crosscheck.md, these references) |
+| range-separated and meta-GGA TD-DFT | run on occ, to be rerun on DUSK: CAM-B3LYP and TPSS within PySCF's tolerance, wB97X within 3e-6 Eh and r2SCAN within 9.1e-5 Eh of PySCF (libxc 6.2.2 against 7.1.2 suspected) | meta-GGAs that need the laplacian are refused |
 | E2 (second-order donor-acceptor energies) | **refused**, with a message | natural orbitals have no orbital energies; replaced by the density transfer and E2(D) ([section 7](#7-e2d-and-the-reference-scf--nbo_ref)) |
 | NRT | fed by E2(D) instead of E2 | |
-| ELIA | **exact** with an ORCA determinant print beside the gbw, else **not available** | needs the αβ block of the 2-RDM, which no wfn/wfx/molden/fchk/gbw carries; `-eli_family` says so |
+| ELIA | **exact** with an ORCA determinant print beside the gbw or DUSK's `.ci_rdm2` beside the molden, else **not available** | needs the αβ block of the 2-RDM, which no wfn/wfx/molden/fchk/gbw carries; `-eli_family` says so |
 
 **Exact DI/λ and ELIA from an ORCA CASSCF or CI.** No gbw or `.densities` file holds a CI vector or a 2-RDM; the
 determinant print in the output does. Run the CAS with

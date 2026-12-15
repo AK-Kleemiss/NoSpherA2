@@ -10,6 +10,9 @@
 #include "bondwise_analysis.h"
 #include "tuning.h"
 #include "dense_la.h"
+#include "CI_XCW_solver.h"
+#include "xcw_population.h"
+#include <dusk/tddft.hpp>
 #include <bite/drivers.hpp>
 #include <bite/grid.hpp>
 #include <limits>
@@ -330,6 +333,19 @@ void XCW_wrapper::restore_F_calc() {
 	sf.restore_F_calc();
 }
 
+bool XCW_wrapper::F_calc_of(const dMatrix2& dm_eff, cvec& F) {
+	if (sf.XG.ws) return false;
+	sf.calc_F_calc(dm_eff);
+	F = sf.scatter_data.F_calc;
+	return true;
+}
+
+void XCW_wrapper::evaluate_cryst_crit_from(const cvec& F) {
+	sf.scatter_data.F_calc = F;
+	sf.eval_scale();
+	sf.calc_criteria();
+}
+
 vec XCW_wrapper::ri_tshb_coefficients() {
 	const bite::Basis& A = *sf.XR.aux;
 	if (tshb_map_.empty()) {
@@ -415,7 +431,22 @@ void XCW_wrapper::write_tshb(WFN& wave, const tsc_block<int, cdouble>& table, co
 //The files of a converged lambda step, all named NA2_<lambda>: the scattering factor table (.tscb, or the
 //.tshb fit with -tshb), the wavefunction (.wfn, .fchk, and .47 for NBO when asked), with -print_F the F_calc it was
 //scored on and, with -rgbi, the RGBI analysis of the refined wavefunction
-void XCW_wrapper::write_step_results(const dusk::Wavefunction& wfn, const double lambda) {
+//Half the total density of w with occupations per spin and MO (0..2 restricted, 0..1 unrestricted), the aufbau one without
+static dMatrix2 half_density(const dusk::Wavefunction& w, const std::array<vec, 2>* occupations) {
+	if (!occupations) return half_density(w);
+	const int n = static_cast<int>(w.nbf);
+	dMatrix2 D(n, n);
+	for (int s = 0; s < (w.unrestricted ? 2 : 1); s++)
+		for (int k = 0; k < static_cast<int>(w.nmo); k++) {
+			const double o = 0.5 * (*occupations)[s][k];
+			if (o != 0.0)
+				for (int i = 0; i < n; i++)
+					for (int j = 0; j < n; j++) D(i, j) += o * w.C[s](i, k) * w.C[s](j, k);
+		}
+	return D;
+}
+
+void XCW_wrapper::write_step_results(const dusk::Wavefunction& wfn, const double lambda, const std::array<vec, 2>* occupations) {
 	//what the step's writers print (tscb check, AutoAux, the .tshb fit) goes to SCF.log, so the console keeps
 	//only the lambda table; fatal errors still reach the console, error_check restores cout first
 	struct cout_restore { std::streambuf* b; ~cout_restore() { std::cout.rdbuf(b); } } console{ std::cout.rdbuf(writer.log.rdbuf()) };
@@ -425,10 +456,11 @@ void XCW_wrapper::write_step_results(const dusk::Wavefunction& wfn, const double
 	r.wfn = wfn;
 	r.energy = writer.v.E_total;
 	std::vector<WFN> sf_wave_vec;
-	sf_wave_vec.push_back(wfn_from_dusk(r, dusk_->in));
+	sf_wave_vec.push_back(wfn_from_dusk(r, dusk_->in, occupations));
 	const _time_point fwd_t0 = get_time();
+	dMatrix2 D_total = half_density(wfn, occupations);
 	//the scattering factor table of the converged density: by the tsc route at the first step, from the grid after it
-	const itsc_block result = sf.result_table(half_density(wfn), sf_wave_vec, writer.log, weight_every_ > 0 && lambda != 0.0);
+	const itsc_block result = sf.result_table(D_total, sf_wave_vec, writer.log, weight_every_ > 0 && lambda != 0.0);
 	//the atomic charges of density-following shares, from the partitioned rho of the table
 	if (sf.XG.ws && (!sf.XR.on || sf.XR.lmax >= 0)) {
 		writer.log << "XCW grid charges at lambda " << std::fixed << std::setprecision(5) << lambda << ":" << std::setprecision(6);
@@ -470,7 +502,6 @@ void XCW_wrapper::write_step_results(const dusk::Wavefunction& wfn, const double
 		sf.write_F_calc(base + "_Fcalc.txt");
 	//Gaussian's phases are bite's: no f(+-3), g(+-3), g(+-4) sign flips here
 	err_checkf(wfn.nmo == wfn.nbf, "XCW: " + base + ".fchk would need all " + std::to_string(wfn.nbf) + " orbitals, the basis is linearly dependent (" + std::to_string(wfn.nmo) + " kept)", writer.log);
-	dMatrix2 D_total = half_density(wfn);
 	la::scale(D_total, 2.0);
 	write_pure_fchk(base + ".fchk", dusk_->in, wfn, to_dusk(D_total), writer.v.E_total);
 	if (opt->xcw_settings.nbo_output)
@@ -519,6 +550,11 @@ bite::Basis XCW_wrapper::setup_system() {
 		Z.push_back(sf.asym_atoms[a].type);
 		pos.push_back(sf.asym_atoms[a].pos);
 	}
+	//XCW applies no ECP, and a def2 set beyond Kr is the valence set of one: its core electrons would sit in valence functions
+	if (xs.basis_overrides.empty() && sf.orbital_basis->get_name().find("def2") != std::string::npos)
+		for (int a = 0; a < static_cast<int>(Z.size()); a++)
+			err_checkf(constants::ECP_core_electrons(constants::ECP_electrons, Z[a]) == 0, "XCW applies no ECPs and " + sf.orbital_basis->get_name() +
+				" leaves the core of " + constants::atnr2letter(Z[a]) + " to one: use an all-electron basis such as jorge-DZP", std::cout);
 	dusk::Input in = dusk_input(Z, pos, xs.charge, xs.multiplicity, *sf.orbital_basis);
 	// The SCF gets its slice of the settings and no more
 	options::SCF_settings scf_settings = xs;
@@ -834,13 +870,20 @@ void XCW_wrapper::run() {
 		writer.log << "XCW: fitting against the 1/|H|^2-weighted residual self-energy criterion "
 			<< "Criterion below is the square of this weighted quantity, not the classical GooF^2." << std::endl;
 	}
-	XCW_log_writer::console_header(opt->xcw_settings.xcw_gaussian_halt);
+	const bool fixed_orbitals = opt->xcw_casci_orbitals > 0 || opt->xcw_excited_root >= 0;
+	err_checkf(opt->xcw_casci_orbitals == 0 || opt->xcw_excited_root < 0, "-xcw_casci and -xcw_excited are separate fits", std::cout);
+	if (opt->xcw_casci_orbitals > 0)
+		run_casci(last_wfn, has_guess);
+	else if (opt->xcw_excited_root >= 0)
+		run_excited(last_wfn, has_guess);
+	else
+		XCW_log_writer::console_header(opt->xcw_settings.xcw_gaussian_halt);
 	//The lambda scan: each step starts from the orbitals of the last converged one, extrapolated
 	//along the path of the two before when asked to (-xcw_extrapolate)
 	const double min_lambda_step = opt->xcw_settings.xcw_step_size / 128.0;
 	double last_lambda = opt->xcw_settings.xcw_start_value, prev_lambda = last_lambda;
 	bool have_prev = false;
-	int planned_steps = opt->xcw_settings.num_xcw_steps, extra_steps = 0;
+	int planned_steps = fixed_orbitals ? 0 : opt->xcw_settings.num_xcw_steps, extra_steps = 0;
 	const int max_extra_steps = opt->xcw_settings.num_xcw_steps;
 	for (int step = 0; step < planned_steps; step++) {
 		const double lambda = step * opt->xcw_settings.xcw_step_size + opt->xcw_settings.xcw_start_value;
@@ -903,4 +946,171 @@ void XCW_wrapper::run() {
 		std::cout << s.str() << std::endl;
 	}
 	std::cout << "Finished XCW fitting procedure." << std::endl;
+}
+
+//The lambda-0 RHF, then per lambda of the settings the CI vector minimising E + lambda criterion (CI_XCW_solver), each
+//step from the last one's; its row, its largest determinant weights and its natural orbitals as the step's files
+void XCW_wrapper::run_casci(dusk::Wavefunction& wfn, const bool has_guess) {
+	using ws = options::SF_settings::weight_scheme;
+	const ws scheme = opt->xcw_settings.weight;
+	err_checkf(opt->xcw_settings.hf_type == options::spin_kind::restricted && !opt->xcw_settings.rohf && opt->xcw_settings.multiplicity == 1, "-xcw_casci needs a closed-shell RHF reference", std::cout);
+	err_checkf(!sf.XG.ws, "-xcw_casci holds the atoms' shares fixed: not with -tfvc, -mbis or -embis", std::cout);
+	err_checkf(!opt->xcw_settings.xcw_gaussian_halt, "-xcw_casci scans the settings' lambdas without the Gaussian halting", std::cout);
+	weight_count_ = 0;
+	err_checkf(dusk_->run(0.0, wfn, has_guess), "-xcw_casci: the lambda-0 RHF did not converge", std::cout);
+	const double E_rhf = writer.v.E_total;
+	dusk::CIOptions ci;
+	ci.frozen_core = (wfn.nalpha + wfn.nbeta - opt->xcw_casci_electrons) / 2;
+	ci.active_orbitals = opt->xcw_casci_orbitals;
+	ci.active_electrons = opt->xcw_casci_electrons;
+	std::unique_ptr<dusk::CIOperator> op;
+	try { op = std::make_unique<dusk::CIOperator>(dusk_->scf, dusk_->last, ci); }
+	catch (const std::exception& e) { err_checkf(false, std::string("-xcw_casci: ") + e.what(), std::cout); }
+	const int ni = op->frozen_core(), n = op->active_orbitals(), ne = op->active_electrons(), nbf = static_cast<int>(wfn.nbf);
+	const dMatrix2 C = from_dusk(wfn.C[0]), C_act = la::block(C, 0, ni, nbf, n);
+	CI_XCW_solver fit(std::move(*op), la::block(C, 0, 0, nbf, ni), C_act, *this);
+	std::ostringstream head;
+	head << "XCW CASCI(" << ne << "," << n << ") above " << ni << " internal orbitals of the lambda-0 RHF, E(RHF) "
+		<< std::fixed << std::setprecision(9) << E_rhf << "; the orbitals stay fixed, the CI vector is fitted";
+	std::cout << head.str() << std::endl;
+	writer.log << head.str() << std::endl;
+	XCW_log_writer::console_header(false);
+	for (int step = 0; step < opt->xcw_settings.num_xcw_steps; step++) {
+		const double lambda = step * opt->xcw_settings.xcw_step_size + opt->xcw_settings.xcw_start_value;
+		if ((scheme != ws::sigma || opt->xcw_settings.robust_c > 0) && !sf.sig_I_.empty())
+			sf.update_cryst_weights();
+		fit.lambda = lambda;
+		const bool converged = fit.run(step > 0);
+		writer.log << "XCW CASCI lambda " << lambda << ": " << fit.iterations() << " Newton steps" << (converged ? "" : ", not converged") << std::endl;
+		if (!converged) {
+			std::cout << "XCW: unable to converge the CI vector at lambda " << std::fixed << std::setprecision(8) << lambda << "; stopping scan." << std::endl;
+			break;
+		}
+		const fit_quality q = fit.cryst_crit();
+		writer.v = {};
+		writer.v.lambda = lambda;
+		writer.v.E_total = fit.energy();
+		writer.v.quant = fit.target();
+		writer.v.criterion = q.criterion;
+		writer.v.GooF2 = q.GooF2;
+		writer.v.R1 = q.R1;
+		writer.v.criterion_all = q.criterion_all;
+		writer.v.R1_all = q.R1_all;
+		writer.v.wR2 = q.wR2;
+		writer.v.wR2_all = q.wR2_all;
+		writer.v.scale = sf.scatter_data.scale;
+		writer.v.extinction = sf.extinction_report();
+		writer.lambda_line();
+		last_row_ = writer.v;
+		//the natural orbitals of the step: the active block diagonalises g, internal ones hold two electrons
+		vec g_eig;
+		dMatrix2 U;
+		err_checkf(la::sym_eig(fit.g(), g_eig, U), "-xcw_casci: dsyev failed on the active 1-RDM", std::cout);
+		dusk::Wavefunction w = wfn;
+		std::array<vec, 2> occupations{ vec(wfn.nmo, 0.0), vec() };
+		vec n_act(n);
+		for (int k = 0; k < ni; k++) occupations[0][k] = 2.0;
+		for (int k = 0; k < n; k++) {
+			n_act[k] = occupations[0][ni + k] = g_eig[n - 1 - k];
+			for (int i = 0; i < nbf; i++) {
+				double x = 0.0;
+				for (int t = 0; t < n; t++) x += C_act(i, t) * U(t, n - 1 - k);
+				w.C[0](i, ni + k) = x;
+			}
+		}
+		const vec& c = fit.root().c;
+		vec c2(c.size());
+		for (size_t k = 0; k < c.size(); k++) c2[k] = c[k] * c[k];
+		ivec order(c2.size());
+		std::iota(order.begin(), order.end(), 0);
+		const int top = std::min(4, static_cast<int>(order.size()));
+		//ties at the printed digits by index: degenerate determinants come out in one order whatever the round-off
+		std::partial_sort(order.begin(), order.begin() + top, order.end(), [&](int a, int b) {
+			const double ra = std::round(1e6 * c2[a]), rb = std::round(1e6 * c2[b]);
+			return ra != rb ? ra > rb : a < b;
+		});
+		std::ostringstream s;
+		s << "XCW CASCI lambda " << std::fixed << std::setprecision(5) << lambda << ": |c|^2" << std::setprecision(6);
+		for (int k = 0; k < top; k++) s << " " << c2[order[k]] << " (det " << order[k] << ")";
+		s << ", active natural occupations";
+		for (int k = 0; k < n; k++) s << " " << n_act[k];
+		std::cout << s.str() << std::endl;
+		writer.log << s.str() << std::endl;
+		write_step_results(w, lambda, &occupations);
+		if (scheme == ws::shelx_opt || scheme == ws::chebyshev_opt) {
+			sf.optimise_cryst_weights();
+			const std::string r = "XCW weight refit: " + sf.weight_report();
+			writer.log << r << std::endl;
+			std::cout << r << std::endl;
+		}
+	}
+}
+
+//The lambda-0 RHF, the unrelaxed density of one CIS root and the population p of D(p) = (1 - p) D_0 + p D_exc that fits
+//the data best; p is an occupancy, so no lambda is scanned
+void XCW_wrapper::run_excited(dusk::Wavefunction& wfn, const bool has_guess) {
+	using ws = options::SF_settings::weight_scheme;
+	const int root = opt->xcw_excited_root;
+	err_checkf(opt->xcw_settings.hf_type == options::spin_kind::restricted && !opt->xcw_settings.rohf && opt->xcw_settings.multiplicity == 1, "-xcw_excited needs a closed-shell RHF reference", std::cout);
+	err_checkf(!sf.XG.ws, "-xcw_excited holds the atoms' shares fixed: not with -tfvc, -mbis or -embis", std::cout);
+	err_checkf(!opt->xcw_settings.xcw_gaussian_halt, "-xcw_excited scans no lambdas: not with the Gaussian halting", std::cout);
+	//the CIS products need non-symmetric exchange, which a host J/K builder does not give: dusk's own from the start
+	dusk_->release_device_jk();
+	weight_count_ = 0;
+	err_checkf(dusk_->run(0.0, wfn, has_guess), "-xcw_excited: the lambda-0 RHF did not converge", std::cout);
+	const double E0 = writer.v.E_total;
+	dusk::TDOptions o;
+	o.kind = dusk::TDKind::TDA;
+	o.nroots = root + 1;
+	dusk::TDResult td;
+	try { td = dusk::tddft(dusk_->scf, dusk_->last, o); }
+	catch (const std::exception& e) { err_checkf(false, std::string("-xcw_excited: ") + e.what(), std::cout); }
+	err_checkf(root < static_cast<int>(td.states.size()), "-xcw_excited: the CIS has no root " + std::to_string(root), std::cout);
+	const dusk::ExcitedState& r = td.states[root];
+	//half densities, as the SCF hands them to the structure factors; a restricted singlet's alpha difference density is
+	//half the total change
+	const int nbf = static_cast<int>(wfn.nbf);
+	const dMatrix2 d0 = half_density(wfn);
+	dMatrix2 D0(nbf, nbf), Dx(nbf, nbf);
+	for (int i = 0; i < nbf; i++)
+		for (int j = 0; j < nbf; j++) {
+			D0(i, j) = 0.5 * (d0(i, j) + d0(j, i));
+			Dx(i, j) = D0(i, j) + 0.5 * (r.difference_density[0](i, j) + r.difference_density[0](j, i));
+		}
+	if ((opt->xcw_settings.weight != ws::sigma || opt->xcw_settings.robust_c > 0) && !sf.sig_I_.empty())
+		sf.update_cryst_weights();
+	const population_fit p = fit_population(*this, D0, Dx);
+	const fit_quality q = cryst_crit();
+	std::ostringstream s;
+	s << "XCW excited state: CIS root " << root << " of the lambda-0 RHF (E " << std::fixed << std::setprecision(9) << E0 << " Eh), omega "
+		<< std::setprecision(8) << r.energy << " Eh = " << std::setprecision(4) << r.energy * 27.211386245988 << " eV, f " << std::setprecision(6) << r.oscillator_strength << "\n"
+		<< "XCW excited-state population p " << p.p << ", E(p) " << std::setprecision(9) << E0 + p.p * r.energy
+		<< " Eh, Criterion " << std::setprecision(4) << q.criterion << " GooF(F2) " << q.GooF2 << " R1 " << std::setprecision(5) << q.R1 << " wR2 " << q.wR2;
+	std::cout << s.str() << std::endl;
+	writer.log << s.str() << std::endl << "XCW excited-state population: " << p.iterations << " evaluations" << std::endl;
+	last_row_ = {};
+	last_row_.R1 = q.R1;
+	last_row_.R1_all = q.R1_all;
+	last_row_.wR2 = q.wR2;
+	last_row_.wR2_all = q.wR2_all;
+	last_row_.GooF2 = q.GooF2;
+	last_row_.scale = sf.scatter_data.scale;
+	last_row_.extinction = sf.extinction_report();
+	//the files of D(p) from its natural orbitals: C^T S D(p) S C in the RHF MO basis, the occupied block plus p dD
+	const dMatrix2 C = from_dusk(wfn.C[0]), SC = la::mm(from_dusk(dusk_->scf.overlap()), C);
+	vec n_eig;
+	dMatrix2 U;
+	err_checkf(la::sym_eig(la::congruence(SC, la::add(D0, la::add(Dx, D0, -1.0), p.p)), n_eig, U), "-xcw_excited: dsyev failed on D(p)", std::cout);
+	const int nmo = static_cast<int>(wfn.nmo);
+	dusk::Wavefunction w = wfn;
+	std::array<vec, 2> occupations{ vec(nmo, 0.0), vec() };
+	for (int k = 0; k < nmo; k++) {
+		occupations[0][k] = 2.0 * n_eig[nmo - 1 - k];
+		for (int i = 0; i < nbf; i++) {
+			double x = 0.0;
+			for (int m = 0; m < nmo; m++) x += C(i, m) * U(m, nmo - 1 - k);
+			w.C[0](i, k) = x;
+		}
+	}
+	write_step_results(w, 0.0, &occupations);
 }

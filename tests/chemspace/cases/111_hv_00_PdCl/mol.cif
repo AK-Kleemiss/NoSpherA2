@@ -1,0 +1,26 @@
+data_chemspace
+_space_group_name_H-M_alt 'P 1'
+loop_
+_space_group_symop_operation_xyz
+x,y,z
+_cell_length_a 24.620000
+_cell_length_b 24.620000
+_cell_length_c 20.000000
+_cell_angle_alpha 90
+_cell_angle_beta 90
+_cell_angle_gamma 90
+_diffrn_radiation_wavelength 0.71073
+loop_
+_atom_site_label
+_atom_site_type_symbol
+_atom_site_fract_x
+_atom_site_fract_y
+_atom_site_fract_z
+_atom_site_U_iso_or_equiv
+_atom_site_adp_type
+_atom_site_occupancy
+Pd1 Pd 0.50000000 0.50000000 0.50000000 0.02 Uiso 1
+Cl2 Cl 0.59382616 0.50000000 0.50000000 0.02 Uiso 1
+Cl3 Cl 0.40617384 0.50000000 0.50000000 0.02 Uiso 1
+Cl4 Cl 0.50000000 0.59382616 0.50000000 0.02 Uiso 1
+Cl5 Cl 0.50000000 0.40617384 0.50000000 0.02 Uiso 1

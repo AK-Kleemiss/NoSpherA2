@@ -23,14 +23,18 @@ namespace aux_density
 	//diffuse primitive is below 1e-20 and their shell range; shells carry l, the primitive range
 	//and the offset of their 2l+1 coefficients; primitives the exponent and the normalised
 	//contraction coefficient. The 1e-10 radial cutoff is the one calc_aux_density always had.
-	//sh_r2 (optional, see aux_density_table::sh_r2) skips a shell before its exponentials where that cutoff is certain
+	//sh_r2 (optional, see aux_density_table::sh_r2) skips a shell before its exponentials where that cutoff is certain.
+	//ids (ascending) restricts the sum to the listed atoms: the cell-listed macromolecule path, same order, same sums
 	AUX_HD inline double at(const double x, const double y, const double z, const int n_at,
 		const double* cx, const double* cy, const double* cz, const double* r2_max,
 		const int* sh_start, const int* sh_l, const int* pr_start, const int* coef_off,
-		const double* pr_exp, const double* pr_norm, const double* coefs, const double* sh_r2 = nullptr)
+		const double* pr_exp, const double* pr_norm, const double* coefs, const double* sh_r2 = nullptr,
+		const int* ids = nullptr, const int n_ids = 0)
 	{
 		double dens = 0.0;
-		for (int a = 0; a < n_at; a++) {
+		const int n = ids ? n_ids : n_at;
+		for (int k = 0; k < n; k++) {
+			const int a = ids ? ids[k] : k;
 			const double dx = x - cx[a], dy = y - cy[a], dz = z - cz[a], r2 = dx * dx + dy * dy + dz * dz;
 			if (r2 > r2_max[a]) continue;
 			const double r = sqrt(r2), ux = dx / r, uy = dy / r, uz = dz / r;
@@ -236,13 +240,17 @@ namespace aux_density
 	//WFN::computeESP. Each shell n exp(-a r^2) r^l Y(u) has the closed-form potential
 	//4 pi / (2l+1) Y(u) sum_p n_p [ r^(l+2) G(l+3/2, a_p r^2) / 2 + r^l exp(-a_p r^2) / (2 a_p) ]
 	//with G the scaled incomplete gamma above, so no r2_max cutoff: the far field is the multipole tail.
+	//ids restricts the sum to the listed atoms: the near shells of the macromolecule far-field ESP
 	AUX_HD inline double esp_at(const double x, const double y, const double z, const int n_at,
 		const double* cx, const double* cy, const double* cz, const int* Z,
 		const int* sh_start, const int* sh_l, const int* pr_start, const int* coef_off,
-		const double* pr_exp, const double* pr_norm, const double* coefs)
+		const double* pr_exp, const double* pr_norm, const double* coefs,
+		const int* ids = nullptr, const int n_ids = 0)
 	{
 		double esp = 0.0;
-		for (int a = 0; a < n_at; a++) {
+		const int n = ids ? n_ids : n_at;
+		for (int k = 0; k < n; k++) {
+			const int a = ids ? ids[k] : k;
 			const double dx = x - cx[a], dy = y - cy[a], dz = z - cz[a], r2 = dx * dx + dy * dy + dz * dz;
 			const double r = sqrt(r2), ux = dx / r, uy = dy / r, uz = dz / r;
 			esp += Z[a] / r;

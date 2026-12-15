@@ -1,0 +1,1 @@
+normal normal_conv params 2 basis_set sto-3g max_iter 100 charge 0 mult 1 rhf start 0 step_size 0.001 end 0.003

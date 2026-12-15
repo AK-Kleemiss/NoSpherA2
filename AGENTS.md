@@ -318,13 +318,41 @@ alternative is one flag away in each case.
 
 ## Current Validation Notes
 
+As of 2026-12-15 (master bcc4b97e merged into `dusk-bite`), master's CI/TD densities, CI-XCW, balanced grids, SALTED charge correction and macromolecule properties run on DUSK and BITE (DUSK branch `nosphera2-ci-operator`); `ctest` on a CUDA `release-windows-tests` build reports **1594 passed, 0 failed, 15 skipped** (2 disabled) of 1611. See `UNIT_TESTS_STATUS.md`.
+
 As of 2026-12-14 (BITE 1cc7fa2, DUSK b1fd479), no NoSpherA2 source changed for the bump; results move in the last bits only. `ctest` on a CUDA `release-windows-tests` build reports **1504 passed, 0 failed, 12 skipped** (2 disabled) of 1518. See `UNIT_TESTS_STATUS.md`.
 
+As of 2026-12-09 (grown models without zero weights, branch `Subgroup_projection`), `cell::choose_kept_operations` tests the
+D.L kept sets in the order of its ranking and keeps the first whose sym_facts count every position once with none zero, as
+`reference_weights` of the symmetry-weights notebook does; all operations are the fallback, and if they fail too it throws.
+`CellMathIoTests.GrownI4barChainGivesNoImageZeroWeight` (was `...GivesTheRedundantImageNoWeight`, weights 1, 1, 0) and
+`NoValidKeptSetThrows` are new. `ctest` on a CPU-only `release-windows-tests` build (MSVC 14.52 `cl`, `build/cl-cpu-tests`)
+reports **1553 passed, 0 failed, 25 skipped** (2 disabled) of 1580. See `UNIT_TESTS_STATUS.md`.
+
+As of 2026-12-08 (macromolecule properties, branch `macromol-properties`), the fitted-density cube goes through a cell list
+above 10000 atoms (bit-identical on ubiquitin, `-tune NOS_MACROMOL_CELLS` forces it below) and `-esp_farfield <r>` sums atoms
+beyond r bohr as net point charges in the surface ESP (ubiquitin extremes move by at most 4.5e-3 au at r = 16); two
+`DensitySourceTests` are new. `ctest --preset release-windows-tests -j 8` (CUDA build, GPU present) reports **1577 passed,
+1 failed, 16 skipped** (2 disabled) of 1594; the failure (`SaltedFchkEquicombTests.NearSymmetricSitesKeepTheNorm`, GPU
+equicomb, untouched here) passes rerun alone - device contention under -j 8. See `UNIT_TESTS_STATUS.md`.
+
 As of 2026-12-07 (DUSK 527f4ab), NoSpherA2's AutoAux follows DUSK's and the paper's l range and ECP valence, and double hybrids are refused in `-occ` and `-eqc_method`. `ctest` on a CUDA `release-windows-tests` build reports **1504 passed, 0 failed, 12 skipped** (2 disabled) of 1518. See `UNIT_TESTS_STATUS.md`.
+
+As of 2026-12-07 (charge correction scoped to the asymmetric unit), a table run with a CIF corrects the SALTED prediction to the electron count of the asymmetric unit (site weights 1 / multiplicity, filled atoms with their fill charge, per `-mtc` part) instead of the whole displayed cluster, whose net charge is unknown; one test is new and three goldens changed in the log line only. `ctest` on the `release-windows-tests` build reports **1578 passed, 0 failed, 14 skipped** (2 disabled) of 1594. See `UNIT_TESTS_STATUS.md`.
 
 As of 2026-12-03 (later, branch `interaction-dusk-d4-ce`), `-interaction_energy` and `-interaction_energies` fill E_pol from DUSK's CE polarisabilities in the analytic field of the fitted density and E_disp from DUSK's D4 (`-d4 <functional>`, default pbe); `ctest` on a CUDA `release-windows-tests` build reports **1504 passed, 0 failed, 12 skipped** (2 disabled) of 1518. See `UNIT_TESTS_STATUS.md`.
 
 As of 2026-12-03 (branch `dusk-bite`, DUSK fd57504 and BITE f3438fc), `-occ` gives MP3/MP4, CCSD(T), local and relaxed CCSD densities and handles ECP bases, XCW takes `hessian_df_basis`, SALTED fill charges are DUSK's EEQ, AutoAux matches DUSK's, and the RI fit projects the density on BITE's J-engine (0.40 of the fit time on malbac). `ctest` on a CUDA `release-windows-tests` build (GPU present) reports **1503 passed, 0 failed, 12 skipped** (2 disabled) of 1517. See `UNIT_TESTS_STATUS.md`.
+
+As of 2026-12-03 (`salted-charge-correction` rebased onto master `d16ca416`: chemical-space CI, CI/TD densities through occ, balanced tsc grids, spherical fill of empty `-mtc` parts), `ctest --preset release-windows-tests -j 8` on a CUDA build (GPU present) reports **1577 passed, 0 failed, 14 skipped** (2 disabled) of 1593; the `SALTED_fill_tshb` and `SALTED_disorder_tshb` goldens, changed on both sides, pass. See `UNIT_TESTS_STATUS.md`.
+
+As of 2026-12-02 (interaction-energy charges), `-interaction_energy <A> [<qA>] <B> [<qB>]` and the `molecule <structure> [<charge>] [<coef.npy>]` lines of `-interaction_energies` take an optional net charge per molecule (0 for an .xyz without one), to which their SALTED prediction is now corrected; two tests are new. `ctest` on the `release-windows-tests` build reports **1515 passed, 0 failed, 12 skipped** (2 disabled) of 1529. See `UNIT_TESTS_STATUS.md`.
+
+As of 2026-12-01 (SALTED charge correction), every SALTED prediction is shifted in its l = 0 coefficients to the exact electron
+count (SALTED's `charge_correction: population`, without its wrong-sign shift of a negative population; `-no_salted_charge_correction`
+turns it off); seven `SaltedChargeCorrectionTests` and `TomlIntegrationTests.SaltedNoChargeCorrection` are new and four SALTED goldens were
+regenerated. `ctest` on the `release-windows-tests` build reports **1504 passed, 0 failed, 12 skipped** (2 disabled) of 1518. See
+`UNIT_TESTS_STATUS.md`.
 
 As of 2026-11-30 (branch `dusk-bite`), occ and libcint are replaced by the DUSK SCF and BITE integrals (`dusk/`, `bite/`);
 before libcint was removed BITE matched it to 7e-14 relative on six wavefunctions and to 1e-11 for int3c1e on Au2Br2. XCW
@@ -332,6 +360,29 @@ now takes the CIF positions exact instead of through occ's 6-digit xyz string, w
 lambda > 0 table phases by up to 4e-4; `-occ` refuses ccsd(t), mp3, mp4 and local CCSD, so `ccsd_t_occ_water` and
 `mp4_occ_water` are gone. `ctest` on a CPU-only `release-windows-tests` build reports **1475 passed, 0 failed, 23 skipped**
 (2 disabled) of 1500. See `UNIT_TESTS_STATUS.md`.
+
+As of 2026-11-29 (CI-XCW prototype, production TD-DFT), XCW's coupling is pinned to occ's restricted (half) density for CI
+densities, `CI_XCW_solver` (no flag) fits CI weights at fixed orbitals and `fit_population` an excited-state population;
+`-occ` TD methods write `<stem>.molden` + `<stem>.td_dens` (transition and difference densities), take `td_solver` and
+`td_relaxed`, and occ's response runs as a Davidson on (A + B), (A - B) products (UKS, Z-vector, range-separated hybrids,
+meta-GGAs); the molden reader reads occ's moldens right. `CiXcwTests` (4) and 16 `TddftOccTests` are new.
+`ctest --preset release-linux-tests -j3` on a CPU-only 4-core VM reports **1536 passed, 0 failed, 24 skipped** (2 disabled)
+of 1562. See `UNIT_TESTS_STATUS.md`.
+
+As of 2026-11-28 (occ TD-DFT), occ has closed-shell TDA/RPA singlet and triplet linear response (`occ/qm/cc/tddft.h`) with
+an LDA/GGA/global-hybrid xc kernel from libxc (`occ/dft/fxc.h`), and `-occ` with `method = "cis"` / `"tda"` / `"tdhf"` /
+`"tddft"` gives the unrelaxed excited-state natural orbitals; `TddftOccTests` (11, against PySCF tdscf) are new.
+`ctest --preset release-linux-tests -j3` on a CPU-only 4-core VM reports **1518 passed, 0 failed, 23 skipped** (2 disabled) of 1543. See `UNIT_TESTS_STATUS.md`.
+
+As of 2026-11-28 (occ CI, rebased onto chemspace-ci 3d975ce3), occ has a determinant CASCI/FCI (`occ/qm/cc/ci.h`) and
+`-occ` with `method = "casci"` / `"fci"` writes the natural orbitals and the 2-RDM that `-fba` / `-eli_family` use for
+the exact DI/lambda and ELIA; `CiOccTests` (7, against PySCF) are new. `ctest --preset release-linux-tests -j3` on a
+CPU-only 4-core VM (clang 21 + lld) reports **1507 passed, 0 failed, 23 skipped** (2 disabled) of 1532. See `UNIT_TESTS_STATUS.md`.
+
+As of 2026-11-28 (chemical-space sweeps), `-occ` with a def2 ECP basis keeps the ECP atoms (Z and their core) and XCW
+refuses def2 sets beyond Kr, which it cannot run without ECPs; `ChemspaceTests` (12) and `XcwChemspaceTests` (9) are new.
+`ctest --preset release-linux-tests -j3` on a CPU-only 4-core VM reports **1500 passed, 0 failed, 23 skipped** (2 disabled)
+of 1525. See `UNIT_TESTS_STATUS.md`.
 
 As of 2026-11-26 (ROHF, highly experimental, do not use yet - see the warning above `SCF_solver::rohf_fock` and ask Johannes
 Bartusel before working on it), the XCW keyword `rohf` runs ROHF in the unrestricted containers with shared orbitals; on P1 sto-3g

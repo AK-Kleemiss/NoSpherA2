@@ -29,6 +29,10 @@ public:
 	// F_calc and scale as they are now, and back
 	virtual void save_F_calc() = 0;
 	virtual void restore_F_calc() = 0;
+	// F_calc of a density, and the criteria of a given F_calc with the scale refitted, for fits in which F_calc is
+	// linear in their parameter; false where F_calc is not linear in D (density-following shares)
+	virtual bool F_calc_of(const dMatrix2&, cvec&) { return false; }
+	virtual void evaluate_cryst_crit_from(const cvec&) {}
 };
 
 // dusk's row-major matrix as a read-only view, no copy
@@ -38,6 +42,7 @@ inline cdMatrixRef2 dusk_view(const dusk::Matrix& A) {
 }
 // Both are row-major: a copy of the storage
 dusk::Matrix to_dusk(const dMatrix2& A);
+dMatrix2 from_dusk(const dusk::Matrix& A);
 // Half the total density of the occupied orbitals of w, the effective density the structure factors take
 dMatrix2 half_density(const dusk::Wavefunction& w);
 // The SCF settings as dusk's options: NoSpherA2's criteria and measures, the ladder Roothaan < DIIS < SOSCF < TRAH, the
@@ -98,6 +103,8 @@ public:
 	// The input without the criterion: atoms, charge, multiplicity and basis of the WFN outputs
 	const dusk::Input in;
 	dusk::SCF scf;
+	// The Result of the last run, which dusk's post-SCF methods (CI, TDDFT) take with scf
+	dusk::Result last;
 
 private:
 

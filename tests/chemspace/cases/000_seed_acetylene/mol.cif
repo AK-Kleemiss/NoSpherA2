@@ -1,0 +1,25 @@
+data_chemspace
+_space_group_name_H-M_alt 'P 1'
+loop_
+_space_group_symop_operation_xyz
+x,y,z
+_cell_length_a 20.000000
+_cell_length_b 20.000000
+_cell_length_c 23.323017
+_cell_angle_alpha 90
+_cell_angle_beta 90
+_cell_angle_gamma 90
+_diffrn_radiation_wavelength 0.71073
+loop_
+_atom_site_label
+_atom_site_type_symbol
+_atom_site_fract_x
+_atom_site_fract_y
+_atom_site_fract_z
+_atom_site_U_iso_or_equiv
+_atom_site_adp_type
+_atom_site_occupancy
+C1 C 0.50000000 0.50000000 0.52566305 0.02 Uiso 1
+C2 C 0.50000000 0.50000000 0.47433696 0.02 Uiso 1
+H3 H 0.50000000 0.50000000 0.57123900 0.02 Uiso 1
+H4 H 0.50000000 0.50000000 0.42876100 0.02 Uiso 1
