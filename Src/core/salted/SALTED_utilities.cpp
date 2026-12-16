@@ -87,35 +87,6 @@ void SALTED_Utils::set_lmax_nmax(std::unordered_map<std::string, int>& lmax, std
 	}
 }
 
-//A = L L^T in place and b <- A^-1 b, in a fixed order so that equal input gives equal bits (Accelerate's dpotrf does not); false if A is not positive definite
-static bool small_cholesky_solve(vec& A, const int m, vec& b)
-{
-	for (int j = 0; j < m; j++)
-	{
-		double d = A[(size_t)j * m + j];
-		for (int k = 0; k < j; k++) d -= A[(size_t)j * m + k] * A[(size_t)j * m + k];
-		if (!(d > 0.0)) return false;
-		A[(size_t)j * m + j] = std::sqrt(d);
-		for (int i = j + 1; i < m; i++)
-		{
-			double s = A[(size_t)i * m + j];
-			for (int k = 0; k < j; k++) s -= A[(size_t)i * m + k] * A[(size_t)j * m + k];
-			A[(size_t)i * m + j] = s / A[(size_t)j * m + j];
-		}
-	}
-	for (int i = 0; i < m; i++)
-	{
-		for (int k = 0; k < i; k++) b[i] -= A[(size_t)i * m + k] * b[k];
-		b[i] /= A[(size_t)i * m + i];
-	}
-	for (int i = m - 1; i >= 0; i--)
-	{
-		for (int k = i + 1; k < m; k++) b[i] -= A[(size_t)k * m + i] * b[k];
-		b[i] /= A[(size_t)i * m + i];
-	}
-	return true;
-}
-
 double SALTED_Utils::population_charge_correction(const std::vector<atom>& atoms, vec& coefs, const double nelectrons, const vec* weight)
 {
 	const int n = (int)atoms.size();
@@ -161,12 +132,13 @@ double SALTED_Utils::population_charge_correction(const std::vector<atom>& atoms
 	}
 	err_checkf(c == (int)coefs.size(), "Charge correction: " + std::to_string(coefs.size()) + " coefficients for a basis of " + std::to_string(c), std::cout);
 	err_checkf(weight == nullptr || (int)weight->size() == n, "Charge correction: weights for " + std::to_string(weight ? weight->size() : 0) + " of " + std::to_string(n) + " atoms", std::cout);
+	//one loop for both: under -ffast-math a loop with w folded to 1 sums in another order than the weighted one
+	const vec w = weight ? *weight : vec(n, 1.0);
 	double total = 0.0, wsum = 0.0;
 	for (int a = 0; a < n; a++)
 	{
-		const double w = weight ? (*weight)[a] : 1.0;
-		total += w * pop[a];
-		wsum += w * std::max(pop[a], 0.0);
+		total += w[a] * pop[a];
+		wsum += w[a] * std::max(pop[a], 0.0);
 	}
 	err_checkf(wsum > 0.0, "Charge correction needs a positive l = 0 electron population", std::cout);
 	//atom a takes dN max(pop_a, 0) / sum max(pop_b, 0) along S_aa^-1 q_a, the smallest change of its l = 0 block in the overlap norm
@@ -175,10 +147,7 @@ double SALTED_Utils::population_charge_correction(const std::vector<atom>& atoms
 	{
 		if (pop[a] <= 0.0) continue;
 		vec Sa = S[a], t = q[a];
-		if (!small_cholesky_solve(Sa, (int)t.size(), t)) {
-			Sa = S[a]; t = q[a];
-			solve_spd_system(Sa, t.size(), t);
-		}
+		solve_spd_system(Sa, t.size(), t);
 		const double f = dn * pop[a] / wsum / std::inner_product(q[a].begin(), q[a].end(), t.begin(), 0.0);
 		for (int i = 0; i < (int)idx[a].size(); i++) coefs[idx[a][i]] += f * t[i];
 	}
