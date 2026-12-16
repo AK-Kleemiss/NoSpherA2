@@ -87,6 +87,35 @@ void SALTED_Utils::set_lmax_nmax(std::unordered_map<std::string, int>& lmax, std
 	}
 }
 
+//A = L L^T in place and b <- A^-1 b, in a fixed order so that equal input gives equal bits (Accelerate's dpotrf does not); false if A is not positive definite
+static bool small_cholesky_solve(vec& A, const int m, vec& b)
+{
+	for (int j = 0; j < m; j++)
+	{
+		double d = A[(size_t)j * m + j];
+		for (int k = 0; k < j; k++) d -= A[(size_t)j * m + k] * A[(size_t)j * m + k];
+		if (!(d > 0.0)) return false;
+		A[(size_t)j * m + j] = std::sqrt(d);
+		for (int i = j + 1; i < m; i++)
+		{
+			double s = A[(size_t)i * m + j];
+			for (int k = 0; k < j; k++) s -= A[(size_t)i * m + k] * A[(size_t)j * m + k];
+			A[(size_t)i * m + j] = s / A[(size_t)j * m + j];
+		}
+	}
+	for (int i = 0; i < m; i++)
+	{
+		for (int k = 0; k < i; k++) b[i] -= A[(size_t)i * m + k] * b[k];
+		b[i] /= A[(size_t)i * m + i];
+	}
+	for (int i = m - 1; i >= 0; i--)
+	{
+		for (int k = i + 1; k < m; k++) b[i] -= A[(size_t)k * m + i] * b[k];
+		b[i] /= A[(size_t)i * m + i];
+	}
+	return true;
+}
+
 double SALTED_Utils::population_charge_correction(const std::vector<atom>& atoms, vec& coefs, const double nelectrons, const vec* weight)
 {
 	const int n = (int)atoms.size();
@@ -146,7 +175,10 @@ double SALTED_Utils::population_charge_correction(const std::vector<atom>& atoms
 	{
 		if (pop[a] <= 0.0) continue;
 		vec Sa = S[a], t = q[a];
-		solve_spd_system(Sa, t.size(), t);
+		if (!small_cholesky_solve(Sa, (int)t.size(), t)) {
+			Sa = S[a]; t = q[a];
+			solve_spd_system(Sa, t.size(), t);
+		}
 		const double f = dn * pop[a] / wsum / std::inner_product(q[a].begin(), q[a].end(), t.begin(), 0.0);
 		for (int i = 0; i < (int)idx[a].size(); i++) coefs[idx[a][i]] += f * t[i];
 	}
