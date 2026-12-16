@@ -318,6 +318,8 @@ alternative is one flag away in each case.
 
 ## Current Validation Notes
 
+As of 2026-12-16 (master merge certified, `dusk-bite` 2a1aff36, DUSK main 6567afa), the weight loop of the SALTED charge correction no longer sums differently under clang's `-ffast-math` with and without weights (macOS arm64 failed). `ctest`: CUDA `release-windows-tests` **1596 passed, 0 failed, 13 skipped** (2 disabled) of 1611; `release-linux-tests` (AKL007, private `TMPDIR`: three tests read other users' stale files in `/tmp`) **1582 passed, 0 failed, 24 skipped** (2 disabled) of 1608; `release-macos-arm64-tests` **1583 passed, 0 failed, 24 skipped** (2 disabled) of 1609. The outputs of the 170 result-equivalence cases match master bcc4b97e but for master features and known DUSK differences. See `UNIT_TESTS_STATUS.md`.
+
 As of 2026-12-15 (master bcc4b97e merged into `dusk-bite`), master's CI/TD densities, CI-XCW, balanced grids, SALTED charge correction and macromolecule properties run on DUSK and BITE (DUSK branch `nosphera2-ci-operator`); `ctest` on a CUDA `release-windows-tests` build reports **1594 passed, 0 failed, 15 skipped** (2 disabled) of 1611. See `UNIT_TESTS_STATUS.md`.
 
 As of 2026-12-14 (BITE 1cc7fa2, DUSK b1fd479), no NoSpherA2 source changed for the bump; results move in the last bits only. `ctest` on a CUDA `release-windows-tests` build reports **1504 passed, 0 failed, 12 skipped** (2 disabled) of 1518. See `UNIT_TESTS_STATUS.md`.
