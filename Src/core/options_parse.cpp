@@ -796,7 +796,9 @@ bool options::digest_partition_options(const std::string &temp, int &i)
 	else if (temp == "-salted_fold")
 	{
 		err_checkf(i + 2 < argc, "-salted_fold needs the model and the file to write", std::cout);
-		fold_salted_file(arguments[i + 1], arguments[i + 2]);
+		//optional third: a species whose l = 0 reference features stay in (REF0), for the subgroup pick
+		const bool r = i + 3 < argc && arguments[i + 3][0] != '-';
+		fold_salted_file(arguments[i + 1], arguments[i + 2], r ? arguments[i + 3] : "");
 		finished = true; return true;
 	}
 	else if (temp == "-salted_ecp")

@@ -556,6 +556,11 @@ vec SALTEDPredictor::merge_predictions()
 		if (moved[m] > 0)
 			std::cout << "SOAP similarity: " << moved[m] << " atom(s) to " << (sub_models[m]->SALTED_DIR.filename() / sub_models[m]->get_salted_filename()).string()
 					  << " (closest reference " << s_new[m] / moved[m] << " vs " << s_old[m] / moved[m] << " in the default)" << std::endl;
+	for (int m = 0; m < nm; m++)
+		if (!at[m].empty() && sub_models[m]->env_unscored)
+			std::cout << "SOAP similarity: " << (sub_models[m]->SALTED_DIR.filename() / sub_models[m]->get_salted_filename()).string()
+					  << " has no reference features (zeta = 1, folded without REF0), so " << at[m].size()
+					  << " atom(s) keep the structure class' model" << std::endl;
 	// Each model predicts the atoms it keeps, all of its structure as neighbours; one that keeps all runs as before
 	std::vector<ivec> need(nm);
 	for (int a = 0; a < wavy.get_ncen(); a++)
@@ -874,7 +879,7 @@ std::vector<salted_novelty> salted_distance(const std::filesystem::path& model, 
 //             the lambdas below, l = 0 always (k0 is made from it). V6: features 524 -> 216 MB.
 // Input is an unfolded file or one with PROJW only. salted/pack_model.py writes the same blocks. The sums are plain loops and VW takes one BLAS thread (a
 // threaded GEMM sums in an order set by the thread count), so a file folds the same everywhere. The run ends here
-void fold_salted_file(const std::filesystem::path& in, const std::filesystem::path& out)
+void fold_salted_file(const std::filesystem::path& in, const std::filesystem::path& out, const std::string& ref0_species)
 {
 	MKL_Set_Num_Threads(1);
 	SALTED_BINARY_FILE file(in);
@@ -889,12 +894,15 @@ void fold_salted_file(const std::filesystem::path& in, const std::filesystem::pa
 	const auto proj = file.index_lambda_based_data(proj_key);
 	const auto feat = file.index_lambda_based_data("FEATS");
 	const bool zeta1 = config.zeta == 1.0;
+	//zeta != 1 keeps F at l = 0 in FEATL anyway
+	err_checkf(ref0_species.empty() || (zeta1 && std::find(config.species.begin(), config.species.end(), ref0_species) != config.species.end()),
+		"REF0 is for a species of a zeta = 1 model, " + ref0_species + " is not one here", std::cout);
 
 	// Lambda-based blocks as SALTED writes them: datatype word, species count, then per species its tag,
 	// lambda count and one 2D dataset per lambda
-	std::string envw, genv, featl, projw;
+	std::string envw, genv, featl, projw, ref0;
 	auto put = [](std::string& b, const auto v) { b.append(reinterpret_cast<const char*>(&v), sizeof(v)); };
-	for (std::string* b : { &envw, &genv, &featl, &projw })
+	for (std::string* b : { &envw, &genv, &featl, &projw, &ref0 })
 	{
 		put(*b, int32_t(3));   // the datatype word; nothing reads it
 		put(*b, int32_t(0));   // species count, counted up below
@@ -931,7 +939,10 @@ void fold_salted_file(const std::filesystem::path& in, const std::filesystem::pa
 		int L = nlam;
 		while (!zeta1 && L > 1 && nmax.at(spe + std::to_string(L - 1)) <= 2 * L - 1) L--;
 		if (zeta1)
+		{
 			species(envw, spe, nlam);
+			if (spe == ref0_species) species(ref0, spe, 1);
+		}
 		else
 		{
 			species(genv, spe, nlam);
@@ -966,6 +977,7 @@ void fold_salted_file(const std::filesystem::path& in, const std::filesystem::pa
 						for (size_t f = 0; f < nc; f++)
 							E(n, f) += VW(r, n) * F(r, f);
 				matrix(envw, E);
+				if (l == 0 && spe == ref0_species) matrix(ref0, F);
 			}
 			else if (l < L)
 			{
@@ -990,12 +1002,14 @@ void fold_salted_file(const std::filesystem::path& in, const std::filesystem::pa
 		+ " used, " + std::to_string(weights.size()) + " stored): its BASIS block is not the set it was trained with", std::cout);
 	std::set<std::string> drop{ "FEATS", proj_key };
 	if (file.has_block("WEIGH")) drop.insert("WEIGH");   // in VW now
-	if (zeta1)
+	if (zeta1 && !ref0_species.empty())
+		file.write_with_blocks(out, 4, drop, { { "ENVW", envw }, { "REF0", ref0 } });
+	else if (zeta1)
 		file.write_with_blocks(out, 4, drop, { { "ENVW", envw } });
 	else
 		file.write_with_blocks(out, 4, drop, { { "FEATL", featl }, { "PROJW", projw }, { "GENV", genv } });
 	std::cout << "Wrote " << out.string() << ": weights and features folded in, "
-			  << (zeta1 ? "zeta = 1, ENVW" : "GENV for" + report) << std::endl;
+			  << (zeta1 ? "zeta = 1, ENVW" + (ref0_species.empty() ? std::string() : " + REF0 of " + ref0_species) : "GENV for" + report) << std::endl;
 }
 
 void calculateConjugate(SALTEDDescriptors& v2)
@@ -1192,6 +1206,11 @@ void SALTEDPredictor::read_model_data() {
 	// are read in read_model_lambda() and dropped again, each block used once per run
 	feat_index = file.index_lambda_based_data(env_folded ? "ENVW" : file.has_block("FEATL") ? "FEATL" : "FEATS");
 	if (!env_folded) proj_index = file.index_lambda_based_data(projector_folded ? "PROJW" : "PROJ");
+	// ENVW drops F; REF0 (-salted_fold ... <species>) keeps the l = 0 references of a species for env_score
+	env_unscored = env_folded && !file.has_block("REF0");
+	if (env_folded && !env_unscored)
+		for (const auto &[k, ref] : file.index_lambda_based_data("REF0"))
+			if (ref.rows != 0 && present.count(k.substr(0, k.size() - 1))) ref0[k] = std::make_shared<const dMatrix2>(file.load_block(ref));
 	if (file.has_block("GENV"))
 		for (const auto &[k, ref] : file.index_lambda_based_data("GENV"))
 			if (ref.rows != 0) g_index[k] = ref;   // 0 x 0 below the lambda G starts at

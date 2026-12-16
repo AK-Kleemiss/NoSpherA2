@@ -149,6 +149,8 @@ private:
 	bool projector_folded = false;
 	// VERSION 4, zeta = 1: ENVW holds VW^T F, the projector is in it (fold_salted_file)
 	bool env_folded = false;
+	// ENVW without REF0: no reference features, env_score stays -1 and the subgroup pick cannot move an atom
+	bool env_unscored = false;
 	// VERSION 4, zeta != 1: the (species, l) keys GENV holds G for, in place of features and projector
 	std::unordered_map<std::string, SALTED_BINARY_FILE::block_ref> g_index{};
 	// Held open for the whole prediction, indexed by (species, lambda)
@@ -164,7 +166,7 @@ private:
 	std::unordered_map<int, std::vector<int64_t>> vfps{};
 	std::unordered_map<int, vec> wigner3j{};
 	std::unordered_map<std::string, salted_block> power_env_sparse{};
-	// zeta = 1, unfolded: the l = 0 reference features before the projector goes in
+	// zeta = 1: the l = 0 reference features, FEATS before the projector goes in or REF0 of a folded file
 	std::unordered_map<std::string, salted_block> ref0{};
 	std::unordered_map<std::string, vec> av_coefs{};
 	std::unordered_map<int, int> featsize{};
@@ -183,7 +185,7 @@ private:
 
 // Writes the model `in` to `out` as VERSION 4: weights and features folded into ENVW (zeta = 1) or
 // GENV + FEATL + PROJW (zeta != 1), which replace FEATS, PROJ and WEIGH
-void fold_salted_file(const std::filesystem::path& in, const std::filesystem::path& out);
+void fold_salted_file(const std::filesystem::path& in, const std::filesystem::path& out, const std::string& ref0_species = "");
 // -SALTED_distance: the kernel novelty of every atom of xyz against model (file or folder) in the log and in
 // <xyz stem>_salted_distance.csv in the working directory
 std::vector<salted_novelty> salted_distance(const std::filesystem::path& model, const std::filesystem::path& xyz, const double eigcut, options& opt);
