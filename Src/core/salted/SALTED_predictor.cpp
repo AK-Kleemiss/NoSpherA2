@@ -545,6 +545,12 @@ vec SALTEDPredictor::merge_predictions()
 		std::pair<int, int> best = own;
 		for (const auto& c : atom_alt[a])
 			if (score(c) > score(best)) best = c;
+		if (debug)
+		{
+			std::cout << "SOAP score atom " << a << ": " << score(own);
+			for (const auto& c : atom_alt[a]) std::cout << " / alt " << score(c);
+			std::cout << "\n";
+		}
 		if (best == own) continue;
 		moved[best.first]++;
 		s_new[best.first] += score(best);
