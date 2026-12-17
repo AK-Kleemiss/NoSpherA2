@@ -387,8 +387,8 @@ void SALTEDPredictor::build_merged(const WFN& wavy_in, options& opt_in, const pa
 	// to X, which the lead model never did. An atom bonded to an atom of such a model's element (d < 1.3 (r_a + r_b),
 	// the CSD covalent radii b2c bonds with) comes from that model, and bonded to the elements of two models it is
 	// their mean weighted by 1/x^2, x = d / (r_a + r_b) to that model's nearest atom: the shorter bond, relative to the
-	// radii, counts more. Only where the model predicts the atom at all (one trained on X alone does not) and in the
-	// basis its element already has here: the merged basis is one per element.
+	// radii, counts more. Only where the model predicts the atom at all (one trained on X alone does not); in the model's
+	// own basis for that element where it differs from the element's model (a DFB lead), set per atom below.
 	// ponytail: exponent 2 is a guess, fit it on mixed-metal holdouts once there are enough of them
 	auto same_basis = [&](const int m1, const int m2, const int Z) {
 		const auto p1 = (*sub_models[m1]->get_model_basis())[Z], p2 = (*sub_models[m2]->get_model_basis())[Z];
@@ -413,12 +413,14 @@ void SALTEDPredictor::build_merged(const WFN& wavy_in, options& opt_in, const pa
 			// Below half the radius sum b is no bond partner but a co-sited atom (EXYZ, EADP mixed sites) or another
 			// disorder part: x = 0 made the weight 1/x^2 infinite and the mean NaN, and it handed a to b's model.
 			if (x > 1.3 || x < 0.5) continue;
-			if (!same_basis(m, own, Za - 1)) { other_basis.insert({ m, Za }); continue; }
+			if (!same_basis(m, own, Za - 1)) other_basis.insert({ m, Za });
 			auto it = std::find_if(shell.begin(), shell.end(), [m](const auto& s) { return s.first == m; });
 			if (it == shell.end()) shell.push_back({ m, x });
 			else it->second = std::min(it->second, x);
 		}
 		if (shell.empty()) continue;
+		//the mean adds blocks coefficient by coefficient, so only models in the basis of the first one take part
+		shell.erase(std::remove_if(shell.begin() + 1, shell.end(), [&](const auto& s) { return !same_basis(s.first, shell[0].first, Za - 1); }), shell.end());
 		atom_model[a] = shell[0].first;
 		atom_in_model[a] = sub_index[shell[0].first][a];
 		if (shell.size() > 1)
@@ -457,8 +459,8 @@ void SALTEDPredictor::build_merged(const WFN& wavy_in, options& opt_in, const pa
 	if (n_mean > 0)
 		std::cout << n_mean << " first-shell atom(s) are bonded to the elements of two or more models and take their mean, weighted by 1/(d/(r_a + r_b))^2." << std::endl;
 	for (const auto& [m, Z] : other_basis)
-		std::cout << "Model " << model_name(m) << " has its own basis for " << constants::atnr2letter(Z)
-				  << ", so its first-shell " << constants::atnr2letter(Z) << " atoms stay with the model that owns the element." << std::endl;
+		std::cout << "Model " << model_name(m) << " predicts its first-shell " << constants::atnr2letter(Z)
+				  << " atoms in its own basis for " << constants::atnr2letter(Z) << "." << std::endl;
 
 	// Only an atom that no model handles goes to the spherical fill.
 	std::vector<char> use_thakkar(wavy_in.get_ncen(), 0);
@@ -518,6 +520,15 @@ void SALTEDPredictor::build_merged(const WFN& wavy_in, options& opt_in, const pa
 		name += (name.empty() ? "" : "_plus_") + sub->get_dfbasis_name();
 	merged->set_name(name);
 	load_basis_into_WFN(wavy, merged);
+	//a first-shell atom of a model with its own basis for that element keeps the model's: the blocks are per atom
+	for (int a = 0; a < wavy.get_ncen(); a++)
+	{
+		const int Z = wavy.get_atom_charge(a) - 1, m = atom_model[a];
+		if (m == element_model[Z] || same_basis(m, element_model[Z], Z)) continue;
+		wavy.clear_atom_basis_set(a);
+		for (const auto& p : (*sub_models[m]->get_model_basis())[Z])
+			wavy.push_back_atom_basis_set(a, p.exp, p.coefficient, p.type, p.shell);
+	}
 	model_basis = merged;
 	bbasis_set_loaded = true;
 	config.dfbasis = name;
