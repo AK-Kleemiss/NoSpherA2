@@ -193,23 +193,44 @@ void SALTEDPredictor::estimate_fill_charges(const WFN& wavy_in, const std::vecto
 		n_filled = static_cast<int>(std::count(use_thakkar.begin(), use_thakkar.end(), (char)1));
 		try
 		{
-			occ::IVec nums(ncen_in);
-			occ::Mat3N pos(3, ncen_in);
+			// Coincident atoms (a mixed Y/Yb site, both PART copies of a riding H) put r = 0 into EEQ's
+			// 1/r and turn every charge NaN (COD 1561371, 4002984): one EEQ site per position, its
+			// first atom's element, and every atom there takes that site's charge
 			const bool bohr = wavy_in.get_isBohr();
+			std::map<std::array<long long, 3>, int> site_of;
+			ivec site(ncen_in), first;
 			for (int a = 0; a < ncen_in; a++)
 			{
-				// occ's EEQ tables stop at Rn and read past their end above it (U came out +9.2 in COD
-				// 1548085). ponytail: the lanthanide homologue stands in for Fr-Lr, until EEQ has them.
-				nums(a) = wavy_in.get_atom_charge(a);
-				if (nums(a) > 86) nums(a) -= 32;
+				std::array<long long, 3> k;
 				for (int ax = 0; ax < 3; ax++)
 				{
 					const double c = wavy_in.get_atom_coordinate(a, ax);
-					pos(ax, a) = bohr ? constants::bohr2ang(c) : c;   // EEQ wants Angstrom
+					k[ax] = std::llround((bohr ? constants::bohr2ang(c) : c) * 1e4);
+				}
+				const auto it = site_of.emplace(k, (int)first.size());
+				if (it.second) first.push_back(a);
+				site[a] = it.first->second;
+			}
+			const int ns = (int)first.size();
+			occ::IVec nums(ns);
+			occ::Mat3N pos(3, ns);
+			for (int s = 0; s < ns; s++)
+			{
+				const int a = first[s];
+				// occ's EEQ tables stop at Rn and read past their end above it (U came out +9.2 in COD
+				// 1548085). ponytail: the lanthanide homologue stands in for Fr-Lr, until EEQ has them.
+				nums(s) = wavy_in.get_atom_charge(a);
+				if (nums(s) > 86) nums(s) -= 32;
+				for (int ax = 0; ax < 3; ax++)
+				{
+					const double c = wavy_in.get_atom_coordinate(a, ax);
+					pos(ax, s) = bohr ? constants::bohr2ang(c) : c;   // EEQ wants Angstrom
 				}
 			}
-			const occ::Vec q = occ::core::charges::eeq_partial_charges(
+			const occ::Vec qs = occ::core::charges::eeq_partial_charges(
 				nums, pos, static_cast<double>(wavy_in.get_charge()));
+			occ::Vec q(ncen_in);
+			for (int a = 0; a < ncen_in; a++) q(a) = qs(site[a]);
 			filled_eeq_charge = 0.0;
 			applied_fill_charge = 0.0;
 			opt_in.spherical_fill_charges.clear();
