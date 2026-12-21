@@ -447,6 +447,65 @@ TEST(TddftOccTests, RelaxedKeySelectsTheZVectorDensity)
 	fs::remove_all(dir, ec);
 }
 
+//-occ on the doublet methyl radical (CIS on UHF, unrelaxed and Z-vector relaxed): the wavefunction the route returns (what the HAR
+//density is built from) holds the TOTAL excited-state density D0 + dD of the .td_dens file to 1e-8 and the electron counts per spin,
+//and its spin density is that of an independent DUSK run (5e-5: the toml's SCF convergence against the test's tight one)
+TEST(TddftOccTests, OpenShellOccRouteHoldsTheTotalAndSpinDensity)
+{
+	td_ground w = ground("ch3.xyz", "hf", 2);
+	for (const bool relaxed : { false, true }) {
+		const fs::path dir = fresh_dir("nos_tddft_uhf_");
+		std::ofstream(dir / "m.toml") << "threads = 2\n[scf]\ninput = \"" << (td_dir() / "ch3.xyz").generic_string()
+			<< "\"\nmethod = \"cis\"\nbasis = \"def2-svp\"\nmultiplicity = 2\nspherical = true\ntd_roots = 3\ntd_relaxed = " << (relaxed ? "true" : "false") << "\n";
+		std::ostringstream log;
+		const WFN wave = wavefunction_from_toml(dir / "m.toml", 0, dir / "m_scf.log", log);
+		EXPECT_EQ(log.str().find("singlet"), std::string::npos) << log.str();
+		EXPECT_TRUE(fs::exists(dir / "m.molden"));
+		const dusk::TDResult res = solve(w, true, false, dusk::TDSolver::Auto, 3, relaxed);
+		const auto& dd = relaxed ? res.states[0].relaxed_difference_density : res.states[0].difference_density;
+		const int nbf = static_cast<int>(w.r.wfn.nbf), nmo = static_cast<int>(w.r.wfn.nmo);
+		ASSERT_EQ(wave.get_nmo(), 2 * nmo);
+		//AO spin densities of the written orbitals and occupations
+		vec Da(nbf * nbf, 0.0), Db(nbf * nbf, 0.0);
+		double na = 0, nb = 0;
+		const dMatrix2& C = wave.get_MO_sph();
+		for (int s = 0; s < 2; s++)
+			for (int k = 0; k < nmo; k++) {
+				const double o = wave.get_MO_occ(s * nmo + k);
+				(s == 0 ? na : nb) += o;
+				vec& Dm = s == 0 ? Da : Db;
+				for (int i = 0; i < nbf; i++)
+					for (int j = 0; j < nbf; j++) Dm[i * nbf + j] += o * C(s * nbf + i, k) * C(s * nbf + j, k);
+			}
+		EXPECT_NEAR(na, w.r.wfn.nalpha, 1e-8);
+		EXPECT_NEAR(nb, w.r.wfn.nbeta, 1e-8);
+		//D0 + dD of the side file
+		std::ifstream in(dir / "m.td_dens", std::ios::binary);
+		in.seekg(8 + 3 * 4 + 4 * 8);
+		std::vector<vec> mats(4, vec(nbf * nbf));
+		for (auto& m : mats) in.read(reinterpret_cast<char*>(m.data()), static_cast<std::streamsize>(m.size() * sizeof(double)));
+		ASSERT_TRUE(in.good());
+		const dMatrix2 dm = wave.get_dm();
+		double dtot = 0, dside = 0, dspin = 0, dtot_ref = 0;
+		for (int i = 0; i < nbf * nbf; i++) {
+			const double tot = Da[i] + Db[i];
+			dtot = std::max(dtot, std::abs(tot - dm.data()[i]));
+			dside = std::max(dside, std::abs(tot - (mats[3][i] + mats[2][i])));
+			const double spin_ref = (w.r.wfn.D[0].a[i] + dd[0].a[i]) - (w.r.wfn.D[1].a[i] + dd[1].a[i]);
+			dspin = std::max(dspin, std::abs(Da[i] - Db[i] - spin_ref));
+			dtot_ref = std::max(dtot_ref, std::abs(tot - (w.r.wfn.D[0].a[i] + dd[0].a[i] + w.r.wfn.D[1].a[i] + dd[1].a[i])));
+		}
+		std::cout << "[tddft-uhf-density] relaxed " << relaxed << " |D_orbitals - D_wfn| " << dtot << " |D_orbitals - (D0+dD) of td_dens| " << dside
+			<< " |D_orbitals - independent total| " << dtot_ref << " |spin - independent| " << dspin << "\n";
+		EXPECT_LT(dtot, 1e-10);
+		EXPECT_LT(dside, 1e-8);
+		EXPECT_LT(dtot_ref, 5e-5);
+		EXPECT_LT(dspin, 5e-5);
+		std::error_code ec;
+		fs::remove_all(dir, ec);
+	}
+}
+
 //Range-separated hybrids: exact exchange (alpha + beta) K - beta K_erf in the dense matrices and the products alike
 //(the Davidson check in check())
 TEST(TddftOccTests, WaterCamB3lypMatchesPyscf) { check("water", "cam-b3lyp", 1e-6, 1e-5, 1e-5); }

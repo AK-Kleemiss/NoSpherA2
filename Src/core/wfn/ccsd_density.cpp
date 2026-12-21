@@ -144,7 +144,9 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 	err_checkf(!ci || m == "fci" || (ci_orbitals > 0 && ci_electrons >= 0), "-occ: method = \"casci\" needs ci_active_orbitals and ci_active_electrons in [scf]", log);
 	err_checkf(!ci || mult == 1, "-occ: CASCI/FCI needs a closed-shell RHF reference (multiplicity = 1); ci_multiplicity sets the states'", log);
 	err_checkf(!ci || (ci_root >= 0 && ci_root < ci_roots), "-occ: ci_root must be below ci_roots", log);
-	err_checkf(!td || mult == 1, "-occ: CIS/TDA/TD-DFT needs a closed-shell reference (multiplicity = 1)", log);
+	//multiplicity != 1 runs the response on a UHF/UKS reference (spin-conserving excitations of both spins); a triplet (spin-flip)
+	//response is not defined there
+	err_checkf(!td || mult == 1 || !td_triplet, "-occ: td_triplet needs a closed-shell reference (multiplicity = 1); an open-shell reference has no spin-flip response", log);
 	err_checkf(!td || (td_root >= 0 && td_root < td_roots), "-occ: td_root must be below td_roots", log);
 	err_checkf(td_solver == "auto" || td_solver == "dense" || td_solver == "davidson", "-occ: td_solver must be auto, dense or davidson", log);
 	err_checkf(!td_relaxed || !td_triplet, "-occ: td_relaxed needs a singlet root (td_triplet = false)", log);
@@ -281,7 +283,7 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 			nat.energy = r.energy + st.energy;
 			nat.components.erase("perturbation");
 			const int no = r.wfn.nalpha;
-			log << "\n" << (to.kind == dusk::TDKind::TDA ? "TDA" : "RPA") << " " << (td_triplet ? "triplet" : "singlet") << " excitations of " << td_func << " (" << no << " x "
+			log << "\n" << (to.kind == dusk::TDKind::TDA ? "TDA" : "RPA") << " " << (mult != 1 ? "spin-conserving open-shell (UHF/UKS reference)" : td_triplet ? "triplet" : "singlet") << " excitations of " << td_func << " (" << no << " x "
 				<< r.wfn.nmo - no << " pairs, " << (res.dense ? "dense" : "davidson");
 			if (!res.dense) log << ": " << res.iterations << " iterations, " << res.products << " products";
 			if (res.skipped) log << "; " << res.skipped << " imaginary roots skipped";
@@ -291,7 +293,8 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 					<< " eV, f = " << std::setprecision(6) << res.states[k].oscillator_strength << (k == td_root ? "  (density)" : "") << "\n";
 			log << "  " << (td_relaxed ? "relaxed (Z-vector, " + std::to_string(res.products) + " response products in all)" : std::string("unrelaxed")) << " density of root " << td_root
 				<< ", natural occupations either side of the ground state's gap: " << std::setprecision(6) << occupations[0][no - 1] << " " << occupations[0][no] << std::defaultfloat << "\n";
-			const std::array<vec, 2> mo_occ{ occupations[0], vec() };
+			//an unrestricted reference has natural orbitals and occupations per spin
+			const std::array<vec, 2> mo_occ{ occupations[0], r.wfn.unrestricted ? occupations[1] : vec() };
 			dusk::write_molden(molden, mol, dusk_bite_basis(in), nat.wfn, &mo_occ);
 			const int n = static_cast<int>(r.wfn.nbf);
 			TdDensity t;
@@ -301,7 +304,7 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 			t.C = reshape<dMatrix2>(nat.wfn.C[0].a, Shape2D(n, n));
 			t.T = t.dD = dMatrix2(n, n);
 			t.D0 = reshape<dMatrix2>(r.wfn.total_density().a, Shape2D(n, n));
-			//a triplet's alpha and beta transition densities cancel
+			//T is the alpha + beta sum: the total transition density of a singlet or an open-shell reference; a closed-shell triplet's parts cancel
 			for (int i = 0; i < n * n; i++) {
 				t.T.data()[i] = st.transition_density[0].a[i] + st.transition_density[1].a[i];
 				t.dD.data()[i] = dd[0].a[i] + dd[1].a[i];
