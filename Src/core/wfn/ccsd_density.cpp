@@ -177,6 +177,11 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 	err_checkf(use_d3 || disp == "none" || disp == "d4", "-occ: dispersion must be none, d3bj, d3zero or d4", log);
 	err_checkf(disp == "none" || !((corr && !dh) || ci || td), "-occ: dispersion is a correction to an SCF energy (HF, a functional or a double hybrid); method = \"" + method + "\" takes none", log);
 	err_checkf(disp != "d4" || task == "energy", "-occ: task = \"" + task + "\" needs the dispersion gradient, which D4 has not in DUSK; use dispersion = \"d3bj\" or \"d3zero\"", log);
+	std::string bare = m;
+	bare.erase(std::remove_if(bare.begin(), bare.end(), [](const char c) { return c == '-' || c == '_'; }), bare.end());
+	//as dusk_cli: revDSD-PBEP86-D4 carries its D4 in the method, and dftd4's dsdpbep86 set may be another parametrisation
+	err_checkf(disp == "none" || bare != "revdsdpbep86d4", "-occ: method = \"" + method + "\" includes its D4 dispersion already; dispersion must be none", log);
+	err_checkf(disp != "d4" || bare != "dsdpbep86", "-occ: dftd4's dsdpbep86 parameters may belong to another DSD-PBEP86 parametrisation; use method = \"revdsdpbep86d4\" or dispersion = \"d3bj\"", log);
 	err_checkf(solvent_model.empty() || !solvent.empty(), "-occ: solvent_model needs a solvent (a name or a dielectric constant)", log);
 	err_checkf(solvent.empty() || solvent_model == "cpcm" || solvent_model == "iefpcm" || solvent_model == "cosmo", "-occ: solvent_model must be cpcm, iefpcm or cosmo", log);
 	err_checkf(solvent.empty() || !(corr || ci), "-occ: solvent: DUSK's correlated and CI densities do not carry the reaction field; method = \"" + method + "\" runs without it", log);
@@ -189,6 +194,7 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 	//grid 1 gives gradient errors of 1e-3 hartree/bohr, which move structures and frequencies (DUSK docs/cosx.md)
 	err_checkf(!cosx || task == "energy" || cosx_grid >= 2, "-occ: task = \"" + task + "\" with jk = \"cosx\" needs cosx_grid >= 2", log);
 	err_checkf(!cosx || !freq || freq_method != "analytic", "-occ: jk = \"cosx\" has no analytic Hessian; freq_method = \"fd\" or \"auto\"", log);
+	err_checkf(solvent.empty() || !freq || freq_method != "analytic", "-occ: the solvent's reaction field has no analytic second derivative in DUSK; freq_method = \"fd\" or \"auto\"", log);
 	//`guess = "sad"` switches the start from a previous cycle's .owf.fchk off
 	const std::string guess = to_lower(take("scf.guess", "auto"));
 	err_checkf(guess == "auto" || guess == "sad", "-occ: guess must be auto or sad", log);
