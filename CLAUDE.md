@@ -241,7 +241,7 @@ code outside the target writes `core/<folder>/<file>`. The root keeps the CLI fr
   are gone; the `-occ` input is read by a small TOML subset reader in `ccsd_density.cpp`.
 - DUSK is the quantum-chemistry dependency and BITE its integral library. Check whether they already provide the needed
   functionality before implementing new logic in `Src/core`; what NoSpherA2 refuses "until DUSK has it" (ROHF in `-occ`,
-  density-fitted correlation, local CCSD on an open shell) belongs in DUSK. `-interaction_energy` takes its dispersion
+  density-fitted CC(T) and MPn, local CCSD on an open shell) belongs in DUSK. `-interaction_energy` takes its dispersion
   from DUSK's D4 (`dusk/d4.hpp`, `-d4 <functional>`) and its polarisation from DUSK's CE polarisabilities (`dusk/ce.hpp`)
   in the field of the fitted density (`aux_density::field_at`); DUSK's in-process electric fields
   (`dusk/perturbation.hpp`) are not used by `-polarizabilities` yet.
@@ -259,6 +259,8 @@ code outside the target writes `core/<folder>/<file>`. The root keeps the CLI fr
 - In-process tests stay in-process. Never reintroduce subprocess execution to work around a crash; fix the underlying DUSK/BITE/DLL issue instead.
 
 ## Current Validation Notes
+
+As of 2026-12-21 (DUSK main ed313d34, eight handover patches), `-occ` runs ri-mp2, DF-CCSD, double hybrids and open-shell linear response, later HAR cycles start from the previous orbitals and `-cpu_itensor_fp32` is off by default. `ctest` on a CUDA `release-windows-tests` build reports **1607 passed, 0 failed, 13 skipped** (2 disabled) of 1622. See `UNIT_TESTS_STATUS.md`.
 
 As of 2026-12-16 (master merge certified, `dusk-bite` 2a1aff36, DUSK main 6567afa), the weight loop of the SALTED charge correction no longer sums differently under clang's `-ffast-math` with and without weights (macOS arm64 failed). `ctest`: CUDA `release-windows-tests` **1596 passed, 0 failed, 13 skipped** (2 disabled) of 1611; `release-linux-tests` (AKL007, private `TMPDIR`: three tests read other users' stale files in `/tmp`) **1582 passed, 0 failed, 24 skipped** (2 disabled) of 1608; `release-macos-arm64-tests` **1583 passed, 0 failed, 24 skipped** (2 disabled) of 1609. The outputs of the 170 result-equivalence cases match master bcc4b97e but for master features and known DUSK differences. See `UNIT_TESTS_STATUS.md`.
 
