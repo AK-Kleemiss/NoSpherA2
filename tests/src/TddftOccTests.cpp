@@ -506,6 +506,68 @@ TEST(TddftOccTests, OpenShellOccRouteHoldsTheTotalAndSpinDensity)
 	}
 }
 
+//A later HAR cycle starts the DUSK SCF from the orbitals the previous cycle left in <stem>.owf.fchk (written beside the working
+//directory); a missing, truncated or other-molecule file falls back to SAD, the energy is the same to 1e-8 either way
+TEST(TddftOccTests, LaterCycleStartsFromThePreviousOrbitalsAndFallsBackToSad)
+{
+	const fs::path dir = fresh_dir("nos_guess_");
+	const fs::path old = fs::current_path();
+	const std::string water = (td_dir() / "water.xyz").generic_string();
+	fs::current_path(dir);
+	std::ofstream("g.toml") << "threads = 2\n[scf]\ninput = \"" << water
+		<< "\"\nmethod = \"hf\"\nbasis = \"def2-svp\"\nmultiplicity = 1\nspherical = true\noutput = \"fchk\"\n";
+	const auto run = [&](bool& guessed, int& iterations, double& energy) {
+		std::ostringstream log;
+		wavefunction_from_toml(dir / "g.toml", 0, dir / "g_scf.log", log);
+		std::ifstream f(dir / "g_scf.log");
+		const std::string text((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+		guessed = text.find("start guess: the orbitals of") != std::string::npos;
+		const size_t at = text.rfind("converged in ");
+		ASSERT_NE(at, std::string::npos) << text;
+		iterations = std::stoi(text.substr(at + 13));
+		energy = std::stod(text.substr(text.find("E = ", at) + 4));
+	};
+	bool guessed = true;
+	int it0 = 0, it1 = 0, it2 = 0, it3 = 0, it4 = 0;
+	double e0 = 0, e1 = 0, e2 = 0, e3 = 0, e4 = 0;
+	run(guessed, it0, e0);
+	EXPECT_FALSE(guessed) << "the first cycle has no previous orbitals";
+	ASSERT_TRUE(fs::exists("g.owf.fchk"));
+	run(guessed, it1, e1);
+	EXPECT_TRUE(guessed);
+	EXPECT_LT(it1, it0);
+	EXPECT_NEAR(e1, e0, 1e-8);
+	std::string text;
+	{ std::ifstream f("g.owf.fchk"); text.assign((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>()); }
+	//truncated in the orbitals
+	{ std::ofstream("g.owf.fchk") << text.substr(0, text.find("Alpha MO coefficients") + 200); }
+	run(guessed, it2, e2);
+	EXPECT_FALSE(guessed);
+	EXPECT_NEAR(e2, e0, 1e-8);
+	//another molecule: the first atom's atomic number changed
+	{
+		std::ifstream f("g.owf.fchk");
+		std::string whole((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+		const size_t head = whole.find("Atomic numbers"), val = whole.find('\n', head) + 1;
+		whole[whole.find_first_not_of(' ', val)] = whole[whole.find_first_not_of(' ', val)] == '8' ? '9' : '8';
+		std::ofstream("g.owf.fchk") << whole;
+	}
+	run(guessed, it3, e3);
+	EXPECT_FALSE(guessed);
+	EXPECT_NEAR(e3, e0, 1e-8);
+	//guess = "sad" ignores a fitting file
+	fs::remove("g.owf.fchk");
+	std::ofstream("g.toml", std::ios::app) << "guess = \"sad\"\n";
+	run(guessed, it4, e4);
+	run(guessed, it4, e4);
+	EXPECT_FALSE(guessed);
+	EXPECT_NEAR(e4, e0, 1e-8);
+	std::cout << "[guess] iterations: sad " << it0 << " previous orbitals " << it1 << " fallbacks " << it2 << " " << it3 << "\n";
+	fs::current_path(old);
+	std::error_code ec;
+	fs::remove_all(dir, ec);
+}
+
 //Range-separated hybrids: exact exchange (alpha + beta) K - beta K_erf in the dense matrices and the products alike
 //(the Davidson check in check())
 TEST(TddftOccTests, WaterCamB3lypMatchesPyscf) { check("water", "cam-b3lyp", 1e-6, 1e-5, 1e-5); }

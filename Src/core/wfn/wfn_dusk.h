@@ -20,6 +20,9 @@ WFN wfn_from_dusk(const dusk::Result& r, const dusk::Input& in, const std::array
 //The orbitals of an fchk with pure shells (Gaussian's order, bite's phases) in basis order, for
 //SCF::set_guess; the fchk's shells must be those of basis
 dusk::Wavefunction dusk_guess_from_fchk(const std::filesystem::path& fchk, const bite::Basis& basis);
+//True when fchk exists and has the pure shells of basis, these atoms and electron counts and complete orbitals: dusk_guess_from_fchk
+//then reads it without an error
+bool fchk_fits_guess(const std::filesystem::path& fchk, const bite::Basis& basis, const int nalpha, const int nbeta, const ivec& atomic_numbers);
 //The orbitals of w as a formatted checkpoint with pure shells in Gaussian's order and bite's phases, what
 //dusk_guess_from_fchk reads back, D (total density, bite order) as its SCF density; needs w.nmo == w.nbf
 void write_pure_fchk(const std::filesystem::path& file, const dusk::Input& in, const dusk::Wavefunction& w, const dusk::Matrix& D, const double E);

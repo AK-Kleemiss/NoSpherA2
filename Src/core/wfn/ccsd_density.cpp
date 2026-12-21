@@ -150,6 +150,9 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 	err_checkf(!td || (td_root >= 0 && td_root < td_roots), "-occ: td_root must be below td_roots", log);
 	err_checkf(td_solver == "auto" || td_solver == "dense" || td_solver == "davidson", "-occ: td_solver must be auto, dense or davidson", log);
 	err_checkf(!td_relaxed || !td_triplet, "-occ: td_relaxed needs a singlet root (td_triplet = false)", log);
+	//`guess = "sad"` switches the start from a previous cycle's .owf.fchk off
+	const std::string guess = to_lower(take("scf.guess", "auto"));
+	err_checkf(guess == "auto" || guess == "sad", "-occ: guess must be auto or sad", log);
 	//the level follows the largest Lebedev rule; radial precision and smallest angular rule are read and ignored
 	take("scf.dft_grid_min_angular", "");
 	take("scf.dft_grid_radial_precision", "");
@@ -201,6 +204,14 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 			out << std::setw(4) << i.iteration << std::fixed << std::setprecision(10) << std::setw(20) << i.energy << std::scientific << std::setprecision(3)
 				<< std::setw(12) << i.energy_change << std::setw(12) << i.commutator << (i.second_order ? " TRAH" : "") << std::defaultfloat << "\n";
 		});
+		//HAR: the SCF orbitals a previous cycle wrote for this input (same basis and electrons; the geometry may have moved)
+		//start the SCF instead of the SAD guess. Correlated, CI and TD outputs hold natural orbitals: not used.
+		const std::filesystem::path previous = toml.stem().string() + ".owf.fchk";
+		const int nel = scf.molecule().nelectrons(), nalpha = (nel + mult - 1) / 2, nbeta = nel - nalpha;  //ECP cores taken out
+		if (!corr && !ci && !td && guess != "sad" && fchk_fits_guess(previous, dusk_bite_basis(in), nalpha, nbeta, ivec(in.atomic_numbers.begin(), in.atomic_numbers.end()))) {
+			scf.set_guess(dusk_guess_from_fchk(previous, dusk_bite_basis(in)));
+			out << "start guess: the orbitals of " << previous.string() << "\n";
+		}
 		const dusk::Result r = scf.run();
 		out << (r.converged ? "converged" : "NOT converged") << " in " << r.iterations << " iterations, E = " << std::fixed << std::setprecision(10) << r.energy << std::endl;
 		err_checkf(r.converged, "-occ: the DUSK SCF of " + toml.string() + " did not converge in " + std::to_string(r.iterations) + " iterations", log);

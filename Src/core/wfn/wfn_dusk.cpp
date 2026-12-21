@@ -156,6 +156,28 @@ dusk::Wavefunction dusk_guess_from_fchk(const std::filesystem::path& fchk, const
 	return w;
 }
 
+bool fchk_fits_guess(const std::filesystem::path& fchk, const bite::Basis& basis, const int nalpha, const int nbeta, const ivec& atomic_numbers) {
+	std::error_code ec;
+	if (!std::filesystem::is_regular_file(fchk, ec)) return false;
+	std::ifstream f(fchk);
+	if (!f.is_open()) return false;
+	const int nbf = static_cast<int>(basis.nbf()), nsh = static_cast<int>(basis.nshell());
+	ivec shell_types;
+	if (read_fchk_integer(f, "Number of basis functions") != nbf || !read_fchk_integer_block(f, "Shell types", shell_types)
+		|| static_cast<int>(shell_types.size()) != nsh) return false;
+	for (int i = 0; i < nsh; i++)
+		if (shell_types[i] != (basis.shell(i).l < 2 ? basis.shell(i).l : -basis.shell(i).l)) return false;
+	//same molecule (atomic numbers in order) and complete orbital blocks: dusk_guess_from_fchk stops the run on anything it cannot read
+	ivec Z;
+	if (read_fchk_integer(f, "Number of alpha electrons") != nalpha || read_fchk_integer(f, "Number of beta electrons") != nbeta
+		|| read_fchk_integer(f, "Number of independent functions") != nbf || !read_fchk_integer_block(f, "Atomic numbers", Z) || Z != atomic_numbers) return false;
+	vec C, eps;
+	for (int s = 0; s < (nalpha != nbeta ? 2 : 1); s++)
+		if (!read_fchk_double_block(f, s == 0 ? "Alpha MO coefficients" : "Beta MO coefficients", C) || !read_fchk_double_block(f, s == 0 ? "Alpha Orbital Energies" : "Beta Orbital Energies", eps)
+			|| C.size() != size_t(nbf) * nbf || eps.size() != size_t(nbf)) return false;
+	return true;
+}
+
 //contraction coefficients as the basis input gives them, of normalised primitives
 void write_pure_fchk(const std::filesystem::path& file, const dusk::Input& in, const dusk::Wavefunction& w, const dusk::Matrix& D, const double E) {
 	std::ofstream f(file);
