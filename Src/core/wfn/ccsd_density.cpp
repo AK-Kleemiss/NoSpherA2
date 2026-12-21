@@ -21,6 +21,9 @@
 #include <dusk/autoaux.hpp>
 #include <dusk/opt.hpp>
 #include <dusk/hessian.hpp>
+#include <dusk/d3.hpp>
+#include <dusk/d4.hpp>
+#include <dusk/solvent.hpp>
 
 //"key = value" lines, [table] headers, # comments and double-quoted strings: the part of TOML the -occ inputs use
 static std::map<std::string, std::string> read_toml(const std::filesystem::path& file, std::ostream& log) {
@@ -167,6 +170,25 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 	err_checkf(opt_conv == "normal" || opt_conv == "tight" || opt_conv == "loose", "-occ: opt_convergence must be normal, tight or loose", log);
 	err_checkf(freq_method == "auto" || freq_method == "analytic" || freq_method == "fd", "-occ: freq_method must be auto, analytic or fd", log);
 	err_checkf(opt_steps > 0 && freq_T > 0, "-occ: opt_max_steps and freq_temperature must be positive", log);
+	const std::string disp = to_lower(take("scf.dispersion", "none")), solvent = take("scf.solvent", ""), solvent_model = to_lower(take("scf.solvent_model", solvent.empty() ? "" : "cpcm")),
+		rel = to_lower(take("scf.relativistic", "none")), jk = to_lower(take("scf.jk", "auto"));
+	const bool use_d3 = disp == "d3bj" || disp == "d3zero", cosx = jk == "cosx", cosx_grid_given = keys.count("scf.cosx_grid");
+	const int cosx_grid = integer("scf.cosx_grid", task == "energy" ? "1" : "2");
+	err_checkf(use_d3 || disp == "none" || disp == "d4", "-occ: dispersion must be none, d3bj, d3zero or d4", log);
+	err_checkf(disp == "none" || !((corr && !dh) || ci || td), "-occ: dispersion is a correction to an SCF energy (HF, a functional or a double hybrid); method = \"" + method + "\" takes none", log);
+	err_checkf(disp != "d4" || task == "energy", "-occ: task = \"" + task + "\" needs the dispersion gradient, which D4 has not in DUSK; use dispersion = \"d3bj\" or \"d3zero\"", log);
+	err_checkf(solvent_model.empty() || !solvent.empty(), "-occ: solvent_model needs a solvent (a name or a dielectric constant)", log);
+	err_checkf(solvent.empty() || solvent_model == "cpcm" || solvent_model == "iefpcm" || solvent_model == "cosmo", "-occ: solvent_model must be cpcm, iefpcm or cosmo", log);
+	err_checkf(solvent.empty() || !(corr || ci), "-occ: solvent: DUSK's correlated and CI densities do not carry the reaction field; method = \"" + method + "\" runs without it", log);
+	err_checkf(rel == "none" || rel == "x2c", "-occ: relativistic must be none or x2c", log);
+	err_checkf(rel == "none" || task == "energy", "-occ: relativistic = \"x2c\" has no nuclear gradient in DUSK; task must be energy", log);
+	err_checkf(jk == "auto" || cosx, "-occ: jk must be auto or cosx", log);
+	err_checkf(!cosx || !(corr || ci || td), "-occ: jk = \"cosx\" is semi-numerical exchange for the SCF of HF and hybrid functionals; method = \"" + method + "\" needs exact exchange", log);
+	err_checkf(!cosx_grid_given || cosx, "-occ: cosx_grid needs jk = \"cosx\"", log);
+	err_checkf(cosx_grid >= 1 && cosx_grid <= 5, "-occ: cosx_grid must be 1..5", log);
+	//grid 1 gives gradient errors of 1e-3 hartree/bohr, which move structures and frequencies (DUSK docs/cosx.md)
+	err_checkf(!cosx || task == "energy" || cosx_grid >= 2, "-occ: task = \"" + task + "\" with jk = \"cosx\" needs cosx_grid >= 2", log);
+	err_checkf(!cosx || !freq || freq_method != "analytic", "-occ: jk = \"cosx\" has no analytic Hessian; freq_method = \"fd\" or \"auto\"", log);
 	//`guess = "sad"` switches the start from a previous cycle's .owf.fchk off
 	const std::string guess = to_lower(take("scf.guess", "auto"));
 	err_checkf(guess == "auto" || guess == "sad", "-occ: guess must be auto or sad", log);
@@ -214,8 +236,35 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 			in.aux_basis = dusk_basis(*BasisSetLibrary::get_basis_set(df), Z);
 			in.options.jk = dusk::JKMethod::RI;
 		}
+		std::string extra = disp == "none" ? "" : ", dispersion " + disp;
+		if (!solvent.empty()) {
+			size_t n = 0;
+			try { in.options.solvent.eps = std::stod(solvent, &n); }
+			catch (const std::exception&) {}
+			if (n != solvent.size()) in.options.solvent.eps = 0, in.options.solvent.name = solvent;
+			in.options.solvent.model = solvent_model == "iefpcm" ? dusk::SolventModel::IEFPCM : solvent_model == "cosmo" ? dusk::SolventModel::COSMO : dusk::SolventModel::CPCM;
+			extra += ", solvent " + solvent + " (" + (solvent_model == "iefpcm" ? "IEF-PCM" : solvent_model == "cosmo" ? "COSMO" : "C-PCM") + ", eps = " + std::to_string(dusk::solvent_eps(in.options.solvent)) + ")";
+		}
+		if (rel == "x2c") {
+			err_checkf(in.ecp.empty(), "-occ: relativistic = \"x2c\" needs an all-electron basis; " + name + " has an ECP (def2 sets are all-electron up to Kr)", log);
+			in.options.relativity = dusk::Relativity::X2C;
+			extra += ", x2c";
+		}
+		//the overlap-fitted COSX exchange has no gradient
+		if (cosx) {
+			in.options.cosx_overlap_fit = task == "energy";
+			in.options.cosx_grid_level = cosx_grid;
+			extra += ", cosx grid " + std::to_string(cosx_grid) + (in.options.cosx_overlap_fit ? "" : " without overlap fit") + (in.options.jk == dusk::JKMethod::RI ? ", RI-J with " + df : "");
+			in.options.jk = dusk::JKMethod::COSX;
+		}
+		//parameters of the functional (DUSK knows the D3 and D4 sets of HF too); an unknown one stops here, before the SCF
+		dusk::D3Parameters d3p;
+		dusk::D4Parameters d4p;
+		if (use_d3) d3p = dusk::d3_parameters(in.options.method, disp == "d3bj" ? dusk::D3Damping::bj : dusk::D3Damping::zero);
+		if (disp == "d4") d4p = dusk::d4_parameters(in.options.method);
 		std::ofstream out(scf_log);
 		out << "DUSK SCF of " << toml.string() << ": " << in.options.method << ", " << name << (in.options.jk == dusk::JKMethod::RI ? ", RI with " + df : "") << ", grid level " << in.options.grid_level << "\n";
+		if (!extra.empty()) out << "DUSK options: " << extra.substr(2) << "\n";
 		std::filesystem::path stem = toml;
 		stem.replace_extension("");
 		const auto xyz_block = [&](const dusk::Molecule& g, const std::string& title) {
@@ -230,6 +279,20 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 			in.options.convergence = dusk::Convergence::tight();
 			if (freq_method == "fd") in.options.convergence.commutator = 1e-9, in.options.convergence.gradient = 1e-8, in.options.convergence.density_rms = 1e-10, in.options.convergence.density_max = 1e-9;
 		}
+		//D3 is added to the energy and gradient the optimiser and the Hessian see
+		dusk::EnergyGradientFunction add;
+		if (use_d3) add = [&](const dusk::Molecule& g) {
+			const dusk::D3Result d = dusk::d3_dispersion(g, d3p, true);
+			return dusk::EnergyGradient{ d.energy, d.gradient };
+		};
+		const auto scf_at = [](dusk::Input g) {
+			return dusk::SCFFactory([g](const dusk::Molecule& m) mutable {
+				for (int a = 0; a < static_cast<int>(m.atoms.size()); a++) g.positions[a] = m.atoms[a].position;
+				dusk::SCF s = dusk::make_scf(g);
+				g.start.reset();
+				return s;
+			});
+		};
 		if (optimise) {
 			dusk::OptOptions oo;
 			if (opt_conv == "tight") oo.convergence = dusk::OptConvergence::tight();
@@ -241,7 +304,7 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 					<< "  grms = " << s.grms << "  gmax = " << s.gmax << "  drms = " << s.drms << "  dmax = " << s.dmax << (s.rejected ? "  rejected" : "") << std::defaultfloat << std::endl;
 				traj << xyz_block(s.molecule, "step " + std::to_string(s.step) + " E = " + std::to_string(s.energy)) << std::flush;
 			};
-			const dusk::OptResult o = dusk::optimize(in, oo);
+			const dusk::OptResult o = dusk::optimize_scf(dusk::molecule(in), scf_at(in), oo, add);
 			const std::filesystem::path opt_xyz = stem.string() + ".opt.xyz";
 			std::ofstream(opt_xyz) << xyz_block(o.molecule, "NoSpherA2 -occ task=opt, " + in.options.method + "/" + name + ", E = " + std::to_string(o.energy) + (o.converged ? "" : " (not converged)"));
 			log << "\nGeometry optimisation (" << opt_conv << " criteria" << (o.cartesian ? ", partly in Cartesian coordinates" : "") << "): " << o.message << " after " << o.evaluations
@@ -268,11 +331,21 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 		const dusk::Result r = scf.run();
 		out << (r.converged ? "converged" : "NOT converged") << " in " << r.iterations << " iterations, E = " << std::fixed << std::setprecision(10) << r.energy << std::endl;
 		err_checkf(r.converged, "-occ: the DUSK SCF of " + toml.string() + " did not converge in " + std::to_string(r.iterations) + " iterations", log);
+		//the reaction-field energy is part of the SCF energy, the dispersion is not
+		std::ostringstream es;
+		es << std::fixed << std::setprecision(10);
+		if (r.components.count("solvent")) es << "\n  E(solvation) = " << r.components.at("solvent");
+		if (disp != "none") {
+			std::string D = disp;
+			for (int i = 0; i < static_cast<int>(D.size()); i++) D[i] = static_cast<char>(std::toupper(D[i]));
+			es << "\n  E(dispersion " << D << ") = " << (use_d3 ? dusk::d3_dispersion(scf.molecule(), d3p).energy : dusk::d4_dispersion(scf.molecule(), d4p, charge).energy);
+		}
+		if (!es.str().empty()) log << es.str() << std::endl;
 		const std::filesystem::path owf = toml.stem().string() + ".owf." + output;
 		if (freq) {
 			//analytic Hessian from this SCF where DUSK has one (RHF/UHF, LDA/GGA/hybrid RKS/UKS), central differences of gradients otherwise
 			dusk::HessianResult h;
-			bool analytic = freq_method != "fd";
+			bool analytic = freq_method != "fd" && !cosx;
 			if (analytic) {
 				try { h = dusk::hessian_analytic(scf, r); }
 				catch (const std::invalid_argument& e) {
@@ -283,7 +356,12 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 			if (!analytic) {
 				dusk::Input at = in;
 				at.start = r.wfn;
-				h = dusk::hessian_fd(at);
+				h = dusk::hessian_fd_scf(dusk::molecule(at), scf_at(at), {}, add);
+			}
+			else if (add) {
+				const dusk::HessianResult d = dusk::hessian_fd(h.molecule, add);
+				h.energy += d.energy;
+				for (int i = 0; i < static_cast<int>(h.hessian.a.size()); i++) h.hessian.a[i] += d.hessian.a[i];
 			}
 			const dusk::Frequencies f = dusk::frequencies(h.molecule, h.hessian);
 			dusk::ThermoOptions th;
