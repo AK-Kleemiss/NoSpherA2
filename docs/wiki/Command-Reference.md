@@ -138,8 +138,11 @@ to the scattering factors like any other wavefunction, and `output = "fchk"` wri
 | `"cis"`, `"tdhf"` | DUSK's CIS (TDA) or TDHF (RPA) on the RHF orbitals (`dusk/tddft.hpp`); `[scf]` keys `td_roots` (5), `td_root` (0, the root whose density is used), `td_triplet` (false), `td_solver` (`auto`: the dense matrices up to 200 occupied-virtual pairs, else Davidson on products; `dense`, `davidson` force one), `td_relaxed` (false; true: the relaxed Z-vector density of a singlet root becomes the wavefunction). A `df-basis` takes the response's Coulomb products by RI. Writes `<stem>.molden` (natural orbitals of the density used) and `<stem>.td_dens` beside the toml: the root's AO transition density, the difference density used (relaxed with `td_relaxed`) and the ground-state density, in DUSK's (BITE's) AO order, with the natural orbitals in that order. |
 | `"tda"`, `"tddft"` | TDA or full RPA on the closed-shell SCF of `td_functional` (default `hf`): LDA, GGA, global and range-separated hybrids and meta-GGAs under DUSK's names (libxc's where DUSK has no alias, e.g. `hyb_gga_xc_cam_b3lyp`), the xc kernel from libxc on the toml's DFT grid (meta-GGAs by finite differences). Same keys. The density is unrelaxed unless `td_relaxed`. |
 
-Double hybrids (`b2plyp`, `dsd-pbep86`, ...: DUSK has no density with their MP2 part), SCS/SOS-MP2, local CCSD on an open shell and density-fitted correlation (`df-`/`ri-` prefixes, `ccsd_backend = "df"`)
-are refused; a `df-basis` is ignored for correlated methods. The CCSD(T) density and every relaxed CC density take
+`"ri-mp2"` (or `"df-mp2"`) is DUSK's RI-MP2: the MP2 energy and relaxed density with the MP2 integrals fitted in the
+`df-basis` (required, an RI/C set such as `def2-svp-rifit`), RHF or UHF; the SCF and the Z-vector stay exact.
+Double hybrids (`b2plyp`, `dsd-pbep86`, ...: DUSK has no density with their MP2 part), SCS/SOS-MP2, local CCSD on an open shell and the other
+density-fitted correlation (`df-`/`ri-` prefixes of CC and MPn, `ccsd_backend = "df"`)
+are refused; for the other correlated methods a `df-basis` is ignored. The CCSD(T) density and every relaxed CC density take
 DUSK's full spin-orbital equations, which need two (2 nmo)^4 arrays (25 GB at nmo = 100).
 
 The CI and the linear response need `multiplicity = 1` (closed-shell reference); the CI runs on exact integrals and

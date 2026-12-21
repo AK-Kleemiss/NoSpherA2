@@ -341,6 +341,37 @@ TEST(CcsdDensity, OrcaMp2NatMatchesDuskRelaxedMp2)
 	EXPECT_GT(hf_dev, 1e-3);
 }
 
+//ri-mp2 through -occ: DUSK's RI-MP2 relaxed density (fitted MP2 integrals in the df-basis, exact SCF and Z-vector), close
+//to the exact relaxed MP2 density (the fitting error) but not equal to it; without a df-basis it is refused
+TEST(CcsdDensity, RiMp2RelaxedDensityThroughOcc)
+{
+	const auto toml = [](const std::string &name, const std::string &method, const std::string &df) {
+		const std::filesystem::path tmp = std::filesystem::temp_directory_path() / "nos_ccsd_tomls";
+		std::filesystem::create_directories(tmp);
+		const std::filesystem::path f = tmp / (name + ".toml");
+		std::ofstream(f) << "[scf]\ninput = \"" << (water_dir() / "water.xyz").generic_string() << "\"\nmethod = \"" << method
+			<< "\"\nbasis = \"def2-svp\"\nccsd_frozen_core = 1\n" << (df.empty() ? std::string() : "df-basis = \"" + df + "\"\n");
+		return f;
+	};
+	std::ostringstream log;
+	const WFN ri(wavefunction_from_toml(toml("ri_mp2_svp", "ri-mp2", "def2-svp-rifit"), 0, std::filesystem::temp_directory_path() / "nos_ri_mp2_svp_scf.log", log));
+	EXPECT_NE(log.str().find("RI-MP2 with def2-svp-rifit"), std::string::npos) << log.str();
+	{	//the SCF stays exact: its log names no RI
+		std::ifstream scf_log(std::filesystem::temp_directory_path() / "nos_ri_mp2_svp_scf.log");
+		const std::string text((std::istreambuf_iterator<char>(scf_log)), std::istreambuf_iterator<char>());
+		EXPECT_NE(text.find("DUSK SCF of"), std::string::npos) << text;
+		EXPECT_EQ(text.find("RI with"), std::string::npos) << text;
+	}
+	const WFN exact(from_toml(toml("mp2_svp", "mp2", "")));
+	const double dev = density_deviation(ri, exact);
+	EXPECT_LT(dev, 1e-3);
+	EXPECT_GT(dev, 1e-9);
+	EXPECT_EXIT(wavefunction_from_toml(toml("ri_mp2_nodf", "ri-mp2", ""), 0, std::filesystem::temp_directory_path() / "nos_ri_mp2_nodf_scf.log", std::cerr),
+		::testing::ExitedWithCode(ERROR_CHECK_EXIT_CODE), "df-basis");
+	EXPECT_EXIT(wavefunction_from_toml(toml("df_ccsd", "df-ccsd", "def2-svp-rifit"), 0, std::filesystem::temp_directory_path() / "nos_df_ccsd_scf.log", std::cerr),
+		::testing::ExitedWithCode(ERROR_CHECK_EXIT_CODE), "needs density-fitted correlation");
+}
+
 //ORCA AutoCI's unrelaxed MP4 density (water_mp4_autoci.inp; that job's MOs are bit-identical to water_ccsdt_autoci's,
 //so its gbw serves the MP4 json too) against the MP4 density of -occ; MP4(SDQ) is another density
 TEST(CcsdDensity, DuskMp4DensityMatchesOrcaAutoci)

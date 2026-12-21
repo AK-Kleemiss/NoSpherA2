@@ -13,6 +13,7 @@
 #include <dusk/ecp.hpp>
 #include <dusk/io.hpp>
 #include <dusk/mp2.hpp>
+#include <optional>
 #include <dusk/cc.hpp>
 #include <dusk/mpn.hpp>
 #include <dusk/local.hpp>
@@ -100,7 +101,10 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 		"-occ: method = \"" + method + "\" needs DUSK correlated densities, not available yet; mp2, mp3, mp4(sdq), mp4, ccsd and ccsd(t) have them", log);
 	//determinant CI on the RHF orbitals, linear response on the closed-shell SCF of td_functional (cis and tdhf: HF)
 	const bool ci = m == "casci" || m == "fci", td = m == "cis" || m == "tda" || m == "tdhf" || m == "tddft";
-	err_checkf(!(corr || ci) || !fitted, "-occ: method = \"" + method + "\" needs density-fitted correlation in DUSK, not available yet; " + m + " runs on exact integrals", log);
+	//ri-mp2 / df-mp2: DUSK's RI-MP2 (energy and relaxed density from fitted integrals, MP2Options::aux_basis) on the exact-integral SCF
+	const bool ri_mp2 = fitted && m == "mp2";
+	err_checkf(!(corr || ci) || !fitted || ri_mp2, "-occ: method = \"" + method + "\" needs density-fitted correlation in DUSK, not available yet; " + m + " runs on exact integrals", log);
+	err_checkf(!ri_mp2 || !df.empty(), "-occ: method = \"" + method + "\" needs the auxiliary basis of the MP2 integrals as df-basis (e.g. def2-svp-rifit)", log);
 	const int frozen = integer("scf.ccsd_frozen_core", "-1");
 	const std::string backend = to_lower(take("scf.ccsd_backend", "exact")), tol = take("scf.ccsd_tol", "");
 	take("scf.ccsd_max_memory_gb", "");
@@ -182,7 +186,7 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 			in.options.jk = dusk::JKMethod::RI;
 		}
 		std::ofstream out(scf_log);
-		out << "DUSK SCF of " << toml.string() << ": " << in.options.method << ", " << name << (df.empty() ? "" : ", RI with " + df) << ", grid level " << in.options.grid_level << "\n";
+		out << "DUSK SCF of " << toml.string() << ": " << in.options.method << ", " << name << (df.empty() || corr || ci ? "" : ", RI with " + df) << ", grid level " << in.options.grid_level << "\n";
 		dusk::SCF scf = dusk::make_scf(in);
 		scf.set_iteration_callback([&](const dusk::IterationInfo& i) {
 			out << std::setw(4) << i.iteration << std::fixed << std::setprecision(10) << std::setw(20) << i.energy << std::scientific << std::setprecision(3)
@@ -342,10 +346,13 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 		else if (m == "mp2") {
 			dusk::MP2Options mo;
 			mo.frozen_core = core;
+			//the SCF stays exact (no aux_basis for corr above); only the MP2 integrals are fitted, the Z-vector uses exact J/K
+			std::optional<bite::Basis> ri;
+			if (ri_mp2) ri.emplace(dusk::basis(in, dusk_basis(*BasisSetLibrary::get_basis_set(df), Z))), mo.aux_basis = &*ri;
 			const dusk::MP2Result c = dusk::mp2(scf, r, mo);
 			D = c.D_relaxed;
 			E = c.e_total;
-			log << "\nMP2 density (relaxed, Z-vector), exact integrals\n" << space << std::fixed << std::setprecision(10) << "  E(MP2 correlation) = " << c.e_corr << "\n";
+			log << "\nMP2 density (relaxed, Z-vector), " << (ri_mp2 ? "RI-MP2 with " + df + " (exact-integral SCF and Z-vector)" : std::string("exact integrals")) << "\n" << space << std::fixed << std::setprecision(10) << "  E(MP2 correlation) = " << c.e_corr << "\n";
 		}
 		else {
 			dusk::CCOptions co;
