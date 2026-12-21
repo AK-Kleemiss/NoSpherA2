@@ -63,7 +63,7 @@ std::vector<help_item>& help_items()
 	{T_gpu, "", "", "", ""},
 	{T_gpu, "", "", "", "  On by default:\n" "  (scattering factors)               The Fourier transform runs on the device\n" "                                    whenever one is present and the problem\n" "                                    fits. Roughly 5-30x the CPU loop."},
 	{T_gpu, "", "-gpu_itensor", "/ -no_gpu_itensor", "XCW's grid block products. Single\n" "precision by default, which moves the total\n" "energy in the tenth significant figure."},
-	{T_gpu, "", "-cpu_itensor_fp32", "/ -no_cpu_itensor_fp32", "\n" "XCW's grid block products on the CPU in\n" "double; single precision, as the device\n" "path runs, is the default."},
+	{T_gpu, "", "-cpu_itensor_fp32", "/ -no_cpu_itensor_fp32", "\n" "XCW's grid block products on the CPU in\n" "single precision, as the device path runs.\n" "Double is the default: single precision\n" "makes the energy jitter by ~1e-8 Eh."},
 	{T_gpu, "", "-gpu_salted", "/ -no_gpu_salted", "The SALTED descriptor combination\n" "(equicomb). It falls back to the CPU when\n" "no usable device is present."},
 	{T_gpu, "", "-gpu_grid", "/ -no_gpu_grid", "Atomic integration grid weights (Becke\n" "and TFVC). It falls back to the CPU when\n" "the grid is incompatible or does not fit\n" "on the device."},
 	{T_gpu, "", "-gpu_density", "/ -no_gpu_density", "The fitted density on the Gordon-Kim\n" "repulsion grid of -interaction_energy and\n" "the spherical-atom grids (Hirshfeld\n" "surfaces, -hdef, -hirsh)."},
