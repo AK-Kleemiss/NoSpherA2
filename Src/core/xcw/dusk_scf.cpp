@@ -46,8 +46,7 @@ dusk::Options scf_options(const options::SCF_settings& s, std::ostream& log) {
 	//`nososcf`: TRAH takes SOSCF's place at the same DIIS error
 	if (!s.use_soscf && s.use_trah) o.second_order_start = o.soscf_start;
 	o.rescues = 3;
-	//TRAH's preconditioner refinement costs one XCW response (grid density, structure factors, adjoint) per step;
-	//for XCW a response costs 2-3 J/K builds, and 2 steps need no more J/K builds than 10 (DUSK Options::trah_refine_steps, default 10)
+	//each refinement step costs one XCW response (grid density, structure factors, adjoint)
 	o.trah_refine_steps = 2;
 	o.confirm_convergence = true;
 	o.stability_check = s.stability_check;

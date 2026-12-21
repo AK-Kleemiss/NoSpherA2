@@ -161,6 +161,10 @@ bool fchk_fits_guess(const std::filesystem::path& fchk, const bite::Basis& basis
 	if (!std::filesystem::is_regular_file(fchk, ec)) return false;
 	std::ifstream f(fchk);
 	if (!f.is_open()) return false;
+	//the fchk readers stop the run on a missing heading
+	for (const char* h : { "Number of basis functions", "Shell types", "Number of alpha electrons", "Number of beta electrons", "Number of independent functions", "Atomic numbers", "Alpha MO coefficients", "Alpha Orbital Energies" })
+		if (go_get_string(f, h).length() <= 49) return false;
+	if (nalpha != nbeta && (go_get_string(f, "Beta MO coefficients").length() <= 49 || go_get_string(f, "Beta Orbital Energies").length() <= 49)) return false;
 	const int nbf = static_cast<int>(basis.nbf()), nsh = static_cast<int>(basis.nshell());
 	ivec shell_types;
 	if (read_fchk_integer(f, "Number of basis functions") != nbf || !read_fchk_integer_block(f, "Shell types", shell_types)

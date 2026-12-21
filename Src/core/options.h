@@ -291,9 +291,7 @@ struct options
 	//-gpu_fp64 keeps the double sincos on a card that would otherwise pick the fp32 one
 	bool gpu_fp64 = false;
 	//Single-precision AO values and block products on the XCW grid, as the device path runs; sgemm is twice
-	//dgemm's rate. Off by default: in single precision the criterion is a noisy function of D (relative 1e-7), and
-	//lambda times it moved the P1 energy by +-3e-8 Eh between iterations whose steps gained 1e-11 (std 1.2e-8 Eh,
-	//commutator stuck at 2e-8; lambda 0.03 never converged at tight criteria); in double it converged in 8 iterations.
+	//dgemm's rate, but the criterion then carries a relative noise of 1e-7 in D.
 	bool cpu_itensor_fp32 = false;
 	//Seed each lambda step from the density extrapolated through the two previous steps
 	//rather than the last one alone; the step is small and the trajectory smooth.

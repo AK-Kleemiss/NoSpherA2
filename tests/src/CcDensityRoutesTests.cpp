@@ -36,7 +36,7 @@ namespace
 
 	std::filesystem::path tmp_dir()
 	{
-		const std::filesystem::path d = std::filesystem::temp_directory_path() / "nos_cc_routes";
+		const std::filesystem::path d = std::filesystem::temp_directory_path() / ("nos_cc_routes_" + std::string(::testing::UnitTest::GetInstance()->current_test_info()->name()));
 		std::filesystem::create_directories(d);
 		return d;
 	}

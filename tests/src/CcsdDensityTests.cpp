@@ -413,7 +413,7 @@ TEST(CcsdDensity, LocalAndRelaxedCcsdDensities)
 //replaces the default
 TEST(CcsdDensity, FittedCcsdDensity)
 {
-	const WFN canonical = from_toml(water_toml("canonical", "ccsd", ""));
+	const WFN canonical = from_toml(water_toml("df_canonical", "ccsd", ""));
 	std::ostringstream log;
 	const WFN fitted = wavefunction_from_toml(water_toml("df_backend", "ccsd", "ccsd_backend = \"df\"\n"), 0, std::filesystem::temp_directory_path() / "nos_df_ccsd_scf.log", log);
 	EXPECT_NE(log.str().find("CCSD density (unrelaxed, Lambda equations), density-fitted with AutoAux"), std::string::npos) << log.str();

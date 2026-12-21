@@ -514,6 +514,7 @@ TEST(TddftOccTests, LaterCycleStartsFromThePreviousOrbitalsAndFallsBackToSad)
 	const fs::path old = fs::current_path();
 	const std::string water = (td_dir() / "water.xyz").generic_string();
 	fs::current_path(dir);
+	struct restore { fs::path p; ~restore() { fs::current_path(p); } } back{ old };
 	std::ofstream("g.toml") << "threads = 2\n[scf]\ninput = \"" << water
 		<< "\"\nmethod = \"hf\"\nbasis = \"def2-svp\"\nmultiplicity = 1\nspherical = true\noutput = \"fchk\"\n";
 	const auto run = [&](bool& guessed, int& iterations, double& energy) {
@@ -552,6 +553,11 @@ TEST(TddftOccTests, LaterCycleStartsFromThePreviousOrbitalsAndFallsBackToSad)
 		whole[whole.find_first_not_of(' ', val)] = whole[whole.find_first_not_of(' ', val)] == '8' ? '9' : '8';
 		std::ofstream("g.owf.fchk") << whole;
 	}
+	run(guessed, it3, e3);
+	EXPECT_FALSE(guessed);
+	EXPECT_NEAR(e3, e0, 1e-8);
+	//cut off before the atomic numbers: falls back instead of stopping on the missing heading
+	{ std::ofstream("g.owf.fchk") << text.substr(0, text.find("Atomic numbers")); }
 	run(guessed, it3, e3);
 	EXPECT_FALSE(guessed);
 	EXPECT_NEAR(e3, e0, 1e-8);
