@@ -1537,7 +1537,8 @@ void structure_factors::perturbation(dMatrix2& perturb, const bool unrestricted,
 		}
 		else {
 			const double F_calc_abs = std::abs(scatter_data.F_calc[r]);
-			precompute = ext_m(r) * std::conj(scatter_data.F_calc[r]) * (scatter_data.scale * ext_sqrt_y(r) * F_calc_abs - scatter_data.abs_F_obs[r]) / (sig_F_[r] * sig_F_[r] * F_calc_abs);
+			//d|Fc|/dD = Re(conj(Fc) dFc)/|Fc| vanishes with dFc where Fc = 0 by symmetry (an absence that sums to exactly 0)
+			precompute = F_calc_abs == 0.0 ? cdouble(0.0, 0.0) : ext_m(r) * std::conj(scatter_data.F_calc[r]) * (scatter_data.scale * ext_sqrt_y(r) * F_calc_abs - scatter_data.abs_F_obs[r]) / (sig_F_[r] * sig_F_[r] * F_calc_abs);
 		}
 		if (weighted) precompute *= inv_H2_[r];
 		pre[r] = precompute;
@@ -1644,6 +1645,8 @@ dMatrix2 structure_factors::perturbation_response(const dMatrix2& dD_eff, const 
 	vec dth(nt, 0.0);
 	bool finite = true;
 	double M2 = 0.0;
+	for (const double x : b)
+		finite = finite && std::isfinite(x);
 	for (const double x : M) {
 		finite = finite && std::isfinite(x);
 		M2 += x * x;
