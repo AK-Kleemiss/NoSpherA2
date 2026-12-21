@@ -260,6 +260,8 @@ code outside the target writes `core/<folder>/<file>`. The root keeps the CLI fr
 
 ## Current Validation Notes
 
+As of 2026-12-21 (later, `dusk-bite` 08851673), double hybrids take DUSK's chemical core, the open-shell `.td_dens` reads back and the MP2 part is logged; `ctest`: CUDA `release-windows-tests` **1608 passed, 0 failed, 13 skipped** (2 disabled) of 1623; `release-linux-tests` (AKL007, private `TMPDIR`) **1592 passed, 0 failed, 24 skipped** (2 disabled) of 1618. See `UNIT_TESTS_STATUS.md`.
+
 As of 2026-12-21 (DUSK main ed313d34, eight handover patches), `-occ` runs ri-mp2, DF-CCSD, double hybrids and open-shell linear response, later HAR cycles start from the previous orbitals and `-cpu_itensor_fp32` is off by default. `ctest` on a CUDA `release-windows-tests` build reports **1607 passed, 0 failed, 13 skipped** (2 disabled) of 1622. See `UNIT_TESTS_STATUS.md`.
 
 As of 2026-12-16 (master merge certified, `dusk-bite` 2a1aff36, DUSK main 6567afa), the weight loop of the SALTED charge correction no longer sums differently under clang's `-ffast-math` with and without weights (macOS arm64 failed). `ctest`: CUDA `release-windows-tests` **1596 passed, 0 failed, 13 skipped** (2 disabled) of 1611; `release-linux-tests` (AKL007, private `TMPDIR`: three tests read other users' stale files in `/tmp`) **1582 passed, 0 failed, 24 skipped** (2 disabled) of 1608; `release-macos-arm64-tests` **1583 passed, 0 failed, 24 skipped** (2 disabled) of 1609. The outputs of the 170 result-equivalence cases match master bcc4b97e but for master features and known DUSK differences. See `UNIT_TESTS_STATUS.md`.
