@@ -437,6 +437,8 @@ struct options
 	int multipole_lmax = -1;
 	MultipoleScheme multipole_scheme = MultipoleScheme::HIRSHFELD;
 	double multipole_strength = 1.0;
+	//-ri_metric: overlap fits the RI coefficients in the overlap metric instead of the Coulomb one
+	bool ri_metric_overlap = false;
 	//-repulsion_overlap: exchange-repulsion of -interaction_energy as K * Int rhoA rhoB, 0 = not included
 	double repulsion_overlap = 0.0;
 	//-repulsion_exchange: exchange functional of the Gordon-Kim repulsion, 0 Dirac, 1 PBE, 2 B88, 3 r2SCAN-L

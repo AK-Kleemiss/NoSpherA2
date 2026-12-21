@@ -1129,6 +1129,7 @@ DensityFitting::CONFIG DensityFitting::config_from_options(const options& opt)
 {
 	CONFIG config;
 	config.analyze_quality = opt.debug;
+	if (opt.ri_metric_overlap) config.metric = METRIC_TYPE::OVERLAP;
 
 	if (opt.multipole_lmax >= 0) {
 		config.multipole_lmax = opt.multipole_lmax;

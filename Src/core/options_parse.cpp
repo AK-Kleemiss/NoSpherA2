@@ -1798,6 +1798,11 @@ bool options::digest_ri_options(const std::string &temp, int &i)
 		multipole_strength = std::stod(arguments[++i]);
 		err_checkf(multipole_strength > 0.0, "-multipole_strength must be positive", std::cout);
 	}
+	else if (temp == "-ri_metric") {
+		const std::string m = arguments[++i];
+		err_checkf(m == "coulomb" || m == "overlap", "-ri_metric takes coulomb or overlap", std::cout);
+		ri_metric_overlap = m == "overlap";
+	}
 	else if (temp == "-write_ri_coefs") {
 		WFN wavy(wfn);
 		WFN wavy_aux = generate_aux_wfn(wavy, aux_basis, false);
