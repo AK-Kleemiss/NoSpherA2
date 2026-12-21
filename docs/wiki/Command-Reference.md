@@ -136,16 +136,20 @@ to the scattering factors like any other wavefunction, and `output = "fchk"` wri
 | `"casci"` | DUSK's determinant CASCI on the RHF orbitals (`dusk/ci.hpp`: Knowles-Handy/Olsen strings, Davidson); `[scf]` keys `ci_active_orbitals`, `ci_active_electrons` (required), `ci_internal` (default (N - active electrons)/2), `ci_roots` (1), `ci_root` (0, the root whose density is used), `ci_multiplicity` (1; 2S + 1 of the roots kept, roots of other spin are dropped by their <S^2>), `ci_tol` (1e-10, the residual of every root), `ci_max_memory_mb` (default `-mem`). Writes `<stem>.molden` (natural orbitals) and `<stem>.ci_rdm2` (that root's active 1- and 2-RDM) beside the toml; `-fba` / `-eli_family` on the molden read the 2-RDM. |
 | `"fci"` | the same over every orbital, no internal ones. |
 | `"cis"`, `"tdhf"` | DUSK's CIS (TDA) or TDHF (RPA) on the RHF orbitals, or on UHF/UKS ones with `multiplicity` != 1 (`dusk/tddft.hpp`; the natural orbitals are then per spin, and `td_triplet` is refused); `[scf]` keys `td_roots` (5), `td_root` (0, the root whose density is used), `td_triplet` (false), `td_solver` (`auto`: the dense matrices up to 200 occupied-virtual pairs, else Davidson on products; `dense`, `davidson` force one), `td_relaxed` (false; true: the relaxed Z-vector density of a singlet root becomes the wavefunction). A `df-basis` takes the response's Coulomb products by RI. Writes `<stem>.molden` (natural orbitals of the density used) and `<stem>.td_dens` beside the toml: the root's AO transition density, the difference density used (relaxed with `td_relaxed`) and the ground-state density, in DUSK's (BITE's) AO order, with the natural orbitals in that order. |
-| `"tda"`, `"tddft"` | TDA or full RPA on the closed-shell SCF of `td_functional` (default `hf`): LDA, GGA, global and range-separated hybrids and meta-GGAs under DUSK's names (libxc's where DUSK has no alias, e.g. `hyb_gga_xc_cam_b3lyp`), the xc kernel from libxc on the toml's DFT grid (meta-GGAs by finite differences). Same keys. The density is unrelaxed unless `td_relaxed`. |
+| `"tda"`, `"tddft"` | TDA or full RPA on the SCF (RKS, or UKS for `multiplicity` != 1) of `td_functional` (default `hf`): LDA, GGA, global and range-separated hybrids and meta-GGAs under DUSK's names (libxc's where DUSK has no alias, e.g. `hyb_gga_xc_cam_b3lyp`), the xc kernel from libxc on the toml's DFT grid (meta-GGAs by finite differences). Same keys. The density is unrelaxed unless `td_relaxed`. |
 
 `"ri-mp2"` (or `"df-mp2"`) is DUSK's RI-MP2: the MP2 energy and relaxed density with the MP2 integrals fitted in the
 `df-basis` (required, an RI/C set such as `def2-svp-rifit`), RHF or UHF; the SCF and the Z-vector stay exact.
-Double hybrids (`b2plyp`, `dsd-pbep86`, ...: DUSK has no density with their MP2 part), SCS/SOS-MP2, local CCSD on an open shell and the other
-density-fitted correlation (`df-`/`ri-` prefixes of CC and MPn, `ccsd_backend = "df"`)
-are refused; for the other correlated methods a `df-basis` is ignored. The CCSD(T) density and every relaxed CC density take
+`"df-ccsd"` / `"ri-ccsd"` (or `"ccsd"` with `ccsd_backend = "df"`) is DUSK's DF-CCSD, every correlation integral fitted
+in the `df-basis` or, without one, DUSK's AutoAux; unrelaxed and canonical only, RHF or UHF, the SCF exact.
+Double hybrids (`b2plyp`, `b2gp-plyp`, `mpw2plyp`, `dsd-pbep86`, `pwpb95`, ...) give DUSK's relaxed double-hybrid density
+(MP2 Lagrangian and Kohn-Sham Z-vector, RKS or UKS) and the double-hybrid energy; with a `df-basis` (or a `ri-`/`df-` name,
+which then needs one) the MP2 part is RI-MP2, the SCF part stays exact.
+SCS/SOS-MP2, local CCSD on an open shell and the other density-fitted correlation (`df-`/`ri-` prefixes of CC(T) and MPn,
+DF-CCSD relaxed or local) are refused; for the other correlated methods a `df-basis` is ignored. The CCSD(T) density and every relaxed CC density take
 DUSK's full spin-orbital equations, which need two (2 nmo)^4 arrays (25 GB at nmo = 100).
 
-The CI and the linear response need `multiplicity = 1` (closed-shell reference); the CI runs on exact integrals and
+The CI and `td_triplet` need `multiplicity = 1` (closed-shell reference); the CI runs on exact integrals and
 takes at most 63 active orbitals.
 
 A basis with an effective core potential (def2 on Rb-Rn) takes the ECP of DUSK's basis file of the same name; its core
@@ -156,12 +160,13 @@ electrons are the atoms' ECP cores in the wavefunction, as `-ECP 1` declares the
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `ccsd_frozen_core` | `-1` | `-1` chemical core (1s for Li-Ne, [Ne] for Na-Ar, [Ar]3d beyond) less the orbitals an ECP replaces, `0` all electrons, `n` the n lowest occupied per spin. At least one occupied orbital stays correlated. |
-| `ccsd_backend` | `exact` | only `exact`. |
+| `ccsd_backend` | `exact` | `df`: DF-CCSD (`method = "ccsd"`), as `"df-ccsd"`. |
 | `ccsd_max_memory_gb` | | read and ignored. |
 | `ccsd_tol` | DUSK's `1e-10` | CCSD and Lambda convergence: largest element of the amplitude residual. |
 | `ccsd_density` | `unrelaxed` | `relaxed`: the orbital-relaxed CCSD or CCSD(T) density, whose dipole is the finite-field derivative of the energy. |
 | `ccsd_local` | `false` | `true`: local CCSD in clusters of local natural orbitals (`method = "ccsd"`, closed shell); with `lno_threshold = 0` it is canonical CCSD. |
 | `lno_threshold` | DUSK's `1e-6` | local CCSD: local natural orbitals with occupation below it are dropped. |
+| `guess` | `auto` | `auto`: start the SCF from the orbitals of the previous HAR cycle's `<stem>.owf.fchk` where it fits (same basis, atoms and electrons), else from SAD; `sad`: always SAD. |
 
 **Densities from ORCA** (all read with `-wfn`; CASSCF, full CI, PySCF molden files, Gaussian and what each analysis means on them: [Correlated wavefunctions](Correlated-Wavefunctions.md)):
 
@@ -609,7 +614,7 @@ for the sizes of the differences.
 | `-gpu_itensor` / `-no_gpu_itensor` | 0 | on | XCW grid products on the GPU (the Fock build is DUSK's, on the CPU). |
 | `-gpu_cublas` / `-no_gpu_cublas` | 0 | on | Use cuBLAS when the runtime is present. |
 | `-gpu_blas` | 0 | off | Route the dense linear algebra through the GPU BLAS. |
-| `-cpu_itensor_fp32` / `-no_cpu_itensor_fp32` | 0 | on | Single precision for XCW's grid products on the CPU. |
+| `-cpu_itensor_fp32` / `-no_cpu_itensor_fp32` | 0 | off | Single precision for XCW's grid products on the CPU, as the device path runs; it makes the XCW energy jitter by about 1e-8 Eh between iterations. |
 | `-gflops` | 0 | off | Report achieved GFLOP/s. |
 | `-basin_grid <n>` | 1 | `1` | Basin-integration grid level (also a cost knob). |
 
