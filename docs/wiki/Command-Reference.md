@@ -147,7 +147,7 @@ Double hybrids (`b2plyp`, `b2gp-plyp`, `mpw2plyp`, `dsd-pbep86`, `pwpb95`, ...) 
 which then needs one) the MP2 part is RI-MP2, the SCF part stays exact; plain `"mp2"` stays canonical with a `df-basis`
 (as in ORCA), and the log of both names the MP2 part (`MP2 part: RI, fitting basis <name>` or `MP2 part: canonical`).
 A double hybrid's default frozen core is DUSK's chemical core (as `dusk_cli` and PySCF), not the table below: its energies differ
-for Li/Be, Na/Mg, Sc-Zn, Y-Cd and ECP atoms.
+for Li/Be, Na/Mg, Sc-Zn, Y-Cd, every element from In on and ECP atoms.
 SCS/SOS-MP2, local CCSD on an open shell and the other density-fitted correlation (`df-`/`ri-` prefixes of CC(T) and MPn,
 DF-CCSD relaxed or local) are refused; for the other correlated methods a `df-basis` is ignored. The CCSD(T) density and every relaxed CC density take
 DUSK's full spin-orbital equations, which need two (2 nmo)^4 arrays (25 GB at nmo = 100).
