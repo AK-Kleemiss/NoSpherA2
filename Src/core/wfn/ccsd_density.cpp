@@ -17,6 +17,8 @@
 #include <dusk/cc.hpp>
 #include <dusk/mpn.hpp>
 #include <dusk/local.hpp>
+#include <dusk/df_corr.hpp>
+#include <dusk/autoaux.hpp>
 
 //"key = value" lines, [table] headers, # comments and double-quoted strings: the part of TOML the -occ inputs use
 static std::map<std::string, std::string> read_toml(const std::filesystem::path& file, std::ostream& log) {
@@ -103,13 +105,18 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 	const bool ci = m == "casci" || m == "fci", td = m == "cis" || m == "tda" || m == "tdhf" || m == "tddft";
 	//ri-mp2 / df-mp2: DUSK's RI-MP2 (energy and relaxed density from fitted integrals, MP2Options::aux_basis) on the exact-integral SCF
 	const bool ri_mp2 = fitted && m == "mp2";
-	err_checkf(!(corr || ci) || !fitted || ri_mp2, "-occ: method = \"" + method + "\" needs density-fitted correlation in DUSK, not available yet; " + m + " runs on exact integrals", log);
 	err_checkf(!ri_mp2 || !df.empty(), "-occ: method = \"" + method + "\" needs the auxiliary basis of the MP2 integrals as df-basis (e.g. def2-svp-rifit)", log);
 	const int frozen = integer("scf.ccsd_frozen_core", "-1");
 	const std::string backend = to_lower(take("scf.ccsd_backend", "exact")), tol = take("scf.ccsd_tol", "");
 	take("scf.ccsd_max_memory_gb", "");
-	err_checkf(backend == "exact", "-occ: ccsd_backend = \"" + backend + "\" needs density-fitted correlation in DUSK, not available yet", log);
+	//DF-CCSD (method df-ccsd/ri-ccsd or ccsd_backend = "df"): DUSK's df_correlation, every correlation integral fitted (df-basis, else
+	//DUSK's AutoAux), on the exact-integral RHF/UHF; its unrelaxed density from the Lambda equations
+	const bool df_cc = m == "ccsd" && (fitted || backend == "df");
+	err_checkf(!(corr || ci) || !fitted || ri_mp2 || df_cc, "-occ: method = \"" + method + "\" needs density-fitted correlation in DUSK, not available yet (only for mp2 and ccsd); " + m + " runs on exact integrals", log);
+	err_checkf(backend == "exact" || backend == "df", "-occ: ccsd_backend = \"" + backend + "\" is not known; exact or df", log);
+	err_checkf(backend == "exact" || df_cc, "-occ: ccsd_backend = \"df\" is DF-CCSD; method = \"" + method + "\" needs exact integrals (ccsd_backend = \"exact\")", log);
 	const bool local = to_lower(take("scf.ccsd_local", "false")) != "false", relaxed = to_lower(take("scf.ccsd_density", "unrelaxed")) == "relaxed";
+	err_checkf(!df_cc || (!local && !relaxed), "-occ: DF-CCSD has the unrelaxed canonical density only (ccsd_local = false, ccsd_density = \"unrelaxed\")", log);
 	const std::string lno = take("scf.lno_threshold", "");
 	err_checkf(!local || m == "ccsd", "-occ: ccsd_local is local CCSD; method = \"" + method + "\" has none", log);
 	err_checkf(!relaxed || ((m == "ccsd" || m == "ccsd(t)") && !local), "-occ: ccsd_density = \"relaxed\" is for canonical ccsd and ccsd(t)", log);
@@ -186,7 +193,7 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 			in.options.jk = dusk::JKMethod::RI;
 		}
 		std::ofstream out(scf_log);
-		out << "DUSK SCF of " << toml.string() << ": " << in.options.method << ", " << name << (df.empty() || corr || ci ? "" : ", RI with " + df) << ", grid level " << in.options.grid_level << "\n";
+		out << "DUSK SCF of " << toml.string() << ": " << in.options.method << ", " << name << (in.options.jk == dusk::JKMethod::RI ? ", RI with " + df : "") << ", grid level " << in.options.grid_level << "\n";
 		dusk::SCF scf = dusk::make_scf(in);
 		scf.set_iteration_callback([&](const dusk::IterationInfo& i) {
 			out << std::setw(4) << i.iteration << std::fixed << std::setprecision(10) << std::setw(20) << i.energy << std::scientific << std::setprecision(3)
@@ -342,6 +349,21 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 			E = c.e_hf + c.e_ccsd_corrected;
 			log << "\nLocal CCSD density (unrelaxed, LNO threshold " << lo.lno_threshold << "), exact integrals\n" << space << std::fixed << std::setprecision(10)
 				<< "  E(CCSD correlation, MP2-corrected) = " << c.e_ccsd_corrected << "\n";
+		}
+		else if (df_cc) {
+			const bite::Basis aux = df.empty() ? dusk::auto_aux(scf.molecule(), scf.basis()) : dusk::basis(in, dusk_basis(*BasisSetLibrary::get_basis_set(df), Z));
+			dusk::DFCorrelationOptions fo;
+			fo.aux_basis = &aux;
+			fo.frozen_core = core;
+			fo.ccsd = fo.density = true;
+			fo.open_shell = r.wfn.unrestricted;
+			if (conv > 0) fo.conv_residual = conv;
+			const dusk::DFCorrelationResult c = dusk::df_correlation(scf, r, fo);
+			D = c.D;
+			E = c.e_hf + c.e_ccsd;
+			log << "\nCCSD density (unrelaxed, Lambda equations), density-fitted with " << (df.empty() ? std::string("AutoAux") : df) << " (" << c.naux << " functions)\n"
+				<< space << std::fixed << std::setprecision(10) << "  E(CCSD correlation) = " << c.e_ccsd << "  (" << c.iterations << " iterations)\n"
+				<< "  Lambda equations converged in " << c.iterations_lambda << " iterations\n";
 		}
 		else if (m == "mp2") {
 			dusk::MP2Options mo;

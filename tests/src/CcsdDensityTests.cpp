@@ -368,7 +368,8 @@ TEST(CcsdDensity, RiMp2RelaxedDensityThroughOcc)
 	EXPECT_GT(dev, 1e-9);
 	EXPECT_EXIT(wavefunction_from_toml(toml("ri_mp2_nodf", "ri-mp2", ""), 0, std::filesystem::temp_directory_path() / "nos_ri_mp2_nodf_scf.log", std::cerr),
 		::testing::ExitedWithCode(ERROR_CHECK_EXIT_CODE), "df-basis");
-	EXPECT_EXIT(wavefunction_from_toml(toml("df_ccsd", "df-ccsd", "def2-svp-rifit"), 0, std::filesystem::temp_directory_path() / "nos_df_ccsd_scf.log", std::cerr),
+	//DF-CCSD itself is supported since the DF-CCSD patch; the (T) correction is still refused when fitted
+	EXPECT_EXIT(wavefunction_from_toml(toml("df_ccsd_t", "df-ccsd(t)", "def2-svp-rifit"), 0, std::filesystem::temp_directory_path() / "nos_df_ccsd_t_scf.log", std::cerr),
 		::testing::ExitedWithCode(ERROR_CHECK_EXIT_CODE), "needs density-fitted correlation");
 }
 
@@ -407,6 +408,27 @@ TEST(CcsdDensity, LocalAndRelaxedCcsdDensities)
 	EXPECT_GT(density_deviation(relaxed, canonical), 1e-5);
 }
 
+//DF-CCSD (ccsd_backend = "df", or method = "df-ccsd"): every correlation integral fitted, the default fitting basis DUSK's
+//AutoAux; its unrelaxed density is close to the exact-integral one but not equal (the fitting error), and a named df-basis
+//replaces the default
+TEST(CcsdDensity, FittedCcsdDensity)
+{
+	const WFN canonical = from_toml(water_toml("canonical", "ccsd", ""));
+	std::ostringstream log;
+	const WFN fitted = wavefunction_from_toml(water_toml("df_backend", "ccsd", "ccsd_backend = \"df\"\n"), 0, std::filesystem::temp_directory_path() / "nos_df_ccsd_scf.log", log);
+	EXPECT_NE(log.str().find("CCSD density (unrelaxed, Lambda equations), density-fitted with AutoAux"), std::string::npos) << log.str();
+	const double dev = density_deviation(fitted, canonical);
+	EXPECT_LT(dev, 1e-3);
+	EXPECT_GT(dev, 1e-9);
+	EXPECT_NEAR(fitted.get_total_energy(), canonical.get_total_energy(), 1e-3);
+	EXPECT_LT(density_deviation(from_toml(water_toml("df_method", "df-ccsd", "")), fitted), 1e-10);
+	std::ostringstream named_log;
+	const WFN named = wavefunction_from_toml(water_toml("df_named", "ccsd", "ccsd_backend = \"df\"\ndf-basis = \"def2-tzvp-rifit\"\n"), 0, std::filesystem::temp_directory_path() / "nos_df_ccsd_named_scf.log", named_log);
+	EXPECT_NE(named_log.str().find("density-fitted with def2-tzvp-rifit"), std::string::npos) << named_log.str();
+	EXPECT_LT(density_deviation(named, canonical), 1e-3);
+	EXPECT_GT(density_deviation(named, fitted), 1e-9);
+}
+
 //HI def2-SVP: DUSK's def2 ECP on iodine gives ORCA 6.1's RHF energy, its 28 core electrons are the atom's ECP core, and the
 //written fchk reads back as the same ECP wavefunction
 TEST(CcsdDensity, EcpCoresReachTheWavefunction)
@@ -429,7 +451,7 @@ TEST(CcsdDensity, EcpCoresReachTheWavefunction)
 	std::filesystem::remove_all(tmp);
 }
 
-//local CCSD needs a closed shell and is CCSD only; a relaxed density is for canonical CC
+//local CCSD needs a closed shell and is CCSD only; a relaxed density is for canonical CC; DF-CCSD is unrelaxed CCSD only
 TEST(CcsdDensityDeathTest, CorrelatedDensitiesDuskLacksAreRefused)
 {
 	const std::filesystem::path log = std::filesystem::temp_directory_path() / "nos_ccsd_refusals_scf.log";
@@ -439,4 +461,7 @@ TEST(CcsdDensityDeathTest, CorrelatedDensitiesDuskLacksAreRefused)
 	EXPECT_EXIT(wavefunction_from_toml(water_toml("mp5", "mp5", ""), 0, log, std::cerr), ::testing::ExitedWithCode(ERROR_CHECK_EXIT_CODE), "needs DUSK correlated densities");
 	EXPECT_EXIT(wavefunction_from_toml(water_toml("b2plyp", "b2plyp", ""), 0, log, std::cerr), ::testing::ExitedWithCode(ERROR_CHECK_EXIT_CODE), "double hybrid");
 	EXPECT_EXIT(wavefunction_from_toml(water_toml("mpw2plyp", "mpw2plyp", ""), 0, log, std::cerr), ::testing::ExitedWithCode(ERROR_CHECK_EXIT_CODE), "double hybrid");
+	EXPECT_EXIT(wavefunction_from_toml(water_toml("df_t", "ccsd(t)", "ccsd_backend = \"df\"\n"), 0, log, std::cerr), ::testing::ExitedWithCode(ERROR_CHECK_EXIT_CODE), "needs exact integrals");
+	EXPECT_EXIT(wavefunction_from_toml(water_toml("df_relaxed", "df-ccsd", "ccsd_density = \"relaxed\"\n"), 0, log, std::cerr), ::testing::ExitedWithCode(ERROR_CHECK_EXIT_CODE), "unrelaxed canonical density only");
+	EXPECT_EXIT(wavefunction_from_toml(water_toml("bad_backend", "ccsd", "ccsd_backend = \"cholesky\"\n"), 0, log, std::cerr), ::testing::ExitedWithCode(ERROR_CHECK_EXIT_CODE), "is not known");
 }
