@@ -16,6 +16,7 @@
 #include "core/wfn/wfn_dusk.h"
 #include "core/xcw/dusk_scf.h"
 #include <dusk/cc.hpp>
+#include <dusk/mp2.hpp>
 #undef I
 
 #include <algorithm>
@@ -212,4 +213,100 @@ TEST(CcDensityRoutes, UhfRelaxedCcsdAndTriples)
 	EXPECT_LT(deviation(t, spin_orbital_wfn("ch3", true, true)), rel_tol);
 	EXPECT_GT(deviation(ccsd, route_wfn("ch3", "ccsd", false)), 1e-5);
 	EXPECT_GT(deviation(t, ccsd), 1e-4);
+}
+
+//AH4: -occ with a double hybrid writes DUSK's relaxed double-hybrid density (dusk::double_hybrid, relaxed_density = true): water
+//B2PLYP/def2-SVP (frozen 1s, chemical core as -occ takes it) and the spin-component-scaled DSD-PBEP86 (c_os != c_ss), exact
+//integrals and with RI-MP2 (df-basis def2-svp-rifit); it integrates to N and differs from the Kohn-Sham density
+TEST(CcDensityRoutes, DoubleHybridRelaxedDensity)
+{
+	const dusk::Molecule mol = dusk::read_xyz(xyz_of("water"));
+	ivec Z;
+	std::vector<d3> pos;
+	for (const auto &a : mol.atoms)
+	{
+		Z.push_back(a.Z);
+		pos.push_back(a.position);
+	}
+	struct Case { std::string method, df; };
+	for (const Case &c : { Case{ "b2plyp", "" }, Case{ "dsd-pbep86", "" }, Case{ "b2plyp", "def2-svp-rifit" }, Case{ "dsd-pbep86", "def2-svp-rifit" } })
+	{
+		dusk::Input in = dusk_input(Z, pos, 0, 1, *BasisSetLibrary::get_basis_set("def2-svp"));
+		in.options.method = c.method;
+		in.options.reference = dusk::Reference::Restricted;
+		in.options.grid_level = 3;
+		in.options.verbosity = 0;
+		dusk::SCF scf = dusk::make_scf(in);
+		const dusk::Result r = scf.run();
+		ASSERT_TRUE(r.converged);
+		std::optional<bite::Basis> ri;
+		dusk::DoubleHybridOptions ho;
+		ho.frozen_core = 1;
+		ho.relaxed_density = true;
+		if (!c.df.empty()) ri.emplace(dusk::basis(in, dusk_basis(*BasisSetLibrary::get_basis_set(c.df), Z))), ho.aux_basis = &*ri;
+		const dusk::DoubleHybridResult dh = dusk::double_hybrid(scf, r, ho);
+		double n = 0.0;
+		for (int s = 0; s < 2; s++)
+			for (size_t i = 0; i < dh.D_relaxed[s].a.size(); i++) n += dh.D_relaxed[s].a[i] * scf.overlap().a[i];
+		EXPECT_NEAR(n, 10.0, 1e-8) << c.method;
+		tight_scf t{ in, std::move(scf), r };
+		const WFN expected = wfn_of_density(t, dh.D_relaxed);
+
+		const std::filesystem::path f = tmp_dir() / ("dh_" + c.method + (c.df.empty() ? "" : "_ri") + ".toml");
+		std::ofstream(f) << "[scf]\ninput = \"" << xyz_of("water").generic_string() << "\"\nmethod = \"" << c.method << "\"\nbasis = \"def2-svp\"\n"
+			<< (c.df.empty() ? "" : "df-basis = \"" + c.df + "\"\n");
+		std::ostringstream log;
+		const WFN got = wavefunction_from_toml(f, 0, tmp_dir() / "scf.log", log);
+		EXPECT_LT(deviation(got, expected), 1e-8) << c.method << " " << c.df;
+		EXPECT_NEAR(got.get_total_energy(), dh.e_total, 1e-8) << c.method;
+		//the correction is not negligible: the relaxed density is not the Kohn-Sham one
+		const std::array<dusk::Matrix, 2> ks{ r.wfn.D[0], r.wfn.D[1].a.empty() ? r.wfn.D[0] : r.wfn.D[1] };
+		EXPECT_GT(deviation(got, wfn_of_density(t, ks)), 1e-5) << c.method;
+	}
+}
+
+//AH4: the dipole NoSpherA2 sees. Quadrature of WFN::compute_dens (Cartesian grid, 0.1 bohr) of the -occ density minus that of the Kohn-Sham
+//density of the same SCF (nuclear cusps cancel in the difference) against DUSK's dipole difference of D_relaxed and D_KS
+//(dusk_cli method=b2plyp density=relaxed frozen_core=1 xyz=tests/ccsd_water/water.xyz basis=def2-svp grid=3: -0.79063652 au along z,
+//Kohn-Sham SCF dipole -0.80645796, difference +0.01582144); the electron count of both is the same. The settings match (grid level 3 =
+//dft_grid_max_angular 302, frozen core = chemical core 1, exact integrals); the quadrature box is what limits the agreement: +-7 bohr leaves 7e-7 au
+//(the diffuse tail of the density difference), +-10 bohr 3e-8 au (h = 0.1 and 0.05 agree to 1e-6). The earlier 5e-4 was only the tolerance
+TEST(CcDensityRoutes, DoubleHybridRelaxedDipole)
+{
+	const dusk::Molecule mol = dusk::read_xyz(xyz_of("water"));
+	ivec Z;
+	std::vector<d3> pos;
+	for (const auto &a : mol.atoms)
+	{
+		Z.push_back(a.Z);
+		pos.push_back(a.position);
+	}
+	dusk::Input in = dusk_input(Z, pos, 0, 1, *BasisSetLibrary::get_basis_set("def2-svp"));
+	in.options.method = "b2plyp";
+	in.options.grid_level = 3;
+	in.options.verbosity = 0;
+	dusk::SCF scf = dusk::make_scf(in);
+	const dusk::Result r = scf.run();
+	ASSERT_TRUE(r.converged);
+	tight_scf t{ in, std::move(scf), r };
+	const WFN ks = wfn_of_density(t, { r.wfn.D[0], r.wfn.D[0] });
+
+	const std::filesystem::path f = tmp_dir() / "dh_dipole.toml";
+	std::ofstream(f) << "[scf]\ninput = \"" << xyz_of("water").generic_string() << "\"\nmethod = \"b2plyp\"\nbasis = \"def2-svp\"\n";
+	std::ostringstream log;
+	const WFN got = wavefunction_from_toml(f, 0, tmp_dir() / "scf.log", log);
+	const double h = 0.1, box = 10.0;
+	double dmu = 0.0, dne = 0.0;
+	for (double x = -box + h / 2; x < box; x += h)
+		for (double y = -box + h / 2; y < box; y += h)
+			for (double z = -box + h / 2; z < box + 1.0; z += h)
+			{
+				const double drho = got.compute_dens(d3{ x, y, z }) - ks.compute_dens(d3{ x, y, z });
+				dne += drho;
+				dmu -= z * drho;
+			}
+	dmu *= h * h * h;
+	dne *= h * h * h;
+	EXPECT_NEAR(dne, 0.0, 1e-3);
+	EXPECT_NEAR(dmu, 0.01582144, 1e-6) << "electron count difference " << dne;
 }

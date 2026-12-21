@@ -95,10 +95,14 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 	if (fitted) m = m.substr(3);
 	//MP2 is the relaxed density, CCSD and CCSD(T) the unrelaxed (or relaxed) ones from the Lambda equations, MPn ORCA AutoCI's
 	//unrelaxed one, all on an RHF/UHF reference with exact integrals
-	const bool mpn = m == "mp3" || m == "mp4(sdq)" || m == "mp4", corr = m == "mp2" || m == "ccsd" || m == "ccsd(t)" || mpn;
-	//DUSK's SCF of a double hybrid converges its SCF part only; it has no density with the MP2 term
+	//A double hybrid (the names dusk::is_double_hybrid knows: b2plyp, b2gp-plyp, dsd-pbep86, pwpb95, ...) is the SCF of its SCF part
+	//plus DUSK's relaxed density of its MP2 term (dusk::double_hybrid: MP2 Lagrangian and Kohn-Sham Z-vector), exact integrals or RI-MP2
 	const auto double_hybrid = [](const std::string& name) { try { return dusk::is_double_hybrid(name); } catch (const std::exception&) { return false; } };
-	err_checkf(!double_hybrid(m), "-occ: method = \"" + method + "\" is a double hybrid; DUSK has no density with its MP2 part", log);
+	const bool dh = double_hybrid(m);
+	//with df-basis (or a ri-/df- name) the MP2 part of a double hybrid is RI-MP2 (DoubleHybridOptions::aux_basis); the SCF part stays exact
+	const bool ri_dh = dh && (fitted || !df.empty());
+	err_checkf(!ri_dh || !df.empty(), "-occ: method = \"" + method + "\" is a double hybrid with an RI-MP2 part and needs the auxiliary basis of the MP2 integrals as df-basis (e.g. def2-svp-rifit)", log);
+	const bool mpn = m == "mp3" || m == "mp4(sdq)" || m == "mp4", corr = m == "mp2" || m == "ccsd" || m == "ccsd(t)" || mpn || dh;
 	err_checkf(corr || !(m.starts_with("mp") || m.starts_with("ccsd") || m.starts_with("scs-") || m.starts_with("sos-") || m.starts_with("lccsd")),
 		"-occ: method = \"" + method + "\" needs DUSK correlated densities, not available yet; mp2, mp3, mp4(sdq), mp4, ccsd and ccsd(t) have them", log);
 	//determinant CI on the RHF orbitals, linear response on the closed-shell SCF of td_functional (cis and tdhf: HF)
@@ -112,7 +116,7 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 	//DF-CCSD (method df-ccsd/ri-ccsd or ccsd_backend = "df"): DUSK's df_correlation, every correlation integral fitted (df-basis, else
 	//DUSK's AutoAux), on the exact-integral RHF/UHF; its unrelaxed density from the Lambda equations
 	const bool df_cc = m == "ccsd" && (fitted || backend == "df");
-	err_checkf(!(corr || ci) || !fitted || ri_mp2 || df_cc, "-occ: method = \"" + method + "\" needs density-fitted correlation in DUSK, not available yet (only for mp2 and ccsd); " + m + " runs on exact integrals", log);
+	err_checkf(!(corr || ci) || !fitted || ri_mp2 || ri_dh || df_cc, "-occ: method = \"" + method + "\" needs density-fitted correlation in DUSK, not available yet (only for mp2 and ccsd); " + m + " runs on exact integrals", log);
 	err_checkf(backend == "exact" || backend == "df", "-occ: ccsd_backend = \"" + backend + "\" is not known; exact or df", log);
 	err_checkf(backend == "exact" || df_cc, "-occ: ccsd_backend = \"df\" is DF-CCSD; method = \"" + method + "\" needs exact integrals (ccsd_backend = \"exact\")", log);
 	const bool local = to_lower(take("scf.ccsd_local", "false")) != "false", relaxed = to_lower(take("scf.ccsd_density", "unrelaxed")) == "relaxed";
@@ -186,7 +190,7 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 			e.semilocal.clear();
 			for (int l = 0; l < static_cast<int>(ecp[c].potential.semilocal.size()); l++) e.semilocal.push_back(terms(ecp[c].potential.semilocal[l]));
 		}
-		in.options.method = (m == "rhf" || m == "uhf" || corr || ci) ? "hf" : td ? td_func : m;
+		in.options.method = (m == "rhf" || m == "uhf" || (corr && !dh) || ci) ? "hf" : td ? td_func : m;
 		in.options.reference = (m == "uhf" || mult != 1) ? dusk::Reference::Unrestricted : dusk::Reference::Restricted;
 		in.options.grid_level = max_angular <= 110 ? 1 : max_angular <= 194 ? 2 : max_angular <= 302 ? 3 : max_angular <= 434 ? 4 : 5;
 		in.options.threads = threads;
@@ -378,6 +382,18 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 			log << "\nCCSD density (unrelaxed, Lambda equations), density-fitted with " << (df.empty() ? std::string("AutoAux") : df) << " (" << c.naux << " functions)\n"
 				<< space << std::fixed << std::setprecision(10) << "  E(CCSD correlation) = " << c.e_ccsd << "  (" << c.iterations << " iterations)\n"
 				<< "  Lambda equations converged in " << c.iterations_lambda << " iterations\n";
+		}
+		else if (dh) {
+			dusk::DoubleHybridOptions ho;
+			ho.frozen_core = core;
+			ho.relaxed_density = true;
+			std::optional<bite::Basis> ri;
+			if (ri_dh) ri.emplace(dusk::basis(in, dusk_basis(*BasisSetLibrary::get_basis_set(df), Z))), ho.aux_basis = &*ri;
+			const dusk::DoubleHybridResult c = dusk::double_hybrid(scf, r, ho);
+			D = c.D_relaxed;
+			E = c.e_total;
+			log << "\nDouble-hybrid density (" << m << ", relaxed: MP2 Lagrangian and Kohn-Sham Z-vector), " << (ri_dh ? "RI-MP2 part with " + df : std::string("exact integrals")) << "\n" << space
+				<< std::fixed << std::setprecision(10) << "  E(SCF part) = " << c.e_scf << "\n  E(PT2) = " << c.e_pt2 << " (c_os " << c.c_os << ", c_ss " << c.c_ss << ")\n";
 		}
 		else if (m == "mp2") {
 			dusk::MP2Options mo;
