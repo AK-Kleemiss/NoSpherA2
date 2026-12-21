@@ -19,6 +19,8 @@
 #include <dusk/local.hpp>
 #include <dusk/df_corr.hpp>
 #include <dusk/autoaux.hpp>
+#include <dusk/opt.hpp>
+#include <dusk/hessian.hpp>
 
 //"key = value" lines, [table] headers, # comments and double-quoted strings: the part of TOML the -occ inputs use
 static std::map<std::string, std::string> read_toml(const std::filesystem::path& file, std::ostream& log) {
@@ -154,6 +156,17 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 	err_checkf(!td || (td_root >= 0 && td_root < td_roots), "-occ: td_root must be below td_roots", log);
 	err_checkf(td_solver == "auto" || td_solver == "dense" || td_solver == "davidson", "-occ: td_solver must be auto, dense or davidson", log);
 	err_checkf(!td_relaxed || !td_triplet, "-occ: td_relaxed needs a singlet root (td_triplet = false)", log);
+	//task = "opt" first minimises the SCF energy over the nuclear positions (dusk::optimize: RFO steps in redundant internals), "freq" adds the
+	//harmonic frequencies and RRHO thermochemistry of the final geometry (dusk/hessian.hpp, as pyscf.hessian.thermo); the density is the one there
+	const std::string task = to_lower(take("scf.task", "energy")), opt_conv = to_lower(take("scf.opt_convergence", "normal")), freq_method = to_lower(take("scf.freq_method", "auto"));
+	const bool optimise = task == "opt" || task == "opt+freq", freq = task == "freq" || task == "opt+freq";
+	const int opt_steps = integer("scf.opt_max_steps", "100");
+	const double freq_T = real("freq_temperature", take("scf.freq_temperature", "298.15"));
+	err_checkf(task == "energy" || optimise || freq, "-occ: task must be energy, opt, freq or opt+freq", log);
+	err_checkf(task == "energy" || (!corr && !ci && !td), "-occ: task = \"" + task + "\" needs the gradient of an SCF energy; " + m + " has none in DUSK", log);
+	err_checkf(opt_conv == "normal" || opt_conv == "tight" || opt_conv == "loose", "-occ: opt_convergence must be normal, tight or loose", log);
+	err_checkf(freq_method == "auto" || freq_method == "analytic" || freq_method == "fd", "-occ: freq_method must be auto, analytic or fd", log);
+	err_checkf(opt_steps > 0 && freq_T > 0, "-occ: opt_max_steps and freq_temperature must be positive", log);
 	//`guess = "sad"` switches the start from a previous cycle's .owf.fchk off
 	const std::string guess = to_lower(take("scf.guess", "auto"));
 	err_checkf(guess == "auto" || guess == "sad", "-occ: guess must be auto or sad", log);
@@ -163,7 +176,7 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 	err_checkf(keys.empty(), "-occ: key '" + (keys.empty() ? std::string() : keys.begin()->first) + "' of " + toml.string() + " is not read by the DUSK driver", log);
 	err_checkf(output.empty() || output == "fchk" || output == "molden" || output == "json", "-occ: output = \"" + output + "\" is not written; fchk, molden or json are", log);
 	try {
-		const dusk::Molecule mol = dusk::read_xyz(xyz, charge, mult);
+		dusk::Molecule mol = dusk::read_xyz(xyz, charge, mult);
 		ivec Z;
 		std::vector<d3> pos;
 		for (int a = 0; a < static_cast<int>(mol.atoms.size()); a++) {
@@ -203,7 +216,43 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 		}
 		std::ofstream out(scf_log);
 		out << "DUSK SCF of " << toml.string() << ": " << in.options.method << ", " << name << (in.options.jk == dusk::JKMethod::RI ? ", RI with " + df : "") << ", grid level " << in.options.grid_level << "\n";
+		std::filesystem::path stem = toml;
+		stem.replace_extension("");
+		const auto xyz_block = [&](const dusk::Molecule& g, const std::string& title) {
+			std::ostringstream s;
+			s << g.atoms.size() << "\n" << title << "\n" << std::fixed << std::setprecision(8);
+			for (int a = 0; a < static_cast<int>(g.atoms.size()); a++)
+				s << std::setw(3) << constants::atnr2letter(g.atoms[a].Z) << std::setw(16) << constants::bohr2ang(g.atoms[a].position[0]) << std::setw(16) << constants::bohr2ang(g.atoms[a].position[1]) << std::setw(16) << constants::bohr2ang(g.atoms[a].position[2]) << "\n";
+			return s.str();
+		};
+		//finite differences of gradients need the SCF converged far below the default, the analytic Hessian tight
+		if (freq) {
+			in.options.convergence = dusk::Convergence::tight();
+			if (freq_method == "fd") in.options.convergence.commutator = 1e-9, in.options.convergence.gradient = 1e-8, in.options.convergence.density_rms = 1e-10, in.options.convergence.density_max = 1e-9;
+		}
+		if (optimise) {
+			dusk::OptOptions oo;
+			if (opt_conv == "tight") oo.convergence = dusk::OptConvergence::tight();
+			if (opt_conv == "loose") oo.convergence = dusk::OptConvergence::loose();
+			oo.max_steps = opt_steps;
+			std::ofstream traj(stem.string() + ".opt_traj.xyz");
+			oo.on_step = [&](const dusk::OptStep& s) {
+				out << "opt step " << std::setw(3) << s.step << ": E = " << std::fixed << std::setprecision(10) << s.energy << std::scientific << std::setprecision(3) << "  dE = " << s.energy_change
+					<< "  grms = " << s.grms << "  gmax = " << s.gmax << "  drms = " << s.drms << "  dmax = " << s.dmax << (s.rejected ? "  rejected" : "") << std::defaultfloat << std::endl;
+				traj << xyz_block(s.molecule, "step " + std::to_string(s.step) + " E = " + std::to_string(s.energy)) << std::flush;
+			};
+			const dusk::OptResult o = dusk::optimize(in, oo);
+			const std::filesystem::path opt_xyz = stem.string() + ".opt.xyz";
+			std::ofstream(opt_xyz) << xyz_block(o.molecule, "NoSpherA2 -occ task=opt, " + in.options.method + "/" + name + ", E = " + std::to_string(o.energy) + (o.converged ? "" : " (not converged)"));
+			log << "\nGeometry optimisation (" << opt_conv << " criteria" << (o.cartesian ? ", partly in Cartesian coordinates" : "") << "): " << o.message << " after " << o.evaluations
+				<< " energy and gradient evaluations, E = " << std::fixed << std::setprecision(10) << o.energy << std::defaultfloat << "\n  final geometry in " << opt_xyz.filename().string() << ", every step in "
+				<< stem.filename().string() << ".opt_traj.xyz" << std::endl;
+			err_checkf(o.converged, "-occ: the geometry optimisation of " + toml.string() + " did not converge (" + o.message + "); the last geometry is in " + opt_xyz.string(), log);
+			for (int a = 0; a < static_cast<int>(mol.atoms.size()); a++) mol.atoms[a].position = in.positions[a] = o.molecule.atoms[a].position;
+			if (o.scf) in.start = o.scf->wfn;
+		}
 		dusk::SCF scf = dusk::make_scf(in);
+		if (in.start) scf.set_guess(*in.start);
 		scf.set_iteration_callback([&](const dusk::IterationInfo& i) {
 			out << std::setw(4) << i.iteration << std::fixed << std::setprecision(10) << std::setw(20) << i.energy << std::scientific << std::setprecision(3)
 				<< std::setw(12) << i.energy_change << std::setw(12) << i.commutator << (i.second_order ? " TRAH" : "") << std::defaultfloat << "\n";
@@ -212,7 +261,7 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 		//start the SCF instead of the SAD guess. Correlated, CI and TD outputs hold natural orbitals: not used.
 		const std::filesystem::path previous = toml.stem().string() + ".owf.fchk";
 		const int nel = scf.molecule().nelectrons(), nalpha = (nel + mult - 1) / 2, nbeta = nel - nalpha;  //ECP cores taken out
-		if (!corr && !ci && !td && guess != "sad" && fchk_fits_guess(previous, dusk_bite_basis(in), nalpha, nbeta, ivec(in.atomic_numbers.begin(), in.atomic_numbers.end()))) {
+		if (!corr && !ci && !td && !optimise && guess != "sad" && fchk_fits_guess(previous, dusk_bite_basis(in), nalpha, nbeta, ivec(in.atomic_numbers.begin(), in.atomic_numbers.end()))) {
 			scf.set_guess(dusk_guess_from_fchk(previous, dusk_bite_basis(in)));
 			out << "start guess: the orbitals of " << previous.string() << "\n";
 		}
@@ -220,6 +269,48 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 		out << (r.converged ? "converged" : "NOT converged") << " in " << r.iterations << " iterations, E = " << std::fixed << std::setprecision(10) << r.energy << std::endl;
 		err_checkf(r.converged, "-occ: the DUSK SCF of " + toml.string() + " did not converge in " + std::to_string(r.iterations) + " iterations", log);
 		const std::filesystem::path owf = toml.stem().string() + ".owf." + output;
+		if (freq) {
+			//analytic Hessian from this SCF where DUSK has one (RHF/UHF, LDA/GGA/hybrid RKS/UKS), central differences of gradients otherwise
+			dusk::HessianResult h;
+			bool analytic = freq_method != "fd";
+			if (analytic) {
+				try { h = dusk::hessian_analytic(scf, r); }
+				catch (const std::invalid_argument& e) {
+					err_checkf(freq_method == "auto", std::string("-occ: freq_method = \"analytic\": ") + e.what(), log);
+					analytic = false;
+				}
+			}
+			if (!analytic) {
+				dusk::Input at = in;
+				at.start = r.wfn;
+				h = dusk::hessian_fd(at);
+			}
+			const dusk::Frequencies f = dusk::frequencies(h.molecule, h.hessian);
+			dusk::ThermoOptions th;
+			th.temperature = freq_T;
+			const dusk::Thermo t = dusk::thermo(h.molecule, f, h.energy, th);
+			const int nv = static_cast<int>(f.frequencies.size()), na = static_cast<int>(h.molecule.atoms.size());
+			log << "\nHarmonic frequencies (" << (analytic ? "analytic Hessian" : "central differences of " + std::to_string(h.evaluations) + " gradients") << ", " << nv << " modes"
+				<< (f.linear ? ", linear" : "") << "), cm^-1 and reduced mass (amu):\n" << std::fixed;
+			for (int k = 0; k < nv; k++) log << "  mode " << std::setw(3) << k + 1 << std::setw(12) << std::setprecision(2) << f.frequencies[k] << std::setw(10) << std::setprecision(4) << f.reduced_masses[k] << (f.frequencies[k] < 0 ? "  imaginary" : "") << "\n";
+			if (f.imaginary > 0) log << "  " << f.imaginary << " imaginary frequenc" << (f.imaginary == 1 ? "y" : "ies") << ": not a minimum; left out of the thermochemistry\n";
+			log << std::setprecision(10) << "Thermochemistry (RRHO, ideal gas, " << std::setprecision(2) << t.temperature << " K, " << t.pressure / 1000 << " kPa, symmetry number " << t.symmetry_number << "), hartree:\n" << std::setprecision(10)
+				<< "  zero-point energy " << t.zpe << "\n  E0 + ZPE " << t.energy + t.zpe << "\n  U " << t.u << "\n  H " << t.h << "\n  T*S " << t.temperature * t.s << "\n  G " << t.g << std::defaultfloat << "\n";
+			//modes as Molden's [FREQ] / [FR-COORD] / [FR-NORM-COORD], which viewers animate
+			const std::filesystem::path fm = stem.string() + ".freq.molden";
+			std::ofstream mf(fm);
+			mf << "[Molden Format]\n[FREQ]\n" << std::fixed << std::setprecision(4);
+			for (int k = 0; k < nv; k++) mf << std::setw(12) << f.frequencies[k] << "\n";
+			mf << "[FR-COORD]\n" << std::setprecision(8);
+			for (int a = 0; a < na; a++) mf << constants::atnr2letter(h.molecule.atoms[a].Z) << std::setw(16) << h.molecule.atoms[a].position[0] << std::setw(16) << h.molecule.atoms[a].position[1] << std::setw(16) << h.molecule.atoms[a].position[2] << "\n";
+			mf << "[FR-NORM-COORD]\n";
+			for (int k = 0; k < nv; k++) {
+				mf << "vibration " << k + 1 << "\n";
+				for (int a = 0; a < na; a++) mf << std::setw(14) << f.modes(3 * a, k) << std::setw(14) << f.modes(3 * a + 1, k) << std::setw(14) << f.modes(3 * a + 2, k) << "\n";
+			}
+			err_checkf(mf.good(), "-occ: could not write " + fm.string(), log);
+			log << "  normal modes in " << fm.filename().string() << std::endl;
+		}
 		if (!corr && !ci && !td) {
 			WFN wavy = wfn_from_dusk(r, in);
 			if (output == "fchk") {
