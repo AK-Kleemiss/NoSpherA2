@@ -144,7 +144,10 @@ to the scattering factors like any other wavefunction, and `output = "fchk"` wri
 in the `df-basis` or, without one, DUSK's AutoAux; unrelaxed and canonical only, RHF or UHF, the SCF exact.
 Double hybrids (`b2plyp`, `b2gp-plyp`, `mpw2plyp`, `dsd-pbep86`, `pwpb95`, ...) give DUSK's relaxed double-hybrid density
 (MP2 Lagrangian and Kohn-Sham Z-vector, RKS or UKS) and the double-hybrid energy; with a `df-basis` (or a `ri-`/`df-` name,
-which then needs one) the MP2 part is RI-MP2, the SCF part stays exact.
+which then needs one) the MP2 part is RI-MP2, the SCF part stays exact; plain `"mp2"` stays canonical with a `df-basis`
+(as in ORCA), and the log of both names the MP2 part (`MP2 part: RI, fitting basis <name>` or `MP2 part: canonical`).
+A double hybrid's default frozen core is DUSK's chemical core (as `dusk_cli` and PySCF), not the table below: its energies differ
+for Li/Be, Na/Mg, Sc-Zn, Y-Cd and ECP atoms.
 SCS/SOS-MP2, local CCSD on an open shell and the other density-fitted correlation (`df-`/`ri-` prefixes of CC(T) and MPn,
 DF-CCSD relaxed or local) are refused; for the other correlated methods a `df-basis` is ignored. The CCSD(T) density and every relaxed CC density take
 DUSK's full spin-orbital equations, which need two (2 nmo)^4 arrays (25 GB at nmo = 100).
@@ -159,7 +162,7 @@ electrons are the atoms' ECP cores in the wavefunction, as `-ECP 1` declares the
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `ccsd_frozen_core` | `-1` | `-1` chemical core (1s for Li-Ne, [Ne] for Na-Ar, [Ar]3d beyond) less the orbitals an ECP replaces, `0` all electrons, `n` the n lowest occupied per spin. At least one occupied orbital stays correlated. |
+| `ccsd_frozen_core` | `-1` | `-1` chemical core (1s for Li-Ne, [Ne] for Na-Ar, [Ar]3d beyond; double hybrids: DUSK's) less the orbitals an ECP replaces, `0` all electrons, `n` the n lowest occupied per spin. At least one occupied orbital stays correlated. |
 | `ccsd_backend` | `exact` | `df`: DF-CCSD (`method = "ccsd"`), as `"df-ccsd"`. |
 | `ccsd_max_memory_gb` | | read and ignored. |
 | `ccsd_tol` | DUSK's `1e-10` | CCSD and Lambda convergence: largest element of the amplitude residual. |

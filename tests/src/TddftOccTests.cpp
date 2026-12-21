@@ -449,6 +449,7 @@ TEST(TddftOccTests, RelaxedKeySelectsTheZVectorDensity)
 
 //-occ on the doublet methyl radical (CIS on UHF, unrelaxed and Z-vector relaxed): the wavefunction the route returns (what the HAR
 //density is built from) holds the TOTAL excited-state density D0 + dD of the .td_dens file to 1e-8 and the electron counts per spin,
+//the file reads back beside the molden with both spins' orbitals and occupations,
 //and its spin density is that of an independent DUSK run (5e-5: the toml's SCF convergence against the test's tight one)
 TEST(TddftOccTests, OpenShellOccRouteHoldsTheTotalAndSpinDensity)
 {
@@ -479,18 +480,18 @@ TEST(TddftOccTests, OpenShellOccRouteHoldsTheTotalAndSpinDensity)
 			}
 		EXPECT_NEAR(na, w.r.wfn.nalpha, 1e-8);
 		EXPECT_NEAR(nb, w.r.wfn.nbeta, 1e-8);
-		//D0 + dD of the side file
-		std::ifstream in(dir / "m.td_dens", std::ios::binary);
-		in.seekg(8 + 3 * 4 + 4 * 8);
-		std::vector<vec> mats(4, vec(nbf * nbf));
-		for (auto& m : mats) in.read(reinterpret_cast<char*>(m.data()), static_cast<std::streamsize>(m.size() * sizeof(double)));
-		ASSERT_TRUE(in.good());
+		//D0 + dD of the side file, read back beside the molden: both spins' orbitals and occupations
+		TdDensity t;
+		std::ostringstream llog;
+		ASSERT_TRUE(load_td_density(WFN(dir / "m.molden"), t, llog)) << llog.str();
+		ASSERT_EQ(static_cast<int>(t.Cb.extent(0)), nbf);
+		for (int k = 0; k < 2 * nmo; k++) EXPECT_NEAR(t.occ[k], wave.get_MO_occ(k), 1e-10) << k;
 		const dMatrix2 dm = wave.get_dm();
 		double dtot = 0, dside = 0, dspin = 0, dtot_ref = 0;
 		for (int i = 0; i < nbf * nbf; i++) {
 			const double tot = Da[i] + Db[i];
 			dtot = std::max(dtot, std::abs(tot - dm.data()[i]));
-			dside = std::max(dside, std::abs(tot - (mats[3][i] + mats[2][i])));
+			dside = std::max(dside, std::abs(tot - (t.D0.data()[i] + t.dD.data()[i])));
 			const double spin_ref = (w.r.wfn.D[0].a[i] + dd[0].a[i]) - (w.r.wfn.D[1].a[i] + dd[1].a[i]);
 			dspin = std::max(dspin, std::abs(Da[i] - Db[i] - spin_ref));
 			dtot_ref = std::max(dtot_ref, std::abs(tot - (w.r.wfn.D[0].a[i] + dd[0].a[i] + w.r.wfn.D[1].a[i] + dd[1].a[i])));

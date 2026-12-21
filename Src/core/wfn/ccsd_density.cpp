@@ -317,6 +317,9 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 			t.omega = st.energy;
 			t.mu = { st.transition_dipole[0], st.transition_dipole[1], st.transition_dipole[2] };
 			t.C = reshape<dMatrix2>(nat.wfn.C[0].a, Shape2D(n, n));
+			if (r.wfn.unrestricted) t.Cb = reshape<dMatrix2>(nat.wfn.C[1].a, Shape2D(n, n));
+			t.occ = occupations[0];
+			if (r.wfn.unrestricted) t.occ.insert(t.occ.end(), occupations[1].begin(), occupations[1].end());
 			t.T = t.dD = dMatrix2(n, n);
 			t.D0 = reshape<dMatrix2>(r.wfn.total_density().a, Shape2D(n, n));
 			//T is the alpha + beta sum: the total transition density of a singlet or an open-shell reference; a closed-shell triplet's parts cancel
@@ -334,9 +337,10 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 			return wfn_from_dusk(nat, in, &occupations);
 		}
 		//chemical core (1s for Li-Ne, [Ne] for Na-Ar, [Ar]3d beyond) less the orbitals an ECP replaces, at least one occupied
-		//orbital correlated
+		//orbital correlated; double hybrids take DUSK's (pyscf's) chemical core, as dusk_cli does
 		int core = frozen;
-		if (core < 0) {
+		if (core < 0 && dh) core = dusk::chemical_core(scf.molecule());
+		else if (core < 0) {
 			core = 0;
 			for (int a = 0; a < static_cast<int>(Z.size()); a++)
 				core += std::max(0, (Z[a] >= 21 ? 9 : Z[a] >= 11 ? 5 : Z[a] >= 3 ? 1 : 0) - (in.ecp.count(Z[a]) ? in.ecp.at(Z[a]).ncore / 2 : 0));
@@ -392,7 +396,8 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 			const dusk::DoubleHybridResult c = dusk::double_hybrid(scf, r, ho);
 			D = c.D_relaxed;
 			E = c.e_total;
-			log << "\nDouble-hybrid density (" << m << ", relaxed: MP2 Lagrangian and Kohn-Sham Z-vector), " << (ri_dh ? "RI-MP2 part with " + df : std::string("exact integrals")) << "\n" << space
+			log << "\nDouble-hybrid density (" << m << ", relaxed: MP2 Lagrangian and Kohn-Sham Z-vector), " << (ri_dh ? "RI-MP2 part with " + df : std::string("exact integrals")) << "\n"
+				<< "  MP2 part: " << (ri_dh ? "RI, fitting basis " + df : std::string("canonical")) << "\n" << space
 				<< std::fixed << std::setprecision(10) << "  E(SCF part) = " << c.e_scf << "\n  E(PT2) = " << c.e_pt2 << " (c_os " << c.c_os << ", c_ss " << c.c_ss << ")\n";
 		}
 		else if (m == "mp2") {
@@ -404,7 +409,8 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 			const dusk::MP2Result c = dusk::mp2(scf, r, mo);
 			D = c.D_relaxed;
 			E = c.e_total;
-			log << "\nMP2 density (relaxed, Z-vector), " << (ri_mp2 ? "RI-MP2 with " + df + " (exact-integral SCF and Z-vector)" : std::string("exact integrals")) << "\n" << space << std::fixed << std::setprecision(10) << "  E(MP2 correlation) = " << c.e_corr << "\n";
+			log << "\nMP2 density (relaxed, Z-vector), " << (ri_mp2 ? "RI-MP2 with " + df + " (exact-integral SCF and Z-vector)" : std::string("exact integrals")) << "\n"
+				<< "  MP2 part: " << (ri_mp2 ? "RI, fitting basis " + df : std::string("canonical")) << "\n" << space << std::fixed << std::setprecision(10) << "  E(MP2 correlation) = " << c.e_corr << "\n";
 		}
 		else {
 			dusk::CCOptions co;

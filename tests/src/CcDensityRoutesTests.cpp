@@ -216,7 +216,7 @@ TEST(CcDensityRoutes, UhfRelaxedCcsdAndTriples)
 }
 
 //AH4: -occ with a double hybrid writes DUSK's relaxed double-hybrid density (dusk::double_hybrid, relaxed_density = true): water
-//B2PLYP/def2-SVP (frozen 1s, chemical core as -occ takes it) and the spin-component-scaled DSD-PBEP86 (c_os != c_ss), exact
+//B2PLYP/def2-SVP (frozen 1s, DUSK's chemical core) and the spin-component-scaled DSD-PBEP86 (c_os != c_ss), exact
 //integrals and with RI-MP2 (df-basis def2-svp-rifit); it integrates to N and differs from the Kohn-Sham density
 TEST(CcDensityRoutes, DoubleHybridRelaxedDensity)
 {
@@ -309,4 +309,40 @@ TEST(CcDensityRoutes, DoubleHybridRelaxedDipole)
 	dne *= h * h * h;
 	EXPECT_NEAR(dne, 0.0, 1e-3);
 	EXPECT_NEAR(dmu, 0.01582144, 1e-6) << "electron count difference " << dne;
+}
+
+//The double hybrid's frozen core is DUSK's chemical core (dusk_cli's and pyscf's): none for Li in LiH, where -occ's own table
+//freezes Li 1s; energy and density are those of dusk::double_hybrid with its default frozen_core
+TEST(CcDensityRoutes, DoubleHybridTakesDusksChemicalCore)
+{
+	const std::filesystem::path xyz = nos_test_repo_root() / "tests" / "ci_occ" / "lih.xyz";
+	const dusk::Molecule mol = dusk::read_xyz(xyz);
+	ivec Z;
+	std::vector<d3> pos;
+	for (int a = 0; a < static_cast<int>(mol.atoms.size()); a++)
+	{
+		Z.push_back(mol.atoms[a].Z);
+		pos.push_back(mol.atoms[a].position);
+	}
+	dusk::Input in = dusk_input(Z, pos, 0, 1, *BasisSetLibrary::get_basis_set("def2-svp"));
+	in.options.method = "b2plyp";
+	in.options.grid_level = 3;
+	in.options.verbosity = 0;
+	dusk::SCF scf = dusk::make_scf(in);
+	const dusk::Result r = scf.run();
+	ASSERT_TRUE(r.converged);
+	dusk::DoubleHybridOptions ho;
+	ho.relaxed_density = true;
+	const dusk::DoubleHybridResult dh = dusk::double_hybrid(scf, r, ho);
+	EXPECT_EQ(dh.frozen_core, 0);
+	tight_scf t{ in, std::move(scf), r };
+	const WFN expected = wfn_of_density(t, dh.D_relaxed);
+	const std::filesystem::path f = tmp_dir() / "dh_lih.toml";
+	std::ofstream(f) << "[scf]\ninput = \"" << xyz.generic_string() << "\"\nmethod = \"b2plyp\"\nbasis = \"def2-svp\"\n";
+	std::ostringstream log;
+	const WFN got = wavefunction_from_toml(f, 0, tmp_dir() / "scf.log", log);
+	EXPECT_NE(log.str().find("frozen core: 0 orbitals"), std::string::npos) << log.str();
+	EXPECT_NE(log.str().find("MP2 part: canonical"), std::string::npos) << log.str();
+	EXPECT_NEAR(got.get_total_energy(), dh.e_total, 1e-8);
+	EXPECT_LT(deviation(got, expected), 1e-8);
 }

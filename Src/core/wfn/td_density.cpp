@@ -4,8 +4,8 @@
 #include "dense_la.h"
 #include <cstring>
 
-//02: row-major matrices (01 was occ's column-major)
-static const char td_magic[8] = { 'N', 'O', 'S', 'T', 'D', 'D', '0', '2' };
+//03: spin count, beta natural orbitals and occupations (02 had neither, 01 was occ's column-major)
+static const char td_magic[8] = { 'N', 'O', 'S', 'T', 'D', 'D', '0', '3' };
 
 //C^-1, false if C is singular
 static bool inverse(const dMatrix2& C, dMatrix2& Xm) {
@@ -25,13 +25,14 @@ dMatrix2 TdDensity::mo(const dMatrix2& M_ao) const {
 
 bool write_td_density(const std::filesystem::path& path, const TdDensity& t) {
 	std::ofstream o(path, std::ios::binary);
-	const int32_t head[3] = { static_cast<int32_t>(t.C.extent(0)), static_cast<int32_t>(t.C.extent(1)), t.root };
+	const int32_t head[3] = { static_cast<int32_t>(t.C.extent(0)), t.Cb.size() ? 2 : 1, t.root };
 	const double val[4] = { t.omega, t.mu[0], t.mu[1], t.mu[2] };
 	o.write(td_magic, 8);
 	o.write(reinterpret_cast<const char*>(head), sizeof(head));
 	o.write(reinterpret_cast<const char*>(val), sizeof(val));
-	for (const dMatrix2* m : { &t.C, &t.T, &t.dD, &t.D0 }) o.write(reinterpret_cast<const char*>(m->data()), static_cast<std::streamsize>(m->size() * sizeof(double)));
-	return bool(o);
+	for (const dMatrix2* m : { &t.C, &t.T, &t.dD, &t.D0, &t.Cb }) o.write(reinterpret_cast<const char*>(m->data()), static_cast<std::streamsize>(m->size() * sizeof(double)));
+	o.write(reinterpret_cast<const char*>(t.occ.data()), static_cast<std::streamsize>(t.occ.size() * sizeof(double)));
+	return bool(o) && t.occ.size() == size_t(head[1]) * head[0];
 }
 
 bool load_td_density(const WFN& wave, TdDensity& t, std::ostream& log) {
@@ -47,24 +48,34 @@ bool load_td_density(const WFN& wave, TdDensity& t, std::ostream& log) {
 	double val[4];
 	if (!in.read(magic, 8) || std::memcmp(magic, td_magic, 8) != 0 || !in.read(reinterpret_cast<char*>(head), sizeof(head)) || !in.read(reinterpret_cast<char*>(val), sizeof(val)))
 		return refuse("missing or not a transition-density file of this build");
-	if (head[0] <= 0 || head[1] != wave.get_nmo() || head[0] != head[1]) return refuse(std::to_string(head[1]) + " orbitals, the wavefunction has " + std::to_string(wave.get_nmo()));
-	for (dMatrix2* m : { &t.C, &t.T, &t.dD, &t.D0 }) {
-		*m = dMatrix2(head[0], head[0]);
+	const int n = head[0], ns = head[1];
+	if (n <= 0 || (ns != 1 && ns != 2) || ns * n != wave.get_nmo()) return refuse(std::to_string(ns * n) + " orbitals, the wavefunction has " + std::to_string(wave.get_nmo()));
+	t.Cb = dMatrix2();
+	for (dMatrix2* m : { &t.C, &t.T, &t.dD, &t.D0, &t.Cb }) {
+		if (m == &t.Cb && ns == 1) break;
+		*m = dMatrix2(n, n);
 		if (!in.read(reinterpret_cast<char*>(m->data()), static_cast<std::streamsize>(m->size() * sizeof(double)))) return refuse("truncated");
 	}
+	t.occ = vec(ns * n);
+	if (!in.read(reinterpret_cast<char*>(t.occ.data()), static_cast<std::streamsize>(t.occ.size() * sizeof(double)))) return refuse("truncated");
 	t.root = head[2];
 	t.omega = val[0];
 	t.mu = { val[1], val[2], val[3] };
 	t.source = side;
-	dMatrix2 P = t.D0;
-	for (int i = 0; i < (int)P.size(); i++) P.data()[i] += t.dD.data()[i];
-	dMatrix2 Xm;
-	if (!inverse(t.C, Xm)) return refuse("the natural orbitals are singular");
-	const dMatrix2 N = la::mm(Xm, la::mm(P, Xm, false, true));
 	double dev = 0.0;
-	for (int p = 0; p < head[0]; p++)
-		for (int q = 0; q < head[0]; q++) dev = std::max(dev, std::abs(N(p, q) - (p == q ? wave.get_MO_occ(p) : 0.0)));
-	if (dev > 1e-6) return refuse("D0 + dD differs from the orbital occupations by " + std::to_string(dev) + ": not the density of these orbitals");
+	for (int i = 0; i < ns * n; i++) dev = std::max(dev, std::abs(t.occ[i] - wave.get_MO_occ(i)));
+	if (dev > 1e-6) return refuse("its occupations differ from the wavefunction's by " + std::to_string(dev));
+	//D0 + dD = sum_s C_s diag(occ_s) C_s^T
+	for (int i = 0; i < n; i++)
+		for (int j = 0; j < n; j++) {
+			double P = t.D0(i, j) + t.dD(i, j);
+			for (int s = 0; s < ns; s++) {
+				const dMatrix2& C = s == 0 ? t.C : t.Cb;
+				for (int k = 0; k < n; k++) P -= t.occ[s * n + k] * C(i, k) * C(j, k);
+			}
+			dev = std::max(dev, std::abs(P));
+		}
+	if (dev > 1e-6) return refuse("D0 + dD differs from the orbitals' density by " + std::to_string(dev) + ": not the density of these orbitals");
 	return true;
 }
 
