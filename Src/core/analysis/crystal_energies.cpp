@@ -438,7 +438,8 @@ namespace crystal_energies {
 		err_checkf(out.good(), "Could not write " + J.output.string(), std::cout);
 		write_table(pairs, J.structures, D, out, radius);
 		write_table(pairs, J.structures, D, std::cout, radius);
-		const std::filesystem::path json = std::filesystem::path(J.output).replace_extension(".json");
+		//an output that is itself .json keeps the table: the pairs go beside it
+		const std::filesystem::path json = std::filesystem::path(J.output).replace_extension(J.output.extension() == ".json" ? ".pairs.json" : ".json");
 		write_json(pairs, J.structures, D, json, radius, opt);
 		std::cout << "Wrote " << J.output.string() << " and " << json.string() << std::endl;
 		return 0;
