@@ -186,7 +186,7 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 	err_checkf(solvent.empty() || solvent_model == "cpcm" || solvent_model == "iefpcm" || solvent_model == "cosmo", "-occ: solvent_model must be cpcm, iefpcm or cosmo", log);
 	err_checkf(solvent.empty() || !(corr || ci), "-occ: solvent: DUSK's correlated and CI densities do not carry the reaction field; method = \"" + method + "\" runs without it", log);
 	err_checkf(rel == "none" || rel == "x2c", "-occ: relativistic must be none or x2c", log);
-	err_checkf(rel == "none" || task == "energy", "-occ: relativistic = \"x2c\" has no nuclear gradient in DUSK; task must be energy", log);
+	err_checkf(rel == "none" || !freq || freq_method != "analytic", "-occ: relativistic = \"x2c\" has no analytic Hessian in DUSK; freq_method = \"fd\" or \"auto\"", log);
 	err_checkf(jk == "auto" || cosx, "-occ: jk must be auto or cosx", log);
 	err_checkf(!cosx || !(corr || ci || td), "-occ: jk = \"cosx\" is semi-numerical exchange for the SCF of HF and hybrid functionals; method = \"" + method + "\" needs exact exchange", log);
 	err_checkf(!cosx_grid_given || cosx, "-occ: cosx_grid needs jk = \"cosx\"", log);
@@ -281,9 +281,11 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 			return s.str();
 		};
 		//finite differences of gradients need the SCF converged far below the default, the analytic Hessian tight
+		const auto fd_convergence = [](dusk::Convergence& c) { c.commutator = 1e-9, c.gradient = 1e-8, c.density_rms = 1e-10, c.density_max = 1e-9; };
+		const bool fd_known = freq_method == "fd" || cosx || !solvent.empty() || rel == "x2c";
 		if (freq) {
 			in.options.convergence = dusk::Convergence::tight();
-			if (freq_method == "fd") in.options.convergence.commutator = 1e-9, in.options.convergence.gradient = 1e-8, in.options.convergence.density_rms = 1e-10, in.options.convergence.density_max = 1e-9;
+			if (fd_known) fd_convergence(in.options.convergence);
 		}
 		//D3 is added to the energy and gradient the optimiser and the Hessian see
 		dusk::EnergyGradientFunction add;
@@ -351,7 +353,7 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 		if (freq) {
 			//analytic Hessian from this SCF where DUSK has one (RHF/UHF, LDA/GGA/hybrid RKS/UKS), central differences of gradients otherwise
 			dusk::HessianResult h;
-			bool analytic = freq_method != "fd" && !cosx;
+			bool analytic = !fd_known;
 			if (analytic) {
 				try { h = dusk::hessian_analytic(scf, r); }
 				catch (const std::invalid_argument& e) {
@@ -362,6 +364,7 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 			if (!analytic) {
 				dusk::Input at = in;
 				at.start = r.wfn;
+				fd_convergence(at.options.convergence);
 				h = dusk::hessian_fd_scf(dusk::molecule(at), scf_at(at), {}, add);
 			}
 			else if (add) {
