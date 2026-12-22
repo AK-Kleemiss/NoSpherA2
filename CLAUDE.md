@@ -245,6 +245,7 @@ code outside the target writes `core/<folder>/<file>`. The root keeps the CLI fr
   from DUSK's D4 (`dusk/d4.hpp`, `-d4 <functional>`) and its polarisation from DUSK's CE polarisabilities (`dusk/ce.hpp`)
   in the field of the fitted density (`aux_density::field_at`); DUSK's in-process electric fields
   (`dusk/perturbation.hpp`) are not used by `-polarizabilities` yet.
+- One instruction set for all three: `cmake/NoSpherA2Avx.cmake` chooses it (`NOS_AVX`, `NOS_AVX2`), DUSK takes the directory's flags and BITE is forced to `BITE_ARCH portable` (its own default, `x86-64-v3`, put AVX2 into the SSE4.2 build). Never set `BITE_ARCH` to `x86-64-v3` or `native` in a build that is handed out.
 - Most dependencies are linked statically. The runtime files beside packaged executables are the OpenMP runtime
   (`libiomp5md.dll` with MKL on Windows, which BITE shares) and the GPU libraries; there is no TBB to ship.
 - DUSK has no GPU Fock build of its own. In GPU builds the XCW SCF hands DUSK a J/K builder (`SCF::set_jk_builder`, `dusk_solver::use_device_jk` in `Src/core/xcw/dusk_scf.cpp`) that contracts the four-centre integrals the device holds (`eri_gpu_*`, packed by `packed_eri` in `Src/core/xcw/eri_jk.cpp`) for conventional Hartree-Fock; density fitting, other methods, `-no_gpu`, `-no_gpu_itensor`, `-tune NOSPHERA2_XCW_GPU_JK=0`, no device or integrals over `memory_mb`/device memory keep DUSK's own builder. SCF.log names the builder that ran (`XCW J/K builder:`).

@@ -80,6 +80,10 @@ if(WIN32 AND CMAKE_CXX_COMPILER_ARCHITECTURE_ID STREQUAL "x64")
     endif()
 endif()
 
+#dusk takes the flags above from this directory; bite adds -march=x86-64-v3 (AVX2, FMA, BMI) on every x86-64 build by
+#default, which a host without AVX2 cannot run. portable leaves bite the flags above too, the ISA isa_check.c checks
+set(BITE_ARCH portable CACHE STRING "Target arch: portable | x86-64-v3 | native" FORCE)
+
 #Start-up refusal on a CPU without the instruction set chosen above (app/isa_check.c), where it is
 #actually applied. Its own code must run on any x86-64: no SSE3+, no LTO, no C++ precompiled header.
 #DLL for a library, which must fail its load instead of exiting the host.
