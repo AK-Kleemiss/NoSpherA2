@@ -1,0 +1,375 @@
+//-occ's SCF tasks and options on DUSK: task = opt / freq / opt+freq, dispersion (D3, D4), the implicit solvent, X2C and COSX.
+//Water HF/STO-3G against the literature minimum (r(OH) 0.989 A, HOH 100.0 deg, -74.965901 Eh) and harmonic frequencies (2170,
+//4140, 4391 cm^-1, CCCBDB); analytic Hessians against central differences of gradients; dispersion energies against DUSK's own
+//D3/D4 at the same geometry; and every refusal the keys bring.
+#include "pch.h"
+#include <gtest/gtest.h>
+
+#include "core/wfn/ccsd_density.h"
+#include "core/base/convenience.h"
+#include "core/wfn/wfn_class.h"
+#include <dusk/d3.hpp>
+#include <dusk/d4.hpp>
+#include <dusk/solvent.hpp>
+#include <dusk/scf.hpp>
+#undef I
+
+#include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <iomanip>
+#include <iostream>
+#include <sstream>
+#include <string>
+
+namespace
+{
+	std::filesystem::path tmp_dir()
+	{
+		const std::filesystem::path d = std::filesystem::temp_directory_path() / ("nos_occ_task_" + std::string(::testing::UnitTest::GetInstance()->current_test_info()->name()));
+		std::filesystem::create_directories(d);
+		return d;
+	}
+
+	std::filesystem::path water_xyz() { return nos_test_repo_root() / "tests" / "ccsd_water" / "water.xyz"; }
+
+	std::filesystem::path toml(const std::string& stem, const std::string& method, const std::string& basis, const std::string& extra, const std::filesystem::path& xyz = water_xyz())
+	{
+		const std::filesystem::path f = tmp_dir() / (stem + ".toml");
+		std::ofstream(f) << "[scf]\ninput = \"" << xyz.generic_string() << "\"\nmethod = \"" << method << "\"\nbasis = \"" << basis << "\"\n" << extra;
+		return f;
+	}
+
+	std::string read_text(const std::filesystem::path& f)
+	{
+		std::ifstream in(f);
+		std::stringstream s;
+		s << in.rdbuf();
+		return s.str();
+	}
+
+	struct run
+	{
+		WFN wfn;
+		std::string log, scf_log;
+	};
+
+	run occ(const std::filesystem::path& f)
+	{
+		std::ostringstream log;
+		const std::filesystem::path s = tmp_dir() / (f.stem().string() + "_scf.log");
+		WFN w = wavefunction_from_toml(f, 0, s, log);
+		return { std::move(w), log.str(), read_text(s) };
+	}
+
+	double number_after(const std::string& text, const std::string& key)
+	{
+		const size_t at = text.find(key);
+		if (at == std::string::npos) return NAN;
+		return std::stod(text.substr(at + key.size()));
+	}
+
+	//the "mode k freq mass" lines of the frequency block
+	vec frequencies(const std::string& log)
+	{
+		vec f;
+		std::istringstream in(log);
+		std::string line, w;
+		while (std::getline(in, line)) {
+			std::istringstream s(line);
+			int k;
+			double v;
+			if (s >> w && w == "mode" && s >> k >> v) f.push_back(v);
+		}
+		return f;
+	}
+
+	struct water_geometry
+	{
+		double r1, r2, angle;
+	};
+
+	//the three atoms of an xyz file (angstrom), O first
+	water_geometry geometry_of(const std::filesystem::path& xyz)
+	{
+		std::ifstream in(xyz);
+		int n;
+		std::string title, e;
+		in >> n;
+		std::getline(in, title);
+		std::getline(in, title);
+		d3 p[3];
+		for (int a = 0; a < 3; a++) in >> e >> p[a][0] >> p[a][1] >> p[a][2];
+		d3 u, v;
+		for (int x = 0; x < 3; x++) u[x] = p[1][x] - p[0][x], v[x] = p[2][x] - p[0][x];
+		const double r1 = std::sqrt(u[0] * u[0] + u[1] * u[1] + u[2] * u[2]), r2 = std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+		return { r1, r2, std::acos((u[0] * v[0] + u[1] * v[1] + u[2] * v[2]) / (r1 * r2)) * 180.0 / constants::PI };
+	}
+
+	int frames(const std::filesystem::path& xyz)
+	{
+		std::ifstream in(xyz);
+		std::string line;
+		int n = 0;
+		while (std::getline(in, line))
+			if (line == "3") n++;
+		return n;
+	}
+
+	constexpr double cm_per_hartree = 219474.6313705;
+	const vec hf_sto3g_water_freq = { 2170.0, 4140.0, 4391.0 };
+}
+
+//task = "opt" reaches the HF/STO-3G minimum of water, writes it and every step, and the wavefunction is the one there
+TEST(OccTaskTests, OptReachesTheHfSto3gMinimumOfWater)
+{
+	const run r = occ(toml("opt", "hf", "sto-3g", "task = \"opt\"\nopt_convergence = \"tight\"\n"));
+	const std::filesystem::path xyz = tmp_dir() / "opt.opt.xyz", traj = tmp_dir() / "opt.opt_traj.xyz";
+	ASSERT_TRUE(std::filesystem::exists(xyz)) << r.log;
+	EXPECT_NE(r.log.find("Geometry optimisation (tight criteria)"), std::string::npos) << r.log;
+	EXPECT_NE(r.scf_log.find("opt step "), std::string::npos);
+	EXPECT_GE(frames(traj), 2);
+	const water_geometry g = geometry_of(xyz);
+	EXPECT_NEAR(g.r1, 0.989, 2e-3);
+	EXPECT_NEAR(g.r2, g.r1, 1e-4);
+	EXPECT_NEAR(g.angle, 100.0, 0.3);
+	EXPECT_NEAR(r.wfn.get_total_energy(), -74.965901, 2e-5);
+	std::ifstream in(xyz);
+	int n;
+	std::string title, e;
+	in >> n;
+	std::getline(in, title);
+	std::getline(in, title);
+	for (int a = 0; a < 3; a++) {
+		double p[3];
+		in >> e >> p[0] >> p[1] >> p[2];
+		for (int x = 0; x < 3; x++) EXPECT_NEAR(constants::bohr2ang(r.wfn.get_atom_coordinate(a, x)), p[x], 1e-7) << a << " " << x;
+	}
+	in.close();
+	std::cout << "r(OH) " << g.r1 << " A, HOH " << g.angle << " deg, E " << std::setprecision(10) << r.wfn.get_total_energy() << std::endl;
+	std::filesystem::remove_all(tmp_dir());
+}
+
+//opt+freq with the analytic Hessian gives the literature frequencies of the minimum, central differences of gradients there
+//the same ones, the zero-point energy is half their sum and the molden file holds them
+TEST(OccTaskTests, AnalyticAndDifferenceFrequenciesOfWaterAgree)
+{
+	const run a = occ(toml("optfreq", "hf", "sto-3g", "task = \"opt+freq\"\nopt_convergence = \"tight\"\nfreq_method = \"analytic\"\n"));
+	EXPECT_NE(a.log.find("analytic Hessian, 3 modes"), std::string::npos) << a.log;
+	const vec fa = frequencies(a.log);
+	ASSERT_EQ(fa.size(), 3u) << a.log;
+	for (int k = 0; k < 3; k++) EXPECT_NEAR(fa[k], hf_sto3g_water_freq[k], 3.0) << k;
+	double zpe = 0.0;
+	for (int k = 0; k < 3; k++) zpe += 0.5 * fa[k] / cm_per_hartree;
+	EXPECT_NEAR(number_after(a.log, "zero-point energy "), zpe, 1e-7);
+	std::ifstream mf(tmp_dir() / "optfreq.freq.molden");
+	std::string head, line;
+	std::getline(mf, head);
+	std::getline(mf, line);
+	ASSERT_EQ(line, "[FREQ]");
+	for (int k = 0; k < 3; k++) {
+		double v;
+		mf >> v;
+		EXPECT_NEAR(v, fa[k], 1e-2) << k;
+	}
+	mf.close();
+	const run d = occ(toml("fd", "hf", "sto-3g", "task = \"freq\"\nfreq_method = \"fd\"\n", tmp_dir() / "optfreq.opt.xyz"));
+	EXPECT_NE(d.log.find("central differences of "), std::string::npos) << d.log;
+	const vec fd = frequencies(d.log);
+	ASSERT_EQ(fd.size(), 3u) << d.log;
+	for (int k = 0; k < 3; k++) EXPECT_NEAR(fd[k], fa[k], 1.0) << k;
+	std::cout << "analytic " << fa[0] << " " << fa[1] << " " << fa[2] << ", differences " << fd[0] << " " << fd[1] << " " << fd[2] << " cm^-1" << std::endl;
+	std::filesystem::remove_all(tmp_dir());
+}
+
+//D3 and D4 are logged as DUSK computes them at the geometry and leave the SCF energy and wavefunction alone
+TEST(OccTaskTests, DispersionIsLoggedAndLeavesTheScf)
+{
+	const run none = occ(toml("none", "hf", "def2-svp", ""));
+	const run bj = occ(toml("bj", "hf", "def2-svp", "dispersion = \"d3bj\"\n"));
+	const run zero = occ(toml("zero", "hf", "def2-svp", "dispersion = \"d3zero\"\n"));
+	const run d4 = occ(toml("d4", "hf", "def2-svp", "dispersion = \"d4\"\n"));
+	const dusk::Molecule mol = dusk::read_xyz(water_xyz());
+	const double e_bj = dusk::d3_dispersion(mol, dusk::d3_parameters("hf", dusk::D3Damping::bj)).energy, e_zero = dusk::d3_dispersion(mol, dusk::d3_parameters("hf", dusk::D3Damping::zero)).energy,
+		e_d4 = dusk::d4_dispersion(mol, dusk::d4_parameters("hf"), 0).energy;
+	EXPECT_NEAR(number_after(bj.log, "E(dispersion D3BJ) = "), e_bj, 1e-10) << bj.log;
+	EXPECT_NEAR(number_after(zero.log, "E(dispersion D3ZERO) = "), e_zero, 1e-10) << zero.log;
+	EXPECT_NEAR(number_after(d4.log, "E(dispersion D4) = "), e_d4, 1e-10) << d4.log;
+	for (const double e : { e_bj, e_zero, e_d4 }) {
+		EXPECT_LT(e, 0.0);
+		EXPECT_GT(e, -5e-3);
+	}
+	EXPECT_NE(bj.scf_log.find("DUSK options: dispersion d3bj"), std::string::npos) << bj.scf_log;
+	EXPECT_EQ(none.scf_log.find("DUSK options:"), std::string::npos);
+	for (const run* r : { &bj, &zero, &d4 }) EXPECT_NEAR(r->wfn.get_total_energy(), none.wfn.get_total_energy(), 1e-9);
+	std::filesystem::remove_all(tmp_dir());
+}
+
+//With D3 the optimiser descends E(SCF) + E(D3): the energy it reports is the SCF energy of the final geometry plus its D3 energy,
+//and the analytic Hessian plus D3's difference Hessian gives the frequencies central differences of the full gradient give
+TEST(OccTaskTests, D3EntersTheOptimisationAndTheHessian)
+{
+	const run a = occ(toml("d3opt", "hf", "sto-3g", "task = \"opt+freq\"\nopt_convergence = \"tight\"\ndispersion = \"d3bj\"\nfreq_method = \"analytic\"\n"));
+	const double e_opt = number_after(a.log, "energy and gradient evaluations, E = ");
+	EXPECT_NEAR(e_opt, a.wfn.get_total_energy() + number_after(a.log, "E(dispersion D3BJ) = "), 1e-8) << a.log;
+	const vec fa = frequencies(a.log);
+	ASSERT_EQ(fa.size(), 3u) << a.log;
+	const run d = occ(toml("d3fd", "hf", "sto-3g", "task = \"freq\"\ndispersion = \"d3bj\"\nfreq_method = \"fd\"\n", tmp_dir() / "d3opt.opt.xyz"));
+	const vec fd = frequencies(d.log);
+	ASSERT_EQ(fd.size(), 3u) << d.log;
+	for (int k = 0; k < 3; k++) EXPECT_NEAR(fd[k], fa[k], 1.0) << k;
+	std::filesystem::remove_all(tmp_dir());
+}
+
+//Water in water: the reaction field lowers the SCF energy, E(solvation) is logged, a dielectric constant stands for the name,
+//IEF-PCM is within 2 % of C-PCM's at this eps but not equal, and COSMO's (eps - 1)/(eps + 1/2) scales C-PCM's (eps - 1)/eps by about eps/(eps + 1/2)
+TEST(OccTaskTests, ImplicitSolventLowersTheEnergy)
+{
+	const double eps = dusk::solvent_epsilon("water");
+	std::ostringstream num;
+	num << std::setprecision(17) << eps;
+	const run gas = occ(toml("gas", "hf", "def2-svp", ""));
+	const run cpcm = occ(toml("cpcm", "hf", "def2-svp", "solvent = \"water\"\n"));
+	const run by_eps = occ(toml("eps", "hf", "def2-svp", "solvent = \"" + num.str() + "\"\n"));
+	const run iefpcm = occ(toml("iefpcm", "hf", "def2-svp", "solvent = \"water\"\nsolvent_model = \"iefpcm\"\n"));
+	const run cosmo = occ(toml("cosmo", "hf", "def2-svp", "solvent = \"water\"\nsolvent_model = \"cosmo\"\n"));
+	const double es = number_after(cpcm.log, "E(solvation) = ");
+	EXPECT_LT(es, -2e-3) << cpcm.log;
+	EXPECT_GT(es, -3e-2);
+	EXPECT_LT(cpcm.wfn.get_total_energy(), gas.wfn.get_total_energy());
+	EXPECT_NE(cpcm.scf_log.find("DUSK options: solvent water (C-PCM, eps = "), std::string::npos) << cpcm.scf_log;
+	EXPECT_NEAR(by_eps.wfn.get_total_energy(), cpcm.wfn.get_total_energy(), 1e-9);
+	EXPECT_NE(iefpcm.scf_log.find("(IEF-PCM, eps = "), std::string::npos) << iefpcm.scf_log;
+	EXPECT_NE(cosmo.scf_log.find("(COSMO, eps = "), std::string::npos) << cosmo.scf_log;
+	const double ief = number_after(iefpcm.log, "E(solvation) = ") / es;
+	EXPECT_GT(ief, 0.98);
+	EXPECT_LT(ief, 0.999);
+	const double ratio = number_after(cosmo.log, "E(solvation) = ") / es;
+	EXPECT_NEAR(ratio, eps / (eps + 0.5), 2e-3) << ratio;
+	std::cout << "E(solvation) C-PCM " << es << ", IEF-PCM/C-PCM " << number_after(iefpcm.log, "E(solvation) = ") / es << ", COSMO/C-PCM " << ratio << std::endl;
+	std::filesystem::remove_all(tmp_dir());
+}
+
+//The reaction field has no analytic second derivative, so freq_method = "auto" with a solvent takes central differences of
+//the solvated gradient: its frequencies are freq_method = "fd"'s, and not those of the gas phase
+TEST(OccTaskTests, SolventFrequenciesGoByDifferences)
+{
+	const run a = occ(toml("auto", "hf", "sto-3g", "task = \"freq\"\nsolvent = \"water\"\n"));
+	EXPECT_NE(a.log.find("central differences of "), std::string::npos) << a.log;
+	const run d = occ(toml("fd", "hf", "sto-3g", "task = \"freq\"\nsolvent = \"water\"\nfreq_method = \"fd\"\n"));
+	const run g = occ(toml("gas", "hf", "sto-3g", "task = \"freq\"\nfreq_method = \"fd\"\n"));
+	const vec fa = frequencies(a.log), fd = frequencies(d.log), fg = frequencies(g.log);
+	ASSERT_EQ(fa.size(), 3u) << a.log;
+	ASSERT_EQ(fd.size(), 3u) << d.log;
+	ASSERT_EQ(fg.size(), 3u) << g.log;
+	double moved = 0.0;
+	for (int k = 0; k < 3; k++) {
+		EXPECT_NEAR(fa[k], fd[k], 1e-2) << k;
+		moved = std::max(moved, std::abs(fa[k] - fg[k]));
+	}
+	EXPECT_GT(moved, 1.0);
+	std::filesystem::remove_all(tmp_dir());
+}
+
+//sfX2C-1e lowers the energy of water by the scalar-relativistic correction of the oxygen core (about 0.05 Eh)
+TEST(OccTaskTests, X2cLowersTheEnergyOfWater)
+{
+	const run nr = occ(toml("nr", "hf", "def2-svp", ""));
+	const run x2c = occ(toml("x2c", "hf", "def2-svp", "relativistic = \"x2c\"\n"));
+	EXPECT_NE(x2c.scf_log.find("DUSK options: x2c"), std::string::npos) << x2c.scf_log;
+	const double d = x2c.wfn.get_total_energy() - nr.wfn.get_total_energy();
+	EXPECT_LT(d, -0.03) << d;
+	EXPECT_GT(d, -0.08) << d;
+	std::cout << "E(X2C) - E " << d << std::endl;
+	std::filesystem::remove_all(tmp_dir());
+}
+
+//X2C has DUSK's gradient (with a finite-difference X2C term) but no analytic Hessian: task = "opt+freq" optimises and takes the
+//frequencies by differences, which for water stay within a few cm^-1 of the non-relativistic ones
+TEST(OccTaskTests, X2cOptimisesAndTakesFrequenciesByDifferences)
+{
+	const run r = occ(toml("x2c", "hf", "sto-3g", "task = \"opt+freq\"\nopt_convergence = \"tight\"\nrelativistic = \"x2c\"\n"));
+	EXPECT_NE(r.log.find("central differences of "), std::string::npos) << r.log;
+	const water_geometry g = geometry_of(tmp_dir() / "x2c.opt.xyz");
+	EXPECT_NEAR(g.r1, 0.989, 2e-3);
+	EXPECT_NEAR(g.angle, 100.0, 0.3);
+	const vec f = frequencies(r.log);
+	ASSERT_EQ(f.size(), 3u) << r.log;
+	for (int k = 0; k < 3; k++) EXPECT_NEAR(f[k], hf_sto3g_water_freq[k], 10.0) << k;
+	std::cout << "X2C r(OH) " << g.r1 << " A, HOH " << g.angle << " deg, " << f[0] << " " << f[1] << " " << f[2] << " cm^-1" << std::endl;
+	std::filesystem::remove_all(tmp_dir());
+}
+
+//COSX exchange reproduces the exact-exchange HF energy of water on grid 3 (7.7e-8 Eh off) and differs from it (and from grid 3)
+//on grid 1, which an exact exchange would not; task = "opt" with COSX (grid 2, no overlap fit) reaches the exact-exchange minimum
+TEST(OccTaskTests, CosxReproducesExactExchange)
+{
+	const run exact = occ(toml("exact", "hf", "def2-svp", ""));
+	const run cosx = occ(toml("cosx", "hf", "def2-svp", "jk = \"cosx\"\ncosx_grid = 3\n"));
+	const run coarse = occ(toml("coarse", "hf", "def2-svp", "jk = \"cosx\"\n"));
+	EXPECT_NE(cosx.scf_log.find("DUSK options: cosx grid 3"), std::string::npos) << cosx.scf_log;
+	EXPECT_NE(coarse.scf_log.find("DUSK options: cosx grid 1"), std::string::npos) << coarse.scf_log;
+	const double d3 = cosx.wfn.get_total_energy() - exact.wfn.get_total_energy(), d1 = coarse.wfn.get_total_energy() - exact.wfn.get_total_energy();
+	EXPECT_LT(std::abs(d3), 1e-6);
+	EXPECT_GT(std::abs(d1 - d3), 1e-9);
+	std::cout << "E(COSX) - E grid 3 " << d3 << ", grid 1 " << d1 << std::endl;
+	const run opt = occ(toml("opt", "hf", "sto-3g", "task = \"opt\"\njk = \"cosx\"\n"));
+	EXPECT_NE(opt.scf_log.find("cosx grid 2 without overlap fit"), std::string::npos) << opt.scf_log;
+	const water_geometry g = geometry_of(tmp_dir() / "opt.opt.xyz");
+	EXPECT_NEAR(g.r1, 0.989, 3e-3);
+	EXPECT_NEAR(g.angle, 100.0, 0.5);
+	std::cout << "COSX opt r(OH) " << g.r1 << " A, HOH " << g.angle << " deg" << std::endl;
+	std::filesystem::remove_all(tmp_dir());
+}
+
+//freq_temperature reaches the thermochemistry: the zero-point energy stays, U and H rise and G falls with T
+TEST(OccTaskTests, ThermochemistryTakesTheTemperature)
+{
+	const std::string at = "task = \"freq\"\nfreq_method = \"analytic\"\n";
+	const run cold = occ(toml("cold", "hf", "sto-3g", at));
+	const run hot = occ(toml("hot", "hf", "sto-3g", at + "freq_temperature = 500\n"));
+	EXPECT_NE(cold.log.find("298.15 K"), std::string::npos) << cold.log;
+	EXPECT_NE(hot.log.find("500.00 K"), std::string::npos) << hot.log;
+	EXPECT_NEAR(number_after(hot.log, "zero-point energy "), number_after(cold.log, "zero-point energy "), 1e-10);
+	EXPECT_GT(number_after(hot.log, "\n  U "), number_after(cold.log, "\n  U "));
+	EXPECT_GT(number_after(hot.log, "\n  H "), number_after(cold.log, "\n  H "));
+	EXPECT_LT(number_after(hot.log, "\n  G "), number_after(cold.log, "\n  G "));
+	std::filesystem::remove_all(tmp_dir());
+}
+
+//Every combination the new keys cannot run stops before the SCF with a message naming why
+TEST(OccTaskDeathTest, RefusedCombinations)
+{
+	const std::filesystem::path hi = nos_test_repo_root() / "tests" / "hi_occ" / "hi.xyz";
+	const auto refused = [](const std::filesystem::path& f, const std::string& why) {
+		EXPECT_EXIT(wavefunction_from_toml(f, 0, tmp_dir() / "refused_scf.log", std::cerr), ::testing::ExitedWithCode(ERROR_CHECK_EXIT_CODE), why) << f.stem().string();
+	};
+	refused(toml("bad_task", "hf", "sto-3g", "task = \"irc\"\n"), "task must be energy, opt, freq or opt\\+freq");
+	refused(toml("ccsd_opt", "ccsd", "sto-3g", "task = \"opt\"\n"), "needs the gradient of an SCF energy");
+	refused(toml("bad_conv", "hf", "sto-3g", "task = \"opt\"\nopt_convergence = \"verytight\"\n"), "opt_convergence must be normal, tight or loose");
+	refused(toml("bad_freq", "hf", "sto-3g", "task = \"freq\"\nfreq_method = \"numerical\"\n"), "freq_method must be auto, analytic or fd");
+	refused(toml("zero_steps", "hf", "sto-3g", "task = \"opt\"\nopt_max_steps = 0\n"), "must be positive");
+	refused(toml("zero_kelvin", "hf", "sto-3g", "task = \"freq\"\nfreq_temperature = 0\n"), "must be positive");
+	refused(toml("one_step", "hf", "sto-3g", "task = \"opt\"\nopt_max_steps = 1\n"), "geometry optimisation .* did not converge");
+	refused(toml("vv10_hess", "wb97x-v", "sto-3g", "task = \"freq\"\nfreq_method = \"analytic\"\n"), "freq_method = \"analytic\": hessian_analytic");
+	refused(toml("bad_solvent", "hf", "sto-3g", "solvent = \"lava\"\n"), "unknown solvent 'lava'");
+	refused(toml("bad_disp", "hf", "sto-3g", "dispersion = \"d2\"\n"), "dispersion must be none, d3bj, d3zero or d4");
+	refused(toml("mp2_disp", "mp2", "sto-3g", "dispersion = \"d3bj\"\n"), "takes none");
+	refused(toml("d4_opt", "hf", "sto-3g", "task = \"opt\"\ndispersion = \"d4\"\n"), "which D4 has not in DUSK");
+	refused(toml("dsd_own_d4", "revdsd-pbep86-d4", "sto-3g", "dispersion = \"d3bj\"\n"), "includes its D4 dispersion already");
+	refused(toml("dsd_d4", "dsd-pbep86", "sto-3g", "dispersion = \"d4\"\n"), "another DSD-PBEP86 parametrisation");
+	refused(toml("model_only", "hf", "sto-3g", "solvent_model = \"cpcm\"\n"), "solvent_model needs a solvent");
+	refused(toml("bad_model", "hf", "sto-3g", "solvent = \"water\"\nsolvent_model = \"smd\"\n"), "solvent_model must be cpcm, iefpcm or cosmo");
+	refused(toml("mp2_solvent", "mp2", "sto-3g", "solvent = \"water\"\n"), "do not carry the reaction field");
+	refused(toml("solvent_hess", "hf", "sto-3g", "task = \"freq\"\nsolvent = \"water\"\nfreq_method = \"analytic\"\n"), "no analytic second derivative");
+	refused(toml("bad_rel", "hf", "sto-3g", "relativistic = \"dkh2\"\n"), "relativistic must be none or x2c");
+	refused(toml("x2c_hess", "hf", "sto-3g", "task = \"freq\"\nrelativistic = \"x2c\"\nfreq_method = \"analytic\"\n"), "x2c.* has no analytic Hessian");
+	refused(toml("x2c_ecp", "hf", "def2-svp", "relativistic = \"x2c\"\n", hi), "needs an all-electron basis");
+	refused(toml("bad_jk", "hf", "sto-3g", "jk = \"rijk\"\n"), "jk must be auto or cosx");
+	refused(toml("ccsd_cosx", "ccsd", "sto-3g", "jk = \"cosx\"\n"), "needs exact exchange");
+	refused(toml("grid_only", "hf", "sto-3g", "cosx_grid = 2\n"), "cosx_grid needs jk");
+	refused(toml("grid_range", "hf", "sto-3g", "jk = \"cosx\"\ncosx_grid = 6\n"), "cosx_grid must be 1..5");
+	refused(toml("cosx_opt", "hf", "sto-3g", "task = \"opt\"\njk = \"cosx\"\ncosx_grid = 1\n"), "needs cosx_grid >= 2");
+	refused(toml("cosx_hess", "hf", "sto-3g", "task = \"freq\"\njk = \"cosx\"\nfreq_method = \"analytic\"\n"), "has no analytic Hessian");
+	std::filesystem::remove_all(tmp_dir());
+}
