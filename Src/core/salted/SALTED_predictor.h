@@ -39,7 +39,8 @@ struct salted_novelty
 class SALTEDPredictor
 {
 public:
-	SALTEDPredictor(WFN wavy, options &opt_in);
+	//merged_part: one model of a merged prediction, whose fill charges the merge never reads
+	SALTEDPredictor(WFN wavy, options &opt_in, const bool merged_part = false);
 	SALTEDPredictor() = default;
 	//The parts of a run share one load of the model; the caller owns the store and frees it after the last part
 	void share_model(const std::shared_ptr<SALTED_model_store>& s);
@@ -86,6 +87,10 @@ private:
 	// The atoms of wavy predict() makes descriptor centres, sorted, all when empty; score_only stops it after env_score
 	ivec centres{};
 	bool score_only = false;
+	//Bytes the per-centre arrays of predict() may take: -mem, else 4 GiB or half of what is available
+	size_t mem_budget = 0;
+	//Centres per slice of gen_SALTED_densities from mem_budget and the model's shapes (read_model_data first)
+	int centre_chunk();
 	// -no_salted_charge_correction clears it; a sub model of a merged prediction never corrects its share
 	bool charge_correction = true;
 	vec correct_charge(vec coefs);
@@ -136,7 +141,8 @@ private:
 	//The symbol bookkeeping of setup_atomic_environment without the descriptors: atomic_symbols, atom_idx,
 	//natom_dict and natoms of the current centres; returns featomic's sample selection
 	std::vector<int32_t> collect_centres();
-	void setup_atomic_environment();
+	//slice: a slice of a sliced prediction, whose featomic system is always cut to its centres' environment
+	void setup_atomic_environment(const bool slice = false);
 
 	vec weights{};
 	std::unordered_map<std::string, salted_block> Vmat{};

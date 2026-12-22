@@ -253,6 +253,13 @@ code outside the target writes `core/<folder>/<file>`. The root keeps the CLI fr
 
 ## Current Validation Notes
 
+As of 2026-12-22 (SALTED memory budget), the centre slices of a SALTED prediction are sized from `-mem` (else 4 GiB, or
+half the free memory if less) and the model's per-centre arrays, every slice hands featomic only its centres' environment,
+and the parts of a merged model no longer solve the whole structure's EEQ; with the final GARLIC models peak memory stays at
+4.4-4.9 GB from 2k to 118k atoms. `SaltedFchkPredictorTests.MemBudgetSlicesPredictTheSame` is new. `ctest --preset
+release-windows-tests -j 6` on a CUDA build (GPU present) reports **1600 passed, 0 failed, 12 skipped** (2 disabled) of 1614.
+See `UNIT_TESTS_STATUS.md`.
+
 As of 2026-12-09 (grown models without zero weights, branch `Subgroup_projection`), `cell::choose_kept_operations` tests the
 D.L kept sets in the order of its ranking and keeps the first whose sym_facts count every position once with none zero, as
 `reference_weights` of the symmetry-weights notebook does; all operations are the fallback, and if they fail too it throws.

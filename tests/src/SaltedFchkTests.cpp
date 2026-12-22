@@ -1631,6 +1631,32 @@ TEST(SaltedFchkPredictorTests, PredictWaterMonomer)
 	EXPECT_NEAR(e[0] + e[1] + e[2], 9.1937, 1e-3);
 }
 
+// a -mem too small for one centre predicts every atom in a slice of its own, and the slices are the one-slice prediction
+TEST(SaltedFchkPredictorTests, MemBudgetSlicesPredictTheSame)
+{
+	equicomb_set_gpu(false);
+	const auto root = nos_test_repo_root() / "tests";
+	auto predict = [&root](const double mem_mb) {
+		WFN w(root / "reading_SALTED" / "water_monomer.xyz", false);
+		options opt;
+		opt.salted_model_dir = root / "SALTED" / "Model";
+		opt.mem = mem_mb;
+		opt.mem_given = true;
+		testing::internal::CaptureStdout();
+		SALTEDPredictor SP(w, opt);
+		load_basis_into_WFN(SP.wavy, BasisSetLibrary::get_basis_set(SP.get_dfbasis_name()));
+		const vec c = SP.gen_SALTED_densities();
+		return std::make_pair(c, testing::internal::GetCapturedStdout());
+	};
+	const auto [whole, out_whole] = predict(4096.0);
+	const auto [sliced, out_sliced] = predict(1e-3);
+	EXPECT_EQ(out_whole.find("chunks of up to"), std::string::npos) << out_whole;
+	EXPECT_NE(out_sliced.find("Predicting 3 atoms in 3 chunks of up to 1"), std::string::npos) << out_sliced;
+	ASSERT_EQ(whole.size(), sliced.size());
+	for (size_t i = 0; i < whole.size(); i++)
+		EXPECT_NEAR(sliced[i], whole[i], 1e-14 * std::max(1.0, std::abs(whole[i]))) << i;
+}
+
 // -v accounts for the prediction: the payload line names exactly the bytes of the H and O blocks of the shipped model
 // and the eager line those of the datasets read whole; without -v none of the stage lines is written
 TEST(SaltedFchkPredictorTests, VerboseStagesCountThePayload)

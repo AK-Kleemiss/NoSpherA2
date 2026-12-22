@@ -93,7 +93,7 @@ you are memory-constrained.
 | `-old_tsc` | 0 | off | Write text `.tsc` instead of binary `.tscb`. |
 | `-tshb` | 0 | off | With `-ri_fit` or `-SALTED`, write the fitted densities as `experimental.tshb` (Gaussians times real spherical harmonics, keyed like the table's scatterers, version 4) instead of the table; olex2.refine evaluates them analytically. One file per run: every `-mtc`/`-cmtc` part goes into it (an atom from the first part that has it, as in the table) Thakkar-filled atoms and the atoms of a part without orbitals (an `.xyz`) as Slater records in their fill charge, with the relativistic (heavier than Kr) or beyond-+1 ion differences as fitted Gaussians. With `-do_XCW` each lambda step writes `NA2_<lambda>.tshb` instead of its table: an RI fit of the converged density in the `-ri_fit` basis (AutoAux without it), restrained by `-multipole_moments` if given; it is another partition than the XCW table, R1 1.6e-3 to 3.4e-3 between the two on the P1 test. The table is written instead, with a `-tshb:` line giving the reason, for `-IAM`, a grid partition and `-cif`. |
 | `-tsc_block <n>` | 1 | derived from `-mem` | Reflections per streamed block. `0` means hold the whole table in memory. |
-| `-mem <MB>` | 1 | `1000.0` | Memory budget the block size is derived from. When given, half of it also bounds occ's stored density-fitting integrals for `-occ` (see below). |
+| `-mem <MB>` | 1 | `1000.0` | Memory budget the block size is derived from. When given, half of it also bounds occ's stored density-fitting integrals for `-occ` (see below), and it is what the slices of a SALTED prediction may take (without it 4 GiB, or half the free memory if less). |
 | `-tsc_labels` | 0 | off | Key the table rows by atom label instead of atom ID. |
 | `-tsc_labels <table> <cif> [out]` | 2-3 | `<table>.labels.tsc` | Rewrite an existing table's IDs into labels using the CIF. One-shot. |
 | `-merge <a.tsc> <b.tsc> ...` | 2+ | | Merge tables, checking that the reflection sets agree. Given `.tshb` files instead, merges them into `combined.tshb`, the first file winning for an atom in several, as the table merge does; `-merge a.tshb b.tshb -cif x.cif [y.cif ...]` checks the result against every atom of the CIFs, and the header says `COVERAGE: complete` only when every input does and no CIF atom is missing, `partial` otherwise (always without `-cif`). One-shot. |
@@ -602,7 +602,7 @@ for the sizes of the differences.
 | Flag | Arguments | Default | Meaning |
 | --- | --- | --- | --- |
 | `-cpus <n>` | 1 | all | OpenMP threads. **Does not reach the native NBO/NRT search** — that reads `-nbo_threads` only, and without it takes every core regardless of `-cpus`. |
-| `-mem <MB>` | 1 | `1000.0` | Memory budget (drives the tsc block size). |
+| `-mem <MB>` | 1 | `1000.0` | Memory budget (drives the tsc block size and the slices of a SALTED prediction). |
 | `-no_gpu` | 0 | | Disable every GPU path. |
 | `-gpu_fp64` | 0 | off | Double precision on the GPU throughout. |
 | `-gpu_fp32` | 0 | off | Force single precision. |

@@ -45,13 +45,15 @@ std::string salted_structure_class(const WFN& wavy)
 	return !organic_C ? "inorganic" : has_metal ? "organometallic" : "organic";
 }
 
-SALTEDPredictor::SALTEDPredictor(WFN wavy_in, options& opt_in)
+SALTEDPredictor::SALTEDPredictor(WFN wavy_in, options& opt_in, const bool merged_part)
 {
 	std::filesystem::path _path = opt_in.salted_model_dir;
 	SALTED_DIR = opt_in.salted_model_dir;
 	debug = opt_in.debug;
 	charge_correction = opt_in.salted_charge_correction;
 	input_wavy = wavy_in;
+	mem_budget = opt_in.mem_given && opt_in.mem > 0.0 ? static_cast<size_t>(opt_in.mem * 1048576.0)
+		: std::min<size_t>(size_t(4) << 30, available_memory_bytes() / 2);
 
 	if (opt_in.salted_model_dir.empty() && opt_in.coef_file != "") {
 		std::cout << "Using density coefficients found in: " << opt_in.coef_file << std::endl;
@@ -159,7 +161,8 @@ SALTEDPredictor::SALTEDPredictor(WFN wavy_in, options& opt_in)
 	featomic_system = SALTED_Utils::gen_featomic_system(wavy_in, isolated, z);
 	if (!use_thakkar.empty()) {
 		spherical_fill_used = true;
-		estimate_fill_charges(wavy_in, use_thakkar, opt_in);
+		// a dense EEQ over the whole structure, N^2 doubles; the merge estimates the atoms no model covers itself
+		if (!merged_part) estimate_fill_charges(wavy_in, use_thakkar, opt_in);
 	}
 
 	//wavy.write_xyz("temp_rascaline.xyz"); //Also this
@@ -347,7 +350,7 @@ void SALTEDPredictor::build_merged(const WFN& wavy_in, options& opt_in, const pa
 		sub_opt.needs_Thakkar_fill = false;
 		sub_opt.spherical_fill_charges.clear();
 		sub_opt.salted_charge_correction = false;   // the stitched density is corrected once
-		auto sub = std::make_unique<SALTEDPredictor>(wavy_in, sub_opt);
+		auto sub = std::make_unique<SALTEDPredictor>(wavy_in, sub_opt, true);
 		if (!sub->basis_set_loaded())
 			load_basis_into_WFN(sub->wavy, sub->get_model_basis());
 		sub_models.push_back(std::move(sub));
@@ -1090,7 +1093,7 @@ std::vector<int32_t> SALTEDPredictor::collect_centres()
 	return sel;
 }
 
-void SALTEDPredictor::setup_atomic_environment()
+void SALTEDPredictor::setup_atomic_environment(const bool slice)
 {
 	std::vector<int32_t> sel = collect_centres();
 
@@ -1129,7 +1132,7 @@ void SALTEDPredictor::setup_atomic_environment()
 	// which is the whole environment the expansion sees (positions and cutoffs in Angstrom)
 	featomic::SimpleSystem local_system;
 	const featomic::SimpleSystem* sys = &featomic_system;
-	if (!sel.empty() && featomic_system.size() > 5000 && featomic_system.size() > 4 * sel.size())
+	if (!sel.empty() && (slice ? featomic_system.size() > sel.size() : featomic_system.size() > 5000 && featomic_system.size() > 4 * sel.size()))
 	{
 		const double rc = std::max(config.rcut1, config.rcut2) + 0.01;
 		const double rc2 = rc * rc;
@@ -1489,7 +1492,7 @@ vec SALTEDPredictor::predict()
 	if (config.sparsify)
 	{
 		size_t n = 0;
-		for (int lam = 0; lam <= lmax_max; lam++)
+		for (int lam = 0; lam <= (score_only ? 0 : lmax_max); lam++)
 			n = std::max(n, (size_t)natoms * ((size_t)2 * lam + 1) * vfps[lam].size());
 		p.resize(n);
 	}
@@ -1941,6 +1944,41 @@ vec SALTEDPredictor::predict()
 	return pred_coefs;
 }
 
+int SALTEDPredictor::centre_chunk()
+{
+	if (const char* ck = tuning("NOS_SALTED_CHUNK")) return std::stoi(ck);
+	// doubles per centre: p and its species copy pvec_lam at the widest lambda, the kernel and psi rows of every
+	// lambda (psi_nm holds them all), H of a GENV block, k0, and the complex descriptors
+	const int lmax_max = SALTED_Utils::get_lmax_max(lmax);
+	size_t feat = 0, kern = 0, genv = 0, k0 = 0;
+	for (int lam = 0; lam <= lmax_max; lam++)
+	{
+		const size_t L = 2 * lam + 1;
+		size_t f = 0, c = 0;
+		if (config.sparsify) f = vfps[lam].size();
+		else
+			for (int l1 = 0; l1 <= config.nang1; l1++)
+				for (int l2 = 0; l2 <= config.nang2; l2++)
+					if ((lam + l1 + l2) % 2 == 0 && abs(l2 - lam) <= l1 && l1 <= (l2 + lam)) f += (size_t)config.nspe1 * config.nspe2 * config.nrad1 * config.nrad2;
+		for (const std::string& spe : model_species)
+		{
+			if (lam > lmax[spe]) continue;
+			const std::string k = spe + std::to_string(lam);
+			size_t w = nmax[k];
+			if (g_index.count(k)) genv = std::max(genv, w * f);
+			else if (!env_folded) w = std::max(w, config.zeta == 1.0 ? proj_index.at(k).cols : feat_index.at(k).rows);
+			c = std::max(c, L * w);
+			k0 = std::max(k0, (size_t)Mspe[spe]);
+		}
+		feat = std::max(feat, L * f);
+		kern += c;
+	}
+	const size_t desc = (size_t)config.nspe1 * config.nrad1 * (config.nang1 + 1) * (config.nang1 + 1)
+		+ (size_t)config.nspe2 * config.nrad2 * (config.nang2 + 1) * (config.nang2 + 1);
+	const size_t per = sizeof(double) * (2 * feat + 2 * kern + genv + k0 + 2 * desc);
+	return (int)std::max<size_t>(1, std::min<size_t>(8192, mem_budget / std::max<size_t>(per, 1)));
+}
+
 vec SALTEDPredictor::gen_SALTED_densities()
 {
 	using namespace std;
@@ -1965,12 +2003,14 @@ vec SALTEDPredictor::gen_SALTED_densities()
 	if (debug)
 		start = get_time();
 
-	// featomic and the per-lambda features hold every centre at once, of order 1 MB per centre for a typical
-	// model (a 237k-atom structure asked featomic for 256 GiB): beyond the chunk size the centres are predicted
+	// featomic and the per-lambda features hold every centre at once, 1-3 MB per centre for the GARLIC models
+	// (a 237k-atom structure asked featomic for 256 GiB): beyond the chunk size the centres are predicted
 	// in slices, each against the whole structure as environment, and scattered into one coefficient vector
-	int chunk = 8192;
-	if (const char* ck = tuning("NOS_SALTED_CHUNK")) chunk = std::stoi(ck);
 	const int n_want = centres.empty() ? wavy.get_ncen() : (int)centres.size();
+	// the model data of every species any chunk holds, before the chunks narrow atom_idx
+	collect_centres();
+	read_model_data();
+	const int chunk = centre_chunk();
 	if (chunk > 0 && n_want > chunk && !score_only)
 	{
 		const ivec want = std::move(centres);
@@ -1981,14 +2021,10 @@ vec SALTEDPredictor::gen_SALTED_densities()
 		vec coefs(off.back(), 0.0);
 		const int n_chunks = (n_want + chunk - 1) / chunk;
 		std::cout << "Predicting " << n_want << " atoms in " << n_chunks << " chunks of up to " << chunk << std::endl;
-		// the model data of every species any chunk holds, before the chunks narrow atom_idx
-		centres = want;
-		collect_centres();
-		read_model_data();
 		for (int c0 = 0; c0 < n_want; c0 += chunk)
 		{
 			centres.assign(src.begin() + c0, src.begin() + std::min(n_want, c0 + chunk));
-			setup_atomic_environment();
+			setup_atomic_environment(true);
 			const vec part = predict();
 			for (int r = 0, i = 0; r < (int)centres.size(); r++)
 			{
@@ -2003,9 +2039,6 @@ vec SALTEDPredictor::gen_SALTED_densities()
 	}
 
 	setup_atomic_environment();
-
-
-	read_model_data();
 
 
 	vec coefs = predict();
