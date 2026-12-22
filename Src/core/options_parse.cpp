@@ -1422,6 +1422,14 @@ bool options::digest_property_options(const std::string &temp, int &i)
 	}
 	else if (temp == "-lap")
 		properties.lap = true, flag_wavefunction(i);
+	else if (temp == "-ked")
+		properties.ked = true, flag_wavefunction(i);
+	else if (temp == "-ped")
+		properties.ped = true, flag_wavefunction(i);
+	else if (temp == "-ted")
+		properties.ted = true, flag_wavefunction(i);
+	else if (temp == "-lol")
+		properties.lol = true, flag_wavefunction(i);
 	else if (temp == "-MO")
 	{
 		if (string(arguments[i + 1]) != "all")

@@ -321,6 +321,8 @@ alternative is one flag away in each case.
 
 As of 2026-12-22 (`dusk-bite`), `-occ`'s task, dispersion, solvent, X2C and COSX keys are tested (`OccTaskTests`), X2C optimises and `freq_method = "auto"` falls back to differences at `fd`'s convergence; `ctest`: CUDA `release-windows-tests` **1620 passed, 0 failed, 13 skipped** (2 disabled) of 1635. See `UNIT_TESTS_STATUS.md`.
 
+As of 2026-12-22 (branch `new-properties`), `-ked`/`-ped`/`-ted`/`-lol` write energy-density cubes, `-topology` reports G, V, H at every critical point and writes `<stem>.topology.json`, and `-interaction_energies` writes a JSON beside its table; four `tests.toml` cases are new (`cube_energy_density`, `cube_lol`, `topology_energy_densities`, `interaction_energies_json`). Checked with the release executable; `ctest` was not rerun. See `UNIT_TESTS_STATUS.md`.
+
 As of 2026-12-21 (later, `dusk-bite` 08851673), double hybrids take DUSK's chemical core, the open-shell `.td_dens` reads back and the MP2 part is logged; `ctest`: CUDA `release-windows-tests` **1608 passed, 0 failed, 13 skipped** (2 disabled) of 1623; `release-linux-tests` (AKL007, private `TMPDIR`) **1592 passed, 0 failed, 24 skipped** (2 disabled) of 1618. See `UNIT_TESTS_STATUS.md`.
 
 As of 2026-12-21 (DUSK main ed313d34, eight handover patches), `-occ` runs ri-mp2, DF-CCSD, double hybrids and open-shell linear response, later HAR cycles start from the previous orbitals and `-cpu_itensor_fp32` is off by default. `ctest` on a CUDA `release-windows-tests` build reports **1607 passed, 0 failed, 13 skipped** (2 disabled) of 1622. See `UNIT_TESTS_STATUS.md`.

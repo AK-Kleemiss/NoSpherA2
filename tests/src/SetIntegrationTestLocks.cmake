@@ -163,6 +163,10 @@ set_tests_properties(
     TomlIntegrationTests.cube_rho
     TomlIntegrationTests.cube_esp
     TomlIntegrationTests.cube_elf
+    TomlIntegrationTests.cube_energy_density
+    TomlIntegrationTests.cube_lol
+    TomlIntegrationTests.topology_energy_densities
+    TomlIntegrationTests.interaction_energies_json
     TomlIntegrationTests.cube_hirsh
     TomlIntegrationTests.cube_MO
     TomlIntegrationTests.esp_isosurface

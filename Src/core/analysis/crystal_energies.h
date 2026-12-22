@@ -35,5 +35,7 @@ namespace crystal_energies {
 	job read_job(const std::filesystem::path& file);
 	//the contact pairs, the cell dipole and for radius > 0 the lattice energy 1/2 sum_B E_AB over centroids within radius
 	void write_table(const std::vector<pair>& pairs, const pathvec& structures, const dipole& D, std::ostream& out, const double radius = 0.0);
+	//The table's rows and totals at full precision for energy frameworks; the model sums its terms unscaled
+	void write_json(const std::vector<pair>& pairs, const pathvec& structures, const dipole& D, const std::filesystem::path& file, const double radius, const options& opt);
 	int run(options& opt);
 }

@@ -30,7 +30,11 @@ enum cube_type {
 	Dual_Descriptor = 15,
 	Eli_aa = 16,
 	Eli_bb = 17,
-	Eli_triplet = 18
+	Eli_triplet = 18,
+	Ked = 19,
+	Ped = 20,
+	Ted = 21,
+	Lol = 22
 };
 
 /**

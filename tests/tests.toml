@@ -1078,6 +1078,29 @@ elf = true
 resolution = 0.5
 radius = 2.0
 
+# Energy densities: G, V = lap(rho)/4 - 2G and H = G + V come out of one pass, H is compared
+[cube_energy_density]
+directory = "epoxide_gbw"
+actual = "epoxide_ted.cube"
+
+[cube_energy_density.args]
+wfn = "epoxide.gbw"
+ked = true
+ped = true
+ted = true
+resolution = 0.5
+radius = 2.0
+
+[cube_lol]
+directory = "epoxide_gbw"
+actual = "epoxide_lol.cube"
+
+[cube_lol.args]
+wfn = "epoxide.gbw"
+lol = true
+resolution = 0.5
+radius = 2.0
+
 # -HDEF writes one deformation-density cube per atom, -hirsh the Hirshfeld density of atom 1
 [cube_hirsh]
 directory = "epoxide_gbw"
@@ -1142,6 +1165,23 @@ directory = "epoxide_gbw"
 
 [laplacian_bond_paths.args]
 laplacian_bond_paths = "epoxide.gbw"
+
+# Critical points with G, V, H and Espinosa's E = V/2 at the bond points, as JSON
+[topology_energy_densities]
+directory = "epoxide_gbw"
+actual = "epoxide.topology.json"
+
+[topology_energy_densities.args]
+topology = "epoxide.gbw"
+
+# Pair energies of the epoxide crystal and the lattice sum, the JSON beside the table
+[interaction_energies_json]
+directory = "epoxide_gbw"
+actual = "ie_epoxide.json"
+
+[interaction_energies_json.args]
+ri_fit = "combo_basis_fit"
+interaction_energies = "ie_epoxide.job"
 
 # .47 export, checked against our own output; the first 9948 numbers agree with
 # the ORCA-written NBO/reference.47 to 6e-10 (the reference carries extra sections)

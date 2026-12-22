@@ -54,6 +54,10 @@ namespace topology
 		double laplacian = 0.0;
 		double gradient_norm = 0.0;
 		double ellipticity = std::numeric_limits<double>::quiet_NaN(); //lambda1/lambda2 - 1, bond points only
+		//G = 1/2 sum n_i |grad phi_i|^2 needs orbitals: report() fills it, NaN from a bare density
+		double G = std::numeric_limits<double>::quiet_NaN();
+		double V() const { return 0.25 * laplacian - 2.0 * G; } //local virial theorem
+		double H() const { return G + V(); }
 		cp_kind kind = cp_kind::degenerate;
 		seed_class from = seed_class::grid;
 		int negative = 0, positive = 0, zero = 0;
@@ -450,6 +454,8 @@ namespace topology
 	}
 
 	void report_topology(const result& r, const std::vector<nucleus>& nuclei, std::ostream& log, const options& opt = {});
+	//Every point with its energy densities, a.u.; a bond point also names its two nearest nuclei and E = V/2
+	void write_json(const result& r, const std::vector<nucleus>& nuclei, const std::filesystem::path& file);
 	//-topology <wfn>: true when the critical point set is complete, so the caller can exit non-zero
 	bool report(const std::filesystem::path& wfn_path, std::ostream& log);
 }

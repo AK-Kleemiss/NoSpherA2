@@ -48,6 +48,10 @@ void properties_calculation(options &opt)
 			flag = false;
 		};
 		refuse(opt.properties.elf, "ELF");
+		refuse(opt.properties.ked, "Kinetic energy densities");
+		refuse(opt.properties.ped, "Potential energy densities");
+		refuse(opt.properties.ted, "Total energy densities");
+		refuse(opt.properties.lol, "LOL");
 		if (wavy.get_nmo() == 0) {
 			refuse(opt.properties.s_rho, "spin density");
 			refuse(opt.properties.fukui, "Fukui functions");
@@ -145,6 +149,10 @@ void properties_calculation(options &opt)
 	cubes.emplace_back(opt.properties.NbSteps, wavy.get_ncen(), opt.properties.eli_spin);
 	cubes.emplace_back(opt.properties.NbSteps, wavy.get_ncen(), has_member(eli_family::Member::eli_d_bb));
 	cubes.emplace_back(opt.properties.NbSteps, wavy.get_ncen(), has_member(eli_family::Member::eli_d_triplet));
+	cubes.emplace_back(opt.properties.NbSteps, wavy.get_ncen(), opt.properties.ked);
+	cubes.emplace_back(opt.properties.NbSteps, wavy.get_ncen(), opt.properties.ped);
+	cubes.emplace_back(opt.properties.NbSteps, wavy.get_ncen(), opt.properties.ted);
+	cubes.emplace_back(opt.properties.NbSteps, wavy.get_ncen(), opt.properties.lol);
 
 	for (cube &cube : cubes)
 		cube.give_parent_wfn(wavy);
@@ -183,6 +191,10 @@ void properties_calculation(options &opt)
 	cubes[cube_type::Eli_aa].set_comment1("Calculated alpha-alpha ELI-D using NoSpherA2");
 	cubes[cube_type::Eli_bb].set_comment1("Calculated beta-beta ELI-D using NoSpherA2");
 	cubes[cube_type::Eli_triplet].set_comment1("Calculated triplet ELI-D using NoSpherA2");
+	cubes[cube_type::Ked].set_comment1("Calculated kinetic energy density G (positive definite, Eh/bohr^3) using NoSpherA2");
+	cubes[cube_type::Ped].set_comment1("Calculated potential energy density V = lap(rho)/4 - 2G (Eh/bohr^3) using NoSpherA2");
+	cubes[cube_type::Ted].set_comment1("Calculated total energy density H = G + V (Eh/bohr^3) using NoSpherA2");
+	cubes[cube_type::Lol].set_comment1("Calculated localized orbital locator using NoSpherA2");
 	for (auto cube : cubes)
 		cube.set_comment2("from " + wavy.get_path().string());
 
@@ -202,6 +214,10 @@ void properties_calculation(options &opt)
 	cubes[cube_type::Eli_aa].set_path((wavy.get_path().parent_path() / wavy.get_path().stem()).string() + "_eli_aa.cube");
 	cubes[cube_type::Eli_bb].set_path((wavy.get_path().parent_path() / wavy.get_path().stem()).string() + "_eli_bb.cube");
 	cubes[cube_type::Eli_triplet].set_path((wavy.get_path().parent_path() / wavy.get_path().stem()).string() + "_eli_triplet.cube");
+	cubes[cube_type::Ked].set_path((wavy.get_path().parent_path() / wavy.get_path().stem()).string() + "_ked.cube");
+	cubes[cube_type::Ped].set_path((wavy.get_path().parent_path() / wavy.get_path().stem()).string() + "_ped.cube");
+	cubes[cube_type::Ted].set_path((wavy.get_path().parent_path() / wavy.get_path().stem()).string() + "_ted.cube");
+	cubes[cube_type::Lol].set_path((wavy.get_path().parent_path() / wavy.get_path().stem()).string() + "_lol.cube");
 
 	log2 << "\nCalculating:" << endl;
 	if (opt.properties.hdef || opt.properties.def || opt.properties.hirsh)
@@ -220,6 +236,8 @@ void properties_calculation(options &opt)
 		log2 << "ELI, ";
 	if (opt.properties.elf)
 		log2 << "ELF, ";
+	if (opt.properties.energy())
+		log2 << "Energy densities, ";
 	if (opt.properties.rdg)
 		log2 << "RDG, ";
 	if (opt.properties.esp)
@@ -504,7 +522,7 @@ void properties_calculation(options &opt)
 		}
 	}
 
-	if (opt.properties.lap || opt.properties.eli || opt.properties.elf || opt.properties.rdg || opt.properties.esp) {
+	if (opt.properties.lap || opt.properties.eli || opt.properties.elf || opt.properties.rdg || opt.properties.esp || opt.properties.energy()) {
 		if (ml) Calc_Prop(cubes, *ml, opt.properties.radius, log2, opt.no_date, opt.cif != "");
 		else Calc_Prop(cubes, wavy, opt.properties.radius, log2, opt.no_date, opt.cif != "");
 	}
@@ -539,6 +557,9 @@ void properties_calculation(options &opt)
 		cubes[cube_type::Elf].write_file(true);
 	if (opt.properties.eli)
 		cubes[cube_type::Eli].write_file(true);
+	for (int t = cube_type::Ked; t <= cube_type::Lol; t++)
+		if (cubes[t].get_loaded())
+			cubes[t].write_file(true);
 	if (opt.properties.s_rho)
 		cubes[cube_type::Spin_Density].write_file(true);
 	if (opt.properties.def)

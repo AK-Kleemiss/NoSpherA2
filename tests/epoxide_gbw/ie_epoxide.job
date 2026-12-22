@@ -1,0 +1,4 @@
+cif epoxide.cif
+lattice 12
+output ie_epoxide.txt
+molecule epoxide.gbw

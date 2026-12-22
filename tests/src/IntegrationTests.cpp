@@ -1003,6 +1003,30 @@ TEST(TomlIntegrationTests, cube_elf)
 	EXPECT_TRUE(result.success) << result.message;
 }
 
+TEST(TomlIntegrationTests, cube_energy_density)
+{
+	const UT_Result result = run_inprocess_test(get_repo_root(), "cube_energy_density");
+	EXPECT_TRUE(result.success) << result.message;
+}
+
+TEST(TomlIntegrationTests, cube_lol)
+{
+	const UT_Result result = run_inprocess_test(get_repo_root(), "cube_lol");
+	EXPECT_TRUE(result.success) << result.message;
+}
+
+TEST(TomlIntegrationTests, topology_energy_densities)
+{
+	const UT_Result result = run_inprocess_test(get_repo_root(), "topology_energy_densities");
+	EXPECT_TRUE(result.success) << result.message;
+}
+
+TEST(TomlIntegrationTests, interaction_energies_json)
+{
+	const UT_Result result = run_inprocess_test(get_repo_root(), "interaction_energies_json");
+	EXPECT_TRUE(result.success) << result.message;
+}
+
 TEST(TomlIntegrationTests, cube_hirsh)
 {
 	const UT_Result result = run_inprocess_test(get_repo_root(), "cube_hirsh");

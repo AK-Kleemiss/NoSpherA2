@@ -1,6 +1,7 @@
 #include "pch.h"
 #include "crystal_energies.h"
 #include "nos_math.h"
+#include <nlohmann/json.hpp>
 
 namespace crystal_energies {
 	vec2 real_sh_rotation(const int l, const vec2& R)
@@ -322,6 +323,24 @@ namespace crystal_energies {
 		return J;
 	}
 
+	/*E_latt = 1/(2 N) sum_A sum_X E_AX in kJ/mol, a listed pair stands for w neighbours of A, or for one of A and one of B;
+	the weight falls linearly over the outer fifth of the sphere, the mean of the sums over those radii, which damps the
+	shell-to-shell jumps of a sharp cutoff on polar molecules
+	*/
+	static vec lattice_sum(const std::vector<pair>& pairs, const int nm, const double radius, int& np)
+	{
+		const double kJ = constants::kcal_mol_per_hartree * 4.184;
+		vec E(6, 0.0);
+		np = 0;
+		for (const pair& p : pairs) {
+			if (p.distance >= radius) continue;
+			const double f = (p.A == p.B ? p.w : 2) * std::min(1.0, (radius - p.distance) / (0.2 * radius)) * kJ / (2.0 * nm), e[6] = { p.E.electrostatic(), p.E.pol_A + p.E.pol_B, p.E.disp, p.E.rep - p.E.rep_x, p.E.rep_x, p.E.total() };
+			for (int k = 0; k < 6; k++) E[k] += f * e[k];
+			np++;
+		}
+		return E;
+	}
+
 	void write_table(const std::vector<pair>& pairs, const pathvec& structures, const dipole& D, std::ostream& out, const double radius)
 	{
 		const double kJ = constants::kcal_mol_per_hartree * 4.184;
@@ -340,24 +359,43 @@ namespace crystal_energies {
 			<< std::setprecision(4) << "# cell_dipole " << D.M[0] * debye << " " << D.M[1] * debye << " " << D.M[2] * debye << " "
 			<< std::sqrt(D.M[0] * D.M[0] + D.M[1] * D.M[1] + D.M[2] * D.M[2]) * debye << " " << D.Z << " " << constants::bohr2ang_p(D.volume, 3) << " " << D.E * kJ << "\n";
 		if (radius > 0) {
-			/*E_latt = 1/(2 N) sum_A sum_X E_AX, a listed pair stands for w neighbours of A, or for one of A and one of B;
-			the weight falls linearly over the outer fifth of the sphere, the mean of the sums over those radii, which damps the
-			shell-to-shell jumps of a sharp cutoff on polar molecules
-			*/
-			vec E(6, 0.0);
-			int np = 0, nm = (int)structures.size();
-			for (const pair& p : pairs) {
-				if (p.distance >= radius) continue;
-				const double f = (p.A == p.B ? p.w : 2) * std::min(1.0, (radius - p.distance) / (0.2 * radius)) * kJ / (2.0 * nm), e[6] = { p.E.electrostatic(), p.E.pol_A + p.E.pol_B, p.E.disp, p.E.rep - p.E.rep_x, p.E.rep_x, p.E.total() };
-				for (int k = 0; k < 6; k++) E[k] += f * e[k];
-				np++;
-			}
+			int np = 0;
+			const vec E = lattice_sum(pairs, (int)structures.size(), radius, np);
 			out << "# lattice R pairs E_elst E_pol E_disp E_rep E_xc E_total E_total+dE_dip (kJ/mol per molecule, molecule-centred sphere of radius R in A, tapered over 0.8-1 R)\n"
 				<< std::setprecision(3) << "# lattice " << radius << " " << np;
 			for (int k = 0; k < 6; k++) out << " " << E[k];
 			out << " " << E[5] + D.E * kJ << "\n";
 		}
 		out << std::flush;
+	}
+
+	void write_json(const std::vector<pair>& pairs, const pathvec& structures, const dipole& D, const std::filesystem::path& file, const double radius, const options& opt)
+	{
+		using json = nlohmann::ordered_json;
+		const double kJ = constants::kcal_mol_per_hartree * 4.184;
+		const char *term[6] = { "E_ele", "E_pol", "E_disp", "E_rep", "E_xc", "E_tot" }, *exchange[4] = { "dirac", "pbe", "b88", "r2scan" };
+		json j = { { "units", "kJ/mol, angstrom" }, { "molecules", json::array() },
+			{ "model", { { "repulsion_overlap", opt.repulsion_overlap }, { "repulsion_exchange", exchange[opt.repulsion_exchange] }, { "d4", opt.d4_functional }, { "scale", json::object() } } }, { "pairs", json::array() } };
+		for (int i = 0; i < (int)structures.size(); i++) j["molecules"].push_back(structures[i].generic_string());
+		for (int k = 0; k < 5; k++) j["model"]["scale"][term[k]] = 1.0;
+		for (const pair& p : pairs) {
+			if (!p.contact) continue;
+			const double e[6] = { p.E.electrostatic(), p.E.pol_A + p.E.pol_B, p.E.disp, p.E.rep - p.E.rep_x, p.E.rep_x, p.E.total() };
+			json q = { { "A", p.A }, { "B", p.B }, { "symop", p.symop }, { "n", p.n }, { "distance", p.distance }, { "weight", p.w }, { "centroid_A", p.centroid_A }, { "centroid_B", p.centroid_B } };
+			for (int k = 0; k < 6; k++) q[term[k]] = e[k] * kJ;
+			j["pairs"].push_back(q);
+		}
+		j["cell_dipole_energy"] = D.E * kJ;
+		if (radius > 0) {
+			int np = 0;
+			const vec E = lattice_sum(pairs, (int)structures.size(), radius, np);
+			j["lattice"] = { { "radius", radius }, { "pairs", np } };
+			for (int k = 0; k < 6; k++) j["lattice"][term[k]] = E[k];
+			j["lattice"]["E_tot_dipole_corrected"] = E[5] + D.E * kJ;
+		}
+		std::ofstream out(file);
+		err_checkf(out.good(), "Could not write " + file.string(), std::cout);
+		out << j.dump(1) << "\n";
 	}
 
 	int run(options& opt)
@@ -400,7 +438,9 @@ namespace crystal_energies {
 		err_checkf(out.good(), "Could not write " + J.output.string(), std::cout);
 		write_table(pairs, J.structures, D, out, radius);
 		write_table(pairs, J.structures, D, std::cout, radius);
-		std::cout << "Wrote " << J.output.string() << std::endl;
+		const std::filesystem::path json = std::filesystem::path(J.output).replace_extension(".json");
+		write_json(pairs, J.structures, D, json, radius, opt);
+		std::cout << "Wrote " << J.output.string() << " and " << json.string() << std::endl;
 		return 0;
 	}
 }

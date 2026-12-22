@@ -7,6 +7,7 @@
 #include <functional>
 #include <queue>
 #include <sstream>
+#include <nlohmann/json.hpp>
 
 namespace topology
 {
@@ -375,6 +376,25 @@ namespace topology
 			log << std::fixed << std::setprecision(4) << std::setw(9) << p.nearest_nucleus_distance << "\n";
 		}
 		log << std::defaultfloat << std::setprecision(6) << "\n";
+		bool energy = false;
+		for (const cp& p : r.points) energy = energy || std::isfinite(p.G);
+		if (energy) {
+			log << "Energy densities in a.u.: G = 1/2 sum n_i |grad phi_i|^2, V = 1/4 lap(rho) - 2G (local virial\n"
+				<< "theorem), H = G + V. E = V/2 at a bond point is Espinosa's estimate of a closed-shell contact's energy.\n\n"
+				<< std::setw(4) << "#" << std::setw(19) << "type" << std::setw(13) << "G" << std::setw(13) << "V" << std::setw(13) << "H"
+				<< std::setw(11) << "|V|/G" << std::setw(13) << "H/rho" << std::setw(13) << "E / Eh" << std::setw(12) << "E / kJ/mol" << "\n"
+				<< std::string(111, '-') << "\n";
+			i = 0;
+			for (const cp& p : r.points) {
+				log << std::setw(4) << ++i << std::setw(19) << kind_name(p.kind) << std::scientific << std::setprecision(4)
+					<< std::setw(13) << p.G << std::setw(13) << p.V() << std::setw(13) << p.H()
+					<< std::fixed << std::setw(11) << std::abs(p.V()) / p.G << std::scientific << std::setw(13) << p.H() / p.density;
+				if (p.kind == cp_kind::bond)
+					log << std::setw(13) << 0.5 * p.V() << std::fixed << std::setprecision(2) << std::setw(12) << 0.5 * p.V() * constants::kcal_mol_per_hartree * 4.184;
+				log << "\n";
+			}
+			log << std::defaultfloat << std::setprecision(6) << "\n";
+		}
 
 		log << "Counts: " << r.n_attractor << " attractor (3,-3), " << r.n_bond << " bond (3,-1), "
 			<< r.n_ring << " ring (3,+1), " << r.n_cage << " cage (3,+3)";
@@ -419,6 +439,41 @@ namespace topology
 		log << "------------------------------------------------------------\n";
 	}
 
+	void write_json(const result& r, const std::vector<nucleus>& nuclei, const std::filesystem::path& file)
+	{
+		using json = nlohmann::ordered_json;
+		auto label = [&nuclei](const int a) { return std::string(constants::atnr2letter(nuclei[a].Z)) + std::to_string(a + 1); };
+		json j = { { "units", "bohr, e/bohr^3, e/bohr^5 and hartree/bohr^3; E in the named unit" }, { "atoms", json::array() }, { "critical_points", json::array() } };
+		for (int a = 0; a < (int)nuclei.size(); a++)
+			j["atoms"].push_back({ { "label", label(a) }, { "Z", nuclei[a].Z }, { "position", nuclei[a].pos } });
+		int i = 0;
+		for (const cp& p : r.points) {
+			json c = { { "index", ++i }, { "type", p.kind == cp_kind::attractor ? "attractor" : p.kind == cp_kind::bond ? "bond" : p.kind == cp_kind::ring ? "ring" : p.kind == cp_kind::cage ? "cage" : "degenerate" },
+				{ "signature", p.positive - p.negative }, { "seed", seed_class_name(p.from) }, { "nna", p.is_nna }, { "position", p.position },
+				{ "rho", p.density }, { "laplacian", p.laplacian }, { "gradient_norm", p.gradient_norm }, { "eigenvalues", p.eigenvalues },
+				{ "nearest_atom", p.nearest_nucleus >= 0 ? json(label(p.nearest_nucleus)) : json() }, { "nearest_atom_distance", p.nearest_nucleus_distance } };
+			if (std::isfinite(p.G))
+				c.update({ { "G", p.G }, { "V", p.V() }, { "H", p.H() }, { "V_over_G", std::abs(p.V()) / p.G }, { "H_over_rho", p.H() / p.density } });
+			if (p.kind == cp_kind::bond) {
+				//the two nearest nuclei, the assignment of bond_graph_cycles
+				std::vector<int> order(nuclei.size());
+				for (int a = 0; a < (int)order.size(); a++) order[a] = a;
+				std::sort(order.begin(), order.end(), [&](const int a, const int b) { return array_length(p.position, nuclei[a].pos) < array_length(p.position, nuclei[b].pos); });
+				c["ellipticity"] = p.ellipticity;
+				if (order.size() > 1) c["atoms"] = { label(std::min(order[0], order[1])), label(std::max(order[0], order[1])) };
+				if (std::isfinite(p.G))
+					c.update({ { "E_espinosa_hartree", 0.5 * p.V() }, { "E_espinosa_kJ_mol", 0.5 * p.V() * constants::kcal_mol_per_hartree * 4.184 } });
+			}
+			j["critical_points"].push_back(c);
+		}
+		j["counts"] = { { "attractor", r.n_attractor }, { "bond", r.n_bond }, { "ring", r.n_ring }, { "cage", r.n_cage }, { "degenerate", r.n_degenerate }, { "nna", r.n_nna } };
+		j["poincare_hopf"] = { { "sum", r.sum }, { "expected", r.target } };
+		j["complete"] = r.complete;
+		std::ofstream out(file);
+		err_checkf(out.good(), "Could not write " + file.string(), std::cout);
+		out << j.dump(1) << "\n";
+	}
+
 	bool report(const std::filesystem::path& wfn_path, std::ostream& log)
 	{
 		err_checkf(std::filesystem::exists(wfn_path), "Could not find " + wfn_path.string(), log);
@@ -427,8 +482,17 @@ namespace topology
 		err_checkf(!n.empty(), "No nuclei in " + wfn_path.string(), log);
 		log << "Topological analysis of " << wfn_path.string() << ": " << n.size() << " nuclei\n";
 		const options opt{};
-		const result r = analyze_topology(wavy, n, opt);
+		result r = analyze_topology(wavy, n, opt);
+		for (int i = 0; i < (int)r.points.size(); i++) {
+			d3 grad;
+			double rho, tau, H[9];
+			wavy.computeValues(r.points[i].position, rho, grad, H, tau);
+			r.points[i].G = 0.5 * tau;
+		}
 		report_topology(r, n, log, opt);
+		const std::filesystem::path json = wfn_path.parent_path() / (wfn_path.stem().string() + ".topology.json");
+		write_json(r, n, json);
+		log << "Wrote " << json.string() << "\n";
 		return r.complete;
 	}
 }

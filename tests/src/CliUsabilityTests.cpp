@@ -247,7 +247,7 @@ TEST(CliUsability, AnalysisFlagsTakeTheirWavefunctionEitherWay)
 		{{"-wfn", w, "-npa"}, {"-npa", fixture("tests.toml"), "-wfn", w}}};
 	for (const auto& p : same)
 		EXPECT_EQ(fields(p.second), fields(p.first)) << p.second[0] << " " << p.second[1];
-	for (const char* f : {"-rho", "-elf", "-eli", "-lap", "-esp", "-rdg", "-s_rho", "-def", "-HDEF", "-fukui", "-eli_spin"})
+	for (const char* f : {"-rho", "-elf", "-eli", "-lap", "-esp", "-rdg", "-s_rho", "-def", "-HDEF", "-fukui", "-eli_spin", "-ked", "-ped", "-ted", "-lol"})
 		EXPECT_EQ(fields({f, w}), fields({"-wfn", w, f})) << f;
 }
 

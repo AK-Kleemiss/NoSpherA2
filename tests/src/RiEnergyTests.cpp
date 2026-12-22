@@ -28,6 +28,7 @@
 #include "core/tsc/tsc_label_converter.h"
 #include "core/base/sphere_lebedev_rule.h"
 #include <random>
+#include <nlohmann/json.hpp>
 #include <dusk/d4.hpp>
 #undef I
 #ifdef NOSPHERA2_USE_GPU
@@ -1767,6 +1768,19 @@ namespace NoSpherA2UnitTests
 		in.close();
 		EXPECT_EQ(rows, 8);
 		ASSERT_TRUE(found);
+		{
+			//the JSON beside the table holds the same rows at full precision
+			std::ifstream jin(dir / "ie.json");
+			ASSERT_TRUE(jin.good());
+			const nlohmann::json j = nlohmann::json::parse(jin);
+			ASSERT_EQ((int)j["pairs"].size(), rows);
+			for (int k = 0; k < rows; k++) {
+				const nlohmann::json& p = j["pairs"][k];
+				EXPECT_NEAR(p["E_ele"].get<double>() + p["E_pol"].get<double>() + p["E_disp"].get<double>() + p["E_rep"].get<double>() + p["E_xc"].get<double>(), p["E_tot"].get<double>(), 1e-9);
+				if (p["symop"].get<std::string>() == "-x,-y,-z+1" && p["n"][2].get<int>() == 1) EXPECT_NEAR(p["E_tot"].get<double>(), total, 6e-4);
+			}
+			EXPECT_FALSE(j.contains("lattice"));
+		}
 		WFN aux_B = aux_A;
 		std::vector<atom> atoms = aux_B.get_atoms();
 		atoms[0].set_coordinate(0, constants::ang2bohr(-1.0)), atoms[0].set_coordinate(1, constants::ang2bohr(-2.0)), atoms[0].set_coordinate(2, constants::ang2bohr(7.0));

@@ -718,7 +718,10 @@ void Calc_Prop(
 {
 	_time_point start = get_time();
 	const bool rdg = Cubes[cube_type::RDG].get_loaded(), lap = Cubes[cube_type::Lap].get_loaded(), elf = Cubes[cube_type::Elf].get_loaded(), eli = Cubes[cube_type::Eli].get_loaded();
-	const bool hess = rdg || lap;
+	//callers with their own cube list stop before the energy densities
+	auto on = [&Cubes](const int t) { return (int)Cubes.size() > t && Cubes[t].get_loaded(); };
+	const bool ked = on(cube_type::Ked), ped = on(cube_type::Ped), ted = on(cube_type::Ted), lol = on(cube_type::Lol);
+	const bool hess = rdg || lap || ped || ted;
 	const int s = hess ? 11 : 5;
 	cube rho_contrib(Cubes[cube_type::Rho]);
 	rho_contrib.set_zero();
@@ -739,6 +742,18 @@ void Calc_Prop(
 			}
 			if (lap)
 				add(Cubes[cube_type::Lap], q[5] + q[6] + q[7]);
+			//q[4] = sum n_i |grad phi_i|^2 = 2G; D0 = 3/10 (3 pi^2)^(2/3) rho^(5/3), the Thomas-Fermi G
+			const double G = 0.5 * q[4], L = hess ? q[5] + q[6] + q[7] : 0.0;
+			if (ked)
+				add(Cubes[cube_type::Ked], G);
+			if (ped)
+				add(Cubes[cube_type::Ped], 0.25 * L - 2 * G);
+			if (ted)
+				add(Cubes[cube_type::Ted], 0.25 * L - G);
+			if (lol) {
+				const double D0 = 0.3 * pow(3 * constants::PI2, constants::c_23) * pow(rho, constants::c_53);
+				add(Cubes[cube_type::Lol], rho > 0 ? D0 / (D0 + G) : 0.0);
+			}
 			if (rdg) {
 				add(Cubes[cube_type::RDG], rho > 0 ? constants::alpha_coef * sqrt(g2) / pow(rho, constants::c_43) : 0.0);
 				double H[9] = { q[5], q[8], q[9], q[8], q[6], q[10], q[9], q[10], q[7] };
