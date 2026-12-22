@@ -221,9 +221,8 @@ namespace {
 		void restore_F_calc() override { sf.restore_F_calc(); }
 	};
 
-	//The SCF XCW_wrapper runs at lambda on the reflection subset, set up as setup_system and setup_structure_factors do,
-	//cold, with dusk's whole result: what the SCF knows beyond SCF.log
-	dusk::Result p1_scf(const std::filesystem::path& dir, const std::string& settings_text, const double lambda)
+	//The structure factors on the reflection subset and dusk's input, set up as setup_system and setup_structure_factors do
+	template <class F> auto on_p1_sf(const std::filesystem::path& dir, const std::string& settings_text, F fn)
 	{
 		const auto hkl = dir / "subset.hkl";
 		write_subset_hkl(hkl);
@@ -248,11 +247,19 @@ namespace {
 		sf.set_phases();
 		sf.set_anom();
 		sf.setup_grid(dusk_bite_basis(in));
-		sf_coupling c(sf);
-		XCW_log_writer writer((dir / "SCF.log").string());
-		dusk_solver solver(std::move(in), writer, c);
-		solver.scf.set_strength(0, lambda);
-		return solver.scf.run();
+		return fn(sf, std::move(in));
+	}
+
+	//The SCF XCW_wrapper runs at lambda on the reflection subset, cold, with dusk's whole result: what the SCF knows beyond SCF.log
+	dusk::Result p1_scf(const std::filesystem::path& dir, const std::string& settings_text, const double lambda)
+	{
+		return on_p1_sf(dir, settings_text, [&](structure_factors& sf, dusk::Input in) {
+			sf_coupling c(sf);
+			XCW_log_writer writer((dir / "SCF.log").string());
+			dusk_solver solver(std::move(in), writer, c);
+			solver.scf.set_strength(0, lambda);
+			return solver.scf.run();
+		});
 	}
 
 	//One line of the lambda table XCW_wrapper::run prints per converged step:
@@ -1067,5 +1074,43 @@ TEST(XcwScfTests, DuskPerturbationMatchesFiniteDifferences)
 		EXPECT_LT(number_after(line, " rel "), 1e-6) << line;
 		EXPECT_LT(number_after(line, "max|dF| "), 1e-4) << line;
 	}
+	std::filesystem::remove_all(dir);
+}
+
+//Against F the perturbation divides by |Fc|: a fitted reflection whose Fc sums to exactly 0, as an absence can, adds
+//nothing, as if it were not fitted, instead of 0/0 in every element, and the response with the scale moving stays finite
+TEST(XcwScfTests, ReflectionWithFcExactlyZeroAddsNothingToThePerturbation)
+{
+	if (p1_fixture().empty()) GTEST_SKIP() << "fixture tests/P1_test not found";
+	const auto dir = scratch_dir();
+	on_p1_sf(dir, common + "f rhf start 0 step_size 0.01 end 0", [](structure_factors& sf, dusk::Input) {
+		const int n = sf.model_data.nmo;
+		dMatrix2 D(n, n), dD(n, n), with(n, n), without(n, n);
+		for (int i = 0; i < n; i++)
+			for (int j = 0; j < n; j++) {
+				D(i, j) = 0.05 * std::cos(0.7 * (i + j)) + (i == j ? 0.3 : 0.0);
+				dD(i, j) = 1e-3 * std::sin(0.3 * (i + j));
+			}
+		sf.calc_F_calc(D);
+		sf.eval_scale();
+		sf.calc_criteria();
+		int r0 = 0;
+		while (r0 < sf.model_data.nr && !sf.scatter_data.hkl_mask[r0]) r0++;
+		ASSERT_LT(r0, sf.model_data.nr);
+		sf.scatter_data.F_calc[r0] = 0.0;
+		std::ostringstream log;
+		sf.perturbation(with, false, log);
+		const dMatrix2 response = sf.perturbation_response(dD, 1.0);
+		for (size_t i = 0; i < response.extent(0) * response.extent(1); i++) ASSERT_TRUE(std::isfinite(response.data()[i])) << i;
+		sf.scatter_data.hkl_mask[r0] = 0;
+		sf.perturbation(without, false, log);
+		double dev = 0.0;
+		for (int i = 0; i < n; i++)
+			for (int j = 0; j < n; j++) {
+				ASSERT_TRUE(std::isfinite(with(i, j))) << i << " " << j;
+				dev = std::max(dev, std::abs(with(i, j) - without(i, j)));
+			}
+		EXPECT_EQ(dev, 0.0);
+	});
 	std::filesystem::remove_all(dir);
 }
