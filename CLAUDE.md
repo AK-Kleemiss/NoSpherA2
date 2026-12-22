@@ -255,8 +255,9 @@ code outside the target writes `core/<folder>/<file>`. The root keeps the CLI fr
 
 As of 2026-12-22 (SALTED memory budget), the centre slices of a SALTED prediction are sized from `-mem` (else 4 GiB, or
 half the free memory if less) and the model's per-centre arrays, every slice hands featomic only its centres' environment,
-and the parts of a merged model no longer solve the whole structure's EEQ; with the final GARLIC models peak memory stays at
-4.4-4.9 GB from 2k to 118k atoms. `SaltedFchkPredictorTests.MemBudgetSlicesPredictTheSame` is new. `ctest --preset
+the parts of a merged model no longer solve the whole structure's EEQ, and featomic gets the structure in a box (without a cell
+its neighbour search held all N^2/2 candidate pairs); with the final GARLIC models peak memory stays at 4.4-4.9 GB from 2k to
+118k atoms. `SaltedFchkPredictorTests.MemBudgetSlicesPredictTheSame` is new. `ctest --preset
 release-windows-tests -j 6` on a CUDA build (GPU present) reports **1600 passed, 0 failed, 12 skipped** (2 disabled) of 1614.
 See `UNIT_TESTS_STATUS.md`.
 

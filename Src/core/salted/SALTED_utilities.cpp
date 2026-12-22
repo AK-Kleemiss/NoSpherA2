@@ -299,6 +299,22 @@ std::string SALTED_Utils::FeatomicHyperParameters::to_json() const
 }
 
 
+// featomic puts a system without a cell into one cell-list cell and collects all N^2/2 candidate pairs before the
+// cutoff test (12 GB at 22k atoms); in a box wider than the atoms by twice the cutoff the pairs are the same
+static featomic::SimpleSystem boxed(const featomic::SimpleSystem& s, const double cutoff)
+{
+	const double* p = s.positions();
+	const int n = static_cast<int>(s.size());
+	double lo[3] = { DBL_MAX, DBL_MAX, DBL_MAX }, hi[3] = { -DBL_MAX, -DBL_MAX, -DBL_MAX };
+	for (int i = 0; i < n; i++)
+		for (int d = 0; d < 3; d++) { lo[d] = std::min(lo[d], p[3 * i + d]); hi[d] = std::max(hi[d], p[3 * i + d]); }
+	featomic::System::CellMatrix cell{};
+	for (int d = 0; d < 3; d++) cell[d][d] = hi[d] - lo[d] + 2 * cutoff + 1.0;
+	featomic::SimpleSystem b(cell);
+	for (int i = 0; i < n; i++) b.add_atom(s.types()[i], { p[3 * i], p[3 * i + 1], p[3 * i + 2] });
+	return b;
+}
+
 // Runs featomic's spherical expansion for the SALTED keys
 static metatensor::TensorMap get_feats_projs(featomic::SimpleSystem featomic_system, const SALTED_Utils::FeatomicHyperParameters& parameters, const std::vector<int32_t>& centres)
 {
@@ -350,6 +366,9 @@ static metatensor::TensorMap get_feats_projs(featomic::SimpleSystem featomic_sys
 #endif
 #endif
 	const auto t0 = std::chrono::steady_clock::now();
+	const featomic::System::CellMatrix c = featomic_system.cell();
+	if (featomic_system.size() > 0 && c[0][0] == 0.0 && c[1][1] == 0.0 && c[2][2] == 0.0)
+		featomic_system = boxed(featomic_system, parameters.cutoff_radius);
 	auto calculator = featomic::Calculator("spherical_expansion", modif_param.to_json().c_str());
 	const auto t1 = std::chrono::steady_clock::now();
 
