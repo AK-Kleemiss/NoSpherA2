@@ -20,6 +20,28 @@ dusk::BasisInput dusk_basis(const BasisSet& set, const ivec& Z) {
 	return b;
 }
 
+//dusk/src/core/molecule.cpp, declared as dusk/src/io/occ_input.cpp does
+namespace dusk::detail { std::filesystem::path basis_file(const std::string& name_or_file); }
+
+dusk::BasisInput dusk_orbital_basis(const std::string& name, const ivec& Z, std::ostream& log) {
+	if (BasisSetLibrary::check_basis_set_exists(name, true)) return dusk_basis(*BasisSetLibrary::get_basis_set(name), Z);
+	const std::filesystem::path f = dusk::detail::basis_file(name);
+	err_checkf(std::filesystem::is_regular_file(f), "-occ: there is no orbital basis set called \"" + name + "\", neither in NoSpherA2 nor as " + f.string(), log);
+	const bite::BasisSet set = bite::load_gaussian94(f);
+	dusk::BasisInput b;
+	for (int a = 0; a < static_cast<int>(Z.size()); a++) {
+		if (b.elements.count(Z[a])) continue;
+		err_checkf(set.has_element(Z[a]), "-occ: basis \"" + name + "\" has no functions for " + constants::atnr2letter(Z[a]), log);
+		std::vector<dusk::BasisShell>& shells = b.elements[Z[a]];
+		const std::span<const bite::ElementShell> s = set.shells(Z[a]);
+		for (int i = 0; i < static_cast<int>(s.size()); i++)
+			for (int k = 0; k < s[i].ncontr; k++)
+				shells.push_back({ s[i].l, s[i].exponents, vec(s[i].coefficients.begin() + k * s[i].exponents.size(), s[i].coefficients.begin() + (k + 1) * s[i].exponents.size()), 1 });
+	}
+	log << "Basis set " << name << " read from " << f.string() << std::endl;
+	return b;
+}
+
 dusk::Input dusk_input(const ivec& Z, const std::vector<d3>& pos, const int charge, const int mult, const BasisSet& orbital) {
 	dusk::Input in;
 	in.atomic_numbers = Z;

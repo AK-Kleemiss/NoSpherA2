@@ -254,7 +254,12 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 			Z.push_back(mol.atoms[a].Z);
 			pos.push_back(mol.atoms[a].position);
 		}
-		dusk::Input in = dusk_input(Z, pos, charge, mult, *BasisSetLibrary::get_basis_set(name));
+		dusk::Input in;
+		in.atomic_numbers = Z;
+		in.positions = pos;
+		in.charge = charge;
+		in.multiplicity = mult;
+		in.basis = dusk_orbital_basis(name, Z, log);
 		//the ECP of the basis is the one of DUSK's file of the same name (def2 on Rb-Rn); for a name DUSK has no file for it is
 		//unknown, and beyond Kr the library's sets may be valence only
 		std::vector<bite::EcpCenter> ecp;
@@ -373,13 +378,25 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 		});
 		//HAR: the SCF orbitals a previous cycle wrote for this input (same basis and electrons; the geometry may have moved)
 		//start the SCF instead of the SAD guess. Correlated, CI and TD outputs hold natural orbitals: not used.
+		//DIIS alone converges from orbitals this close; DUSK's default, TRAH at once, costs a DFT response per step
+		dusk::Result r;
 		const std::filesystem::path previous = toml.stem().string() + ".owf.fchk";
 		const int nel = scf.molecule().nelectrons(), nalpha = (nel + mult - 1) / 2, nbeta = nel - nalpha;  //ECP cores taken out
 		if (!corr && !ci && !td && !optimise && guess != "sad" && fchk_fits_guess(previous, dusk_bite_basis(in), nalpha, nbeta, ivec(in.atomic_numbers.begin(), in.atomic_numbers.end()))) {
-			scf.set_guess(dusk_guess_from_fchk(previous, dusk_bite_basis(in)));
+			const dusk::Wavefunction w = dusk_guess_from_fchk(previous, dusk_bite_basis(in));
+			scf.set_guess(w);
 			out << "start guess: the orbitals of " << previous.string() << "\n";
+			const dusk::Options safe = scf.options();
+			scf.options().second_order = dusk::SecondOrder::Off;
+			scf.options().max_iterations = std::min(30, safe.max_iterations);
+			r = scf.run();
+			scf.options() = safe;
+			if (!r.converged) {
+				out << "DIIS alone did not converge, again with second-order steps\n";
+				scf.set_guess(w);
+			}
 		}
-		const dusk::Result r = scf.run();
+		if (!r.converged) r = scf.run();
 		out << (r.converged ? "converged" : "NOT converged") << " in " << r.iterations << " iterations, E = " << std::fixed << std::setprecision(10) << r.energy << std::endl;
 		err_checkf(r.converged, "-occ: the DUSK SCF of " + toml.string() + " did not converge in " + std::to_string(r.iterations) + " iterations", log);
 		//the reaction-field energy is part of the SCF energy, the dispersion is not
