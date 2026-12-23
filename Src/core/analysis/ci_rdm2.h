@@ -20,11 +20,24 @@ struct CiRdm2
 //root, so no norm or root count to check), else <stem>.out or <stem>.log.  false, with the reason on log, when there is no
 //single-root det block, the WFN is unrestricted, or the CI 1-RDM does not reproduce the WFN occupations
 //(1e-4: catches a truncated print, a phase error and a CI in other orbitals than the gbw holds)
-bool load_ci_rdm2(const WFN& wave, CiRdm2& r, std::ostream& log);
+//printed, when given, receives the determinants themselves; it stays empty for occ's sidecar
+bool load_ci_rdm2(const WFN& wave, CiRdm2& r, std::ostream& log, std::vector<std::pair<std::string, double>>* printed = nullptr);
 
 //On-top alpha-beta pair density rho_2^ab(r,r) at p, the internal orbitals doubly occupied in every determinant;
 //rho[0], rho[1] get rho_alpha, rho_beta of the same 2-RDM, so a single determinant gives exactly rho_a rho_b
 double ci_on_top_ab(const WFN& wave, const CiRdm2& r, const d3& p, double rho[2]);
+
+//The CI vector itself: ORCA's strings (2 u d 0 per active orbital, spin orbitals 1a 1b 2a 2b ...) with coefficients, in
+//orbitals phi_t that need not be the WFN's: those are sum_t phi_t U(t,k), U n x n at [t*n+k], empty when they agree
+struct CiDets
+{
+	int first = 0;  //internal orbitals below the active ones
+	vec U;
+	std::vector<std::pair<std::string, double>> dets;
+};
+//<stem>.ci_dets, which -occ writes next to its .molden, else ORCA's print; both only when their occupations are those of the WFN
+bool load_ci_dets(const WFN& wave, CiDets& d, std::ostream& log);
+bool write_ci_dets(const std::filesystem::path& path, const CiDets& d);
 
 //The sidecar load_ci_rdm2 reads first; false when it cannot be written
 bool write_ci_rdm2(const std::filesystem::path& path, const CiRdm2& r);

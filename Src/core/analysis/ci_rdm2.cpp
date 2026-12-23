@@ -172,7 +172,7 @@ static bool read_ci_rdm2(const std::filesystem::path& path, CiRdm2& r)
 	return true;
 }
 
-bool load_ci_rdm2(const WFN& wave, CiRdm2& r, std::ostream& log)
+bool load_ci_rdm2(const WFN& wave, CiRdm2& r, std::ostream& log, std::vector<std::pair<std::string, double>>* printed)
 {
 	//occ's CI beside the wavefunction it wrote; the same checks as a printed CI below, past the print-only ones
 	std::filesystem::path side = wave.get_path();
@@ -304,5 +304,58 @@ bool load_ci_rdm2(const WFN& wave, CiRdm2& r, std::ostream& log)
 		<< " active orbitals, |1 - norm| " << std::scientific << std::setprecision(1) << std::abs(1.0 - norm)
 		<< ", 1-RDM vs occupations " << dev << "\n";
 	log << s.str();
+	if (printed) *printed = std::move(dets);
+	return true;
+}
+
+bool write_ci_dets(const std::filesystem::path& path, const CiDets& d)
+{
+	std::ofstream o(path);
+	const size_t n = d.dets.empty() ? 0 : d.dets.front().first.size();
+	o << "NOSDETS1 " << d.first << " " << n << " " << d.dets.size() << " " << d.U.size() << "\n" << std::setprecision(16);
+	for (const double u : d.U) o << u << "\n";
+	for (const auto& [s, c] : d.dets) o << s << " " << c << "\n";
+	return bool(o);
+}
+
+bool load_ci_dets(const WFN& wave, CiDets& d, std::ostream& log)
+{
+	std::filesystem::path side = wave.get_path();
+	side.replace_extension(".ci_dets");
+	if (!std::filesystem::exists(side))
+	{
+		CiRdm2 r;
+		if (!load_ci_rdm2(wave, r, log, &d.dets)) return false;
+		if (d.dets.empty()) { log << "  no determinants: " << side.filename().string() << " is missing, run the CI again with this version\n"; return false; }
+		d.first = r.first;
+		d.U = wave.get_natural_rotation();
+		return true;
+	}
+	auto refuse = [&](const std::string& why) { log << "  no determinants from " << side.filename().string() << ": " << why << "\n"; return false; };
+	std::ifstream in(side);
+	std::string magic;
+	size_t n = 0, nd = 0, nu = 0;
+	if (!(in >> magic >> d.first >> n >> nd >> nu) || magic != "NOSDETS1") return refuse("not a determinant file");
+	if (d.first < 0 || n == 0 || n > 64 || (nu != 0 && nu != n * n) || nd == 0 || d.first + n > size_t(wave.get_nmo())) return refuse("its active space does not fit the orbitals of the wavefunction");
+	d.U.resize(nu);
+	for (double& u : d.U) in >> u;
+	d.dets.resize(nd);
+	vec occ(n, 0.0);
+	for (auto& [s, c] : d.dets)
+	{
+		if (!(in >> s >> c) || s.size() != n) return refuse("it ends early");
+		for (size_t t = 0; t < n; t++) occ[t] += c * c * (s[t] == '2' ? 2.0 : s[t] == '0' ? 0.0 : 1.0);
+	}
+	//the occupations of the orbitals of the CI from both files: determinants left over from another run do not fit
+	double dev = 0.0;
+	for (size_t t = 0; t < n; t++)
+	{
+		double o = 0.0;
+		for (size_t k = 0; k < n; k++)
+			o += (nu ? d.U[t * n + k] * d.U[t * n + k] : double(t == k)) * wave.get_MO_occ(d.first + static_cast<int>(k));
+		dev = std::max(dev, std::abs(o - occ[t]));
+	}
+	if (dev > 1e-3) return refuse("its occupations differ from the wavefunction's by " + std::to_string(dev));
+	log << "  " << nd << " determinants from " << side.filename().string() << "\n";
 	return true;
 }
