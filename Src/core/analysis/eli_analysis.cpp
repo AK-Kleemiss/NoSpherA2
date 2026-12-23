@@ -675,13 +675,14 @@ void ELI_analysis(const WFN &wavy, options &opt) {
 	//basins follow the fitted density; a SALTED prediction has none, so they are skipped. -topology's Newton
 	//search on the analytic Hessian, checked against Poincare-Hopf: no grid decides which points exist
 	std::vector<critical_point> density_critical_points;
+	topology::result top;
 	if (opt.eli_only) std::cout << "-eli_only: density critical points and QTAIM basins skipped." << std::endl;
 	else if (l_w.get_nmo() > 0) {
 		//-topology's default 1.3 x (r_cov + r_cov) bond seeding misses hydrogen bonds and long contacts while
 		//Poincare-Hopf still closes; 2.5 reaches O-H...O and C-H...O, and seeding and fragment count share it
 		topology::options topo_opt;
 		topo_opt.bond_scale = 2.5;
-		const topology::result top = topology::analyze_topology(l_w, topology::nuclei_of(l_w), topo_opt);
+		top = topology::analyze_topology(l_w, topology::nuclei_of(l_w), topo_opt);
 		for (const topology::cp &p : top.points) {
 			if (p.kind != topology::cp_kind::attractor && p.density < basin_density_cutoff) continue;
 			//a saddle within a bohr of an ECP-cored nucleus sits in the pseudo-density's core hole and is no bond
@@ -722,6 +723,7 @@ void ELI_analysis(const WFN &wavy, options &opt) {
 		});
 		density_critical_points.swap(kept);
 	}
+	std::vector<topology::bond_path> bond_paths(density_critical_points.size());
 	if (!opt.eli_only) {
 	const section_log::tee cp_tee("qtaim");
 	std::cout << "Density Critical Points";
@@ -733,7 +735,6 @@ void ELI_analysis(const WFN &wavy, options &opt) {
 	}
 	else {
 		constexpr int nw = 15; // numeric field width — wide enough for large core densities
-		std::vector<topology::bond_path> bond_paths(density_critical_points.size());
 		{
 			const std::vector<topology::nucleus> nuclei = topology::nuclei_of(l_w);
 #pragma omp parallel for schedule(dynamic)
@@ -840,6 +841,21 @@ void ELI_analysis(const WFN &wavy, options &opt) {
 		}
 		std::cout << "\n";
 	}
+	}
+	if (!density_critical_points.empty()) {
+		//the listed points in the listed order, as -topology writes them
+		topology::result listed = top;
+		listed.points.clear();
+		for (const critical_point &cp : density_critical_points)
+			for (const topology::cp &p : top.points)
+				if (p.position == cp.position) {
+					listed.points.push_back(p);
+					listed.points.back().G = cp.kinetic_lagrangian;
+					break;
+				}
+		const std::filesystem::path json = opt.wfn.parent_path() / (opt.wfn.stem().string() + ".topology.json");
+		topology::write_json(listed, topology::nuclei_of(l_w), json, bond_paths);
+		std::cout << "Wrote " << json.generic_string() << std::endl;
 	}
 
 	//Every nucleus is a maximum of the density, whatever the grid says

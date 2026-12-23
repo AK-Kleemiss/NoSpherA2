@@ -98,6 +98,7 @@ Density Critical Points (9 found):
     Bond Path :   N0-Li4   BPL :         3.6882   GPL :         3.6882   BPL-GPL :         0.0000 bohr
    V         :    -4.0482e-02   G         :         0.0479   K         :    -7.4285e-03   L         :    -5.5339e-02
 
+Wrote ../RGBI_groups/nh3li.topology.json
 QTAIM attractors from the analytic field: 5 (5 nuclei, 0 non-nuclear)
   ELI-D maxima search on the host: auto, the host field costs 5.22 us a point, below 15
 ELI-D maxima from the analytic field: 8

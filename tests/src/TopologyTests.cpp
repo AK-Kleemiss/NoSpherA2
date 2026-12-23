@@ -1,6 +1,7 @@
 #include "pch.h"
 
 #include "core/analysis/topology.h"
+#include <nlohmann/json.hpp>
 
 //References whose topology symmetry fixes, not a golden file: six equal Gaussians on an octahedron
 //give 6 attractors, 12 bond, 8 ring and 1 cage point (vertices, edges, faces, centre), 6 - 12 + 8 - 1 = 1.
@@ -764,4 +765,50 @@ TEST(Topology, OctahedronEdgeBondPathIsCurved)
 		if (k > bp.bcp_index) EXPECT_GT(rho, last) << "point " << k;
 		last = rho;
 	}
+}
+
+//The path of the octahedron's +x +y edge in the JSON: both atoms by label, the bond point among the thinned points,
+//the ends on the nuclei; an end at a maximum off every nucleus names no atom
+TEST(Topology, JsonHoldsTheTracedBondPaths)
+{
+	const std::vector<topology::nucleus> nuc = octahedron_nuclei(2.0);
+	const gaussian_sum src = octahedron_source(nuc, 1.0);
+	const topology::result r = topology::analyze_topology(src, nuc, gaussian_options());
+	std::vector<topology::bond_path> paths(r.points.size());
+	for (size_t i = 0; i < paths.size(); i++)
+		if (r.points[i].kind == topology::cp_kind::bond) paths[i] = topology::trace_bond_path(src, r.points[i].position, nuc);
+	const std::filesystem::path f = std::filesystem::temp_directory_path() / "nos_bond_paths.topology.json";
+	auto read = [&f] { std::ifstream in(f); return nlohmann::json::parse(in); };
+	topology::write_json(r, nuc, f, paths);
+	const nlohmann::json j = read();
+	int n = 0;
+	for (size_t i = 0; i < paths.size(); i++) {
+		const nlohmann::json& p = j["critical_points"][i];
+		ASSERT_EQ(p.contains("path"), r.points[i].kind == topology::cp_kind::bond);
+		if (!p.contains("path")) continue;
+		n++;
+		const std::vector<d3> pts = p["path"]["points"].get<std::vector<d3>>();
+		EXPECT_EQ(p["path"]["atoms"][0], j["atoms"][paths[i].a]["label"]);
+		EXPECT_EQ(p["path"]["atoms"][1], j["atoms"][paths[i].b]["label"]);
+		EXPECT_EQ(pts.front(), nuc[paths[i].a].pos);
+		EXPECT_EQ(pts.back(), nuc[paths[i].b].pos);
+		EXPECT_NE(std::find(pts.begin(), pts.end(), r.points[i].position), pts.end());
+		EXPECT_LT(pts.size(), paths[i].points.size() / 5);
+		double length = 0.0;
+		for (size_t k = 1; k < pts.size(); k++) length += array_length(pts[k], pts[k - 1]);
+		EXPECT_NEAR(length, paths[i].bpl, 1E-3) << "the thinned points still follow the curve";
+	}
+	EXPECT_EQ(n, 12);
+	for (topology::bond_path& p : paths) p.gap_b = 1.0;
+	topology::write_json(r, nuc, f, paths);
+	for (const nlohmann::json& p : read()["critical_points"])
+		if (p.contains("path")) { EXPECT_TRUE(p["path"]["atoms"][1].is_null()); EXPECT_FALSE(p["path"]["atoms"][0].is_null()); }
+	topology::result ecp = r;
+	for (int a = 0; a < (int)nuc.size(); a++) ecp.coreless_nuclei.push_back(a);
+	topology::write_json(ecp, nuc, f, paths);
+	for (const nlohmann::json& p : read()["critical_points"])
+		if (p.contains("path")) { EXPECT_FALSE(p["path"]["atoms"][1].is_null()); EXPECT_EQ(p["path"]["gaps"][1], 1.0); }
+	topology::write_json(r, nuc, f);
+	EXPECT_FALSE(read()["critical_points"].back().contains("path"));
+	std::filesystem::remove(f);
 }

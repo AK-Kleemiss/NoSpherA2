@@ -439,7 +439,7 @@ namespace topology
 		log << "------------------------------------------------------------\n";
 	}
 
-	void write_json(const result& r, const std::vector<nucleus>& nuclei, const std::filesystem::path& file)
+	void write_json(const result& r, const std::vector<nucleus>& nuclei, const std::filesystem::path& file, const std::vector<bond_path>& paths)
 	{
 		using json = nlohmann::ordered_json;
 		auto label = [&nuclei](const int a) { return std::string(constants::atnr2letter(nuclei[a].Z)) + std::to_string(a + 1); };
@@ -463,6 +463,19 @@ namespace topology
 				if (order.size() > 1) c["atoms"] = { label(std::min(order[0], order[1])), label(std::max(order[0], order[1])) };
 				if (std::isfinite(p.G))
 					c.update({ { "E_espinosa_hartree", 0.5 * p.V() }, { "E_espinosa_kJ_mol", 0.5 * p.V() * constants::kcal_mol_per_hartree * 4.184 } });
+			}
+			if (i <= (int)paths.size() && paths[i - 1].a >= 0) {
+				//an end at a non-nuclear attractor has no atom: null; a coreless (ECP) nucleus has its maximum off it, at the gap
+				const bond_path& bp = paths[i - 1];
+				auto end = [&](const int a, const double gap) {
+					const bool coreless = std::find(r.coreless_nuclei.begin(), r.coreless_nuclei.end(), a) != r.coreless_nuclei.end();
+					return gap > options{}.nna_distance && !coreless ? json() : json(label(a));
+				};
+				auto open = [](const double gap) { return gap > options{}.nna_distance ? gap : 0.0; }; //within it the path is joined to the nucleus
+				json pts = json::array();
+				for (size_t k = 0; k < bp.points.size(); k++)
+					if (k + 1 == bp.points.size() || k % 10 == 0 || k == bp.bcp_index) pts.push_back(bp.points[k]);
+				c["path"] = { { "atoms", { end(bp.a, bp.gap_a), end(bp.b, bp.gap_b) } }, { "length", bp.bpl }, { "geometric_length", bp.gpl }, { "gaps", { open(bp.gap_a), open(bp.gap_b) } }, { "points", pts } };
 			}
 			j["critical_points"].push_back(c);
 		}
@@ -489,9 +502,13 @@ namespace topology
 			wavy.computeValues(r.points[i].position, rho, grad, H, tau);
 			r.points[i].G = 0.5 * tau;
 		}
+		std::vector<bond_path> paths(r.points.size());
+#pragma omp parallel for schedule(dynamic)
+		for (int i = 0; i < (int)r.points.size(); i++)
+			if (r.points[i].kind == cp_kind::bond) paths[i] = trace_bond_path(wavy, r.points[i].position, n);
 		report_topology(r, n, log, opt);
 		const std::filesystem::path json = wfn_path.parent_path() / (wfn_path.stem().string() + ".topology.json");
-		write_json(r, n, json);
+		write_json(r, n, json, paths);
 		log << "Wrote " << json.string() << "\n";
 		return r.complete;
 	}
