@@ -1263,6 +1263,3 @@ bool BasisSetLibrary::read_basis_set_missing(const std::filesystem::path& basis_
 	ifile.close();
 	return true;
 };
-
-
-#include "../../basis_data.cpp"
