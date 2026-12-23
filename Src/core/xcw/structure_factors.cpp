@@ -12,7 +12,7 @@ structure_factors::structure_factors(options& opt_in) {
 	// Load the settings from the options object
 	model_data.n_params = opt_in.xcw_settings.n_params;
 	extinction_settings.extinction_model = opt_in.xcw_settings.extinction_model;
-	err_checkf(BasisSetLibrary::check_basis_set_exists(opt_in.xcw_settings.basis_set_name, true), "XCW: there is no orbital basis set called \"" + opt_in.xcw_settings.basis_set_name + "\" in NoSpherA2", std::cout);
+	err_checkf(BasisSetLibrary::is_orbital_basis(opt_in.xcw_settings.basis_set_name), "XCW: there is no orbital basis set called \"" + opt_in.xcw_settings.basis_set_name + "\" in NoSpherA2", std::cout);
 	orbital_basis = opt_in.xcw_settings.basis_overrides.empty() ? BasisSetLibrary::get_basis_set(opt_in.xcw_settings.basis_set_name) :
 		BasisSetLibrary::get_basis_set_with_overrides(opt_in.xcw_settings.basis_set_name, opt_in.xcw_settings.basis_overrides);
 	extinction_settings.aniso = opt_in.xcw_settings.extinction_aniso;

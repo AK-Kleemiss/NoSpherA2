@@ -413,6 +413,11 @@ TEST(BasisConstantsLibraryTests, BasisSetNamesResolveByRule)
 	EXPECT_TRUE(BasisSetLibrary::check_basis_set_exists("def2-universal-jkfit"));
 	EXPECT_FALSE(BasisSetLibrary::check_basis_set_exists("def2-tzv"));
 	EXPECT_FALSE(BasisSetLibrary::check_basis_set_exists("no-such-basis"));
+	EXPECT_FALSE(BasisSetLibrary::is_orbital_basis("def2-svpd"));
+	//what Olex2 offers for XCW; "x2c-SVP" stands for x2c-svpall
+	for (const char* name : { "3-21G", "6-311++G(2d,2p)", "6-311G(d,p)", "6-31G(d,p)", "STO-3G", "cc-pVDZ", "cc-pVQZ", "cc-pVTZ", "def2-SVP", "def2-TZVP", "def2-TZVPD", "def2-TZVPP",
+		"def2-TZVPPD", "jorge-DZP", "jorge-DZP-DKH", "jorge-TZP", "jorge-TZP-DKH", "x2c-SVP", "x2c-TZVPP" })
+		EXPECT_TRUE(BasisSetLibrary::is_orbital_basis(name)) << name;
 }
 
 //STO-3G hydrogen and carbon as stored: exponents, contraction coefficients, 0-based l and shells

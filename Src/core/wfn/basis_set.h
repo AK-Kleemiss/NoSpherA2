@@ -86,6 +86,8 @@ namespace BasisSetLibrary {
 	std::shared_ptr<BasisSet> get_basis_set_with_overrides(const std::string& basis_name, const std::filesystem::path& path);
 	//exact_only: false for a name get_basis_set would only guess
 	bool check_basis_set_exists(std::string basis_name, const bool exact_only = false);
+	//false for a name get_basis_set would take for a fitting set
+	bool is_orbital_basis(const std::string& basis_name);
 
 	bool read_basis_set_vanilla(const std::filesystem::path& basis_set_path, WFN& wave, const bool& debug);
 
