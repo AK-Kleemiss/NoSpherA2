@@ -5,6 +5,7 @@
 #include "wfn_class.h"
 #include "wfn_dusk.h"
 #include "nos_math.h"
+#include "dense_la.h"
 #include "fchk.h"
 #include "ci_rdm2.h"
 #include "td_density.h"
@@ -79,6 +80,46 @@ static dusk::Wavefunction natural_orbitals(const dusk::Wavefunction& hf, const s
 	return w;
 }
 
+//Valence virtual orbitals (Schmidt, Hull, Windus, J. Phys. Chem. A 119 (2015) 10408): the virtual space turned so that the part of
+//MINAO the occupied orbitals leave over comes first, the antibonding partners of the bonds. Canonical virtuals are diffuse and make
+//a poor active space. Both parts diagonalise the Fock matrix again. Returns how many there are.
+static int valence_virtuals(dusk::Wavefunction& w, const dusk::Input& in, const ivec& Z, const std::vector<d3>& pos, const int charge, std::ostream& log) {
+	const std::shared_ptr<BasisSet> set = BasisSetLibrary::get_basis_set("minao");
+	for (const int z : Z) err_checkf(set->has_element(z), std::string("-occ: ci_virtuals = \"valence\" needs the MINAO basis, which has no ") + constants::atnr2letter(z), log);
+	const bite::Basis basis = dusk_bite_basis(in), minao = dusk_bite_basis(dusk_input(Z, pos, charge, 1, *set));
+	const int n = static_cast<int>(w.nbf), no = w.nalpha, nv = static_cast<int>(w.nmo) - no, m = static_cast<int>(minao.nbf()), k = std::min(m - no, nv);
+	err_checkf(k > 0, "-occ: ci_virtuals = \"valence\": the minimal basis has no orbital beyond the " + std::to_string(no) + " occupied ones", log);
+	const dMatrix2 S12 = reshape<dMatrix2>(bite::overlap(basis, minao), Shape2D(n, m));
+	dMatrix2 Cv(n, nv);
+	for (int i = 0; i < n; i++)
+		for (int a = 0; a < nv; a++) Cv(i, a) = w.C[0](i, no + a);
+	vec l;
+	err_checkf(la::cholesky(reshape<dMatrix2>(bite::overlap(minao), Shape2D(m, m)), l), "-occ: the MINAO overlap is not positive definite", log);
+	const dMatrix2 M = la::mm(Cv, S12, true), A = la::mm(M, la::spd_solve(l, la::mm(S12, Cv, true)));
+	vec share;
+	dMatrix2 U, turned(n, nv);
+	err_checkf(la::sym_eig(A, share, U), "-occ: the valence virtual orbitals could not be found", log);
+	for (const bool valence : { true, false }) {
+		const int first = valence ? nv - k : 0, size = valence ? k : nv - k, to = valence ? 0 : k;
+		if (size == 0) continue;
+		const dMatrix2 u = la::block(U, 0, first, nv, size);
+		dMatrix2 eu(nv, size), R;
+		for (int a = 0; a < nv; a++)
+			for (int b = 0; b < size; b++) eu(a, b) = w.eps[0][no + a] * u(a, b);
+		vec e;
+		err_checkf(la::sym_eig(la::mm(u, eu, true), e, R), "-occ: the valence virtual orbitals could not be ordered", log);
+		const dMatrix2 C = la::mm(Cv, la::mm(u, R));
+		for (int b = 0; b < size; b++) {
+			w.eps[0][no + to + b] = e[b];
+			for (int i = 0; i < n; i++) turned(i, to + b) = C(i, b);
+		}
+	}
+	for (int i = 0; i < n; i++)
+		for (int a = 0; a < nv; a++) w.C[0](i, no + a) = turned(i, a);
+	log << "  " << k << " valence virtual orbitals, " << std::fixed << std::setprecision(3) << share[nv - k] << " to " << share[nv - 1] << " of them in the minimal basis" << std::defaultfloat << "\n";
+	return k;
+}
+
 WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memory_mb, const std::filesystem::path& scf_log, std::ostream& log) {
 	std::map<std::string, std::string> keys = read_toml(toml, log);
 	const auto take = [&](const std::string& key, const std::string& fallback) {
@@ -147,10 +188,12 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 	const int ci_orbitals = integer("scf.ci_active_orbitals", "0"), ci_electrons = integer("scf.ci_active_electrons", "-1"), ci_internal = integer("scf.ci_internal", "-1"),
 		ci_roots = integer("scf.ci_roots", "1"), ci_root = integer("scf.ci_root", "0"), ci_mult = integer("scf.ci_multiplicity", "1"), ci_memory = integer("scf.ci_max_memory_mb", "0");
 	const double ci_tol = real("ci_tol", take("scf.ci_tol", "1e-10"));
+	const std::string ci_virtuals = to_lower(take("scf.ci_virtuals", "canonical"));
 	const int td_roots = integer("scf.td_roots", "5"), td_root = integer("scf.td_root", "0");
 	const bool td_triplet = to_lower(take("scf.td_triplet", "false")) != "false", td_relaxed = to_lower(take("scf.td_relaxed", "false")) != "false";
 	const std::string td_solver = to_lower(take("scf.td_solver", "auto")), td_xc = to_lower(take("scf.td_functional", "hf")), td_func = (m == "cis" || m == "tdhf") ? "hf" : td_xc;
 	err_checkf(!ci || m == "fci" || (ci_orbitals > 0 && ci_electrons >= 0), "-occ: method = \"casci\" needs ci_active_orbitals and ci_active_electrons in [scf]", log);
+	err_checkf(ci_virtuals == "canonical" || ci_virtuals == "valence", "-occ: ci_virtuals must be canonical or valence", log);
 	err_checkf(!ci || mult == 1, "-occ: CASCI/FCI needs a closed-shell RHF reference (multiplicity = 1); ci_multiplicity sets the states'", log);
 	err_checkf(!ci || (ci_root >= 0 && ci_root < ci_roots), "-occ: ci_root must be below ci_roots", log);
 	//multiplicity != 1 runs the response on a UHF/UKS reference (spin-conserving excitations of both spins); a triplet (spin-flip)
@@ -423,7 +466,13 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 			co.nroots = ci_roots;
 			co.multiplicity = ci_mult;
 			co.conv_residual = ci_tol;
-			const dusk::CIResult c = dusk::ci(scf, r, co);
+			dusk::Result ref = r;
+			if (!full && ci_virtuals == "valence") {
+				const int k = valence_virtuals(ref.wfn, in, Z, pos, charge, log);
+				if (co.frozen_core + ci_orbitals > r.wfn.nalpha + k)
+					log << "  WARNING: the active space is larger than the valence space (" << r.wfn.nalpha - co.frozen_core + k << " orbitals): the rest are not valence orbitals\n";
+			}
+			const dusk::CIResult c = dusk::ci(scf, ref, co);
 			log << "\n" << (full ? "FCI" : "CASCI") << "(" << c.nalpha + c.nbeta << "," << c.active_orbitals << ") above " << c.frozen_core
 				<< " internal orbitals, " << c.determinants << " determinants, " << c.iterations << " Davidson iterations\n";
 			for (int k = 0; k < static_cast<int>(c.roots.size()); k++)
@@ -450,7 +499,28 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 			rdm.Gab = sel.dm2[1].a;
 			const std::filesystem::path side = base.string() + ".ci_rdm2";
 			err_checkf(write_ci_rdm2(side, rdm), "-occ: could not write " + side.string(), log);
-			log << "  natural orbitals in " << molden.filename().string() << ", the 2-RDM in " << side.filename().string() << std::endl;
+			CiDets ds;
+			ds.first = c.frozen_core;
+			ds.U = c.roots[ci_root].U.a;
+			for (size_t a = 0; a < c.alpha_strings.size(); a++)
+				for (size_t b = 0; b < c.beta_strings.size(); b++) {
+					const double x = c.roots[ci_root].c[a * c.beta_strings.size() + b];
+					if (std::abs(x) < 1e-6) continue;
+					//dusk creates all alphas before the betas, ORCA orbital by orbital: each alpha passes the betas below it
+					std::string s(c.active_orbitals, '0');
+					int swaps = 0, below = 0;
+					for (int t = 0; t < c.active_orbitals; t++) {
+						const bool up = c.alpha_strings[a] >> t & 1, down = c.beta_strings[b] >> t & 1;
+						s[t] = up && down ? '2' : up ? 'u' : down ? 'd' : '0';
+						if (up) swaps += below;
+						below += down;
+					}
+					ds.dets.emplace_back(s, swaps & 1 ? -x : x);
+				}
+			const std::filesystem::path det_file = base.string() + ".ci_dets";
+			err_checkf(write_ci_dets(det_file, ds), "-occ: could not write " + det_file.string(), log);
+			log << "  natural orbitals in " << molden.filename().string() << ", the 2-RDM in " << side.filename().string() << ", the determinants in "
+				<< det_file.filename().string() << std::endl;
 			out << "E(" << m << ") = " << std::fixed << std::setprecision(10) << sel.energy << std::defaultfloat << std::endl;
 			if (output == "fchk") write_pure_fchk(owf, in, nat.wfn, nat.wfn.total_density(), sel.energy);
 			return wfn_from_dusk(nat, in, &occupations);

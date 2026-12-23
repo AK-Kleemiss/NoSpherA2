@@ -341,6 +341,10 @@ struct options
 	bool fukui_analysis_run = false;
 	//EQC decomposition (-eqc), run from run_app_impl like -fukui_analysis; fragments are 0-based atoms, charge, mult
 	bool eqc = false;
+	//-pda: maxima of |Psi|^2 over all electrons, run like -eqc
+	bool pda = false;
+	int pda_samples = 10000;
+	double pda_dsim = 0.2;  //bohr
 	struct eqc_fragment
 	{
 		ivec atoms;

@@ -4,6 +4,7 @@
 #include "cube.h"
 #include "properties.h"
 #include "eqc.h"
+#include "pda.h"
 #include "bondwise_analysis.h"
 #include "b2c.h"
 #include "eli_family.h"
@@ -221,6 +222,7 @@ const std::vector<analysis>& analyses()
 	static const std::vector<analysis> list = {
 		{[](const options& o) -> const char* { return o.fukui_analysis_run ? "-fukui_analysis" : nullptr; }, true, run_fukui},
 		{[](const options& o) -> const char* { return o.eqc ? "-eqc" : nullptr; }, true, run_eqc},
+		{[](const options& o) -> const char* { return o.pda ? "-pda" : nullptr; }, true, [](options& o, const char*, std::ostream&) { return pda::run(o, std::cout); }},
 		{[](const options& o) -> const char* { return o.fba ? "-fba" : nullptr; }, false, run_fba},
 		{[](const options& o) -> const char* { return o.partition_run ? "-partition" : nullptr; }, true, run_partition},
 		{[](const options& o) -> const char* { return !o.eli_analysis_run ? nullptr : o.qtaim_only ? "-qtaim" : "-eli_analysis"; }, false, run_basins}};
