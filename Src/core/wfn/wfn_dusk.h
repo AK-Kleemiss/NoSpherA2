@@ -9,6 +9,9 @@ class WFN;
 //The shells of set for the elements Z, as dusk::Input takes them: per element in the set's order, coefficients of
 //normalised primitives; dusk scales every contracted spherical function to unit norm (Normalization::Unit)
 dusk::BasisInput dusk_basis(const BasisSet& set, const ivec& Z);
+//the orbital basis called name: the library's set of exactly that name, else DUSK's file (or the given .gbs file). Never the library's
+//guess, which takes def2-svpd for def2-svpd-rifit
+dusk::BasisInput dusk_orbital_basis(const std::string& name, const ivec& Z, std::ostream& log);
 //Atoms (Z, bohr), charge, multiplicity and the orbital basis of an SCF; options, aux basis and terms are the caller's
 dusk::Input dusk_input(const ivec& Z, const std::vector<d3>& pos, const int charge, const int mult, const BasisSet& orbital);
 //The basis dusk runs on for in: spherical, Normalization::Unit, atom by atom, m = -l..l, p as y z x

@@ -322,6 +322,18 @@ TEST(OccTaskTests, CosxReproducesExactExchange)
 	std::filesystem::remove_all(tmp_dir());
 }
 
+//sets the library has only fitting sets for: they come from DUSK's files (ORCA 6.1.1, HF NoRI VeryTightSCF, same geometry)
+TEST(OccTaskTests, OrbitalBasisIsNeverAFittingSet)
+{
+	const std::vector<std::pair<std::string, double>> orca = { { "def2-svpd", -75.974221624061 }, { "aug-cc-pvtz", -76.060572877837 }, { "def2-QZVPPD", -76.067051802095 } };
+	for (int i = 0; i < static_cast<int>(orca.size()); i++) {
+		const run r = occ(toml("basis_" + std::to_string(i), "hf", orca[i].first, ""));
+		EXPECT_NEAR(r.wfn.get_total_energy(), orca[i].second, 1e-6) << orca[i].first;
+		EXPECT_NE(r.log.find("read from"), std::string::npos) << r.log;
+	}
+	std::filesystem::remove_all(tmp_dir());
+}
+
 //freq_temperature reaches the thermochemistry: the zero-point energy stays, U and H rise and G falls with T
 TEST(OccTaskTests, ThermochemistryTakesTheTemperature)
 {
@@ -344,6 +356,9 @@ TEST(OccTaskDeathTest, RefusedCombinations)
 	const auto refused = [](const std::filesystem::path& f, const std::string& why) {
 		EXPECT_EXIT(wavefunction_from_toml(f, 0, tmp_dir() / "refused_scf.log", std::cerr), ::testing::ExitedWithCode(ERROR_CHECK_EXIT_CODE), why) << f.stem().string();
 	};
+	refused(toml("no_basis", "hf", "def2-svpp", ""), "there is no orbital basis set called \"def2-svpp\"");
+	refused(toml("guessed_basis", "hf", "cc-pv5z", ""), "there is no orbital basis set called \"cc-pv5z\"");
+	refused(toml("no_iodine", "hf", "aug-cc-pvtz", "", hi), "has no functions for I");
 	refused(toml("bad_task", "hf", "sto-3g", "task = \"irc\"\n"), "task must be energy, opt, freq or opt\\+freq");
 	refused(toml("ccsd_opt", "ccsd", "sto-3g", "task = \"opt\"\n"), "needs the gradient of an SCF energy");
 	refused(toml("bad_conv", "hf", "sto-3g", "task = \"opt\"\nopt_convergence = \"verytight\"\n"), "opt_convergence must be normal, tight or loose");
