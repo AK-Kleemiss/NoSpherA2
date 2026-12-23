@@ -192,9 +192,11 @@ namespace NoSpherA2UnitTests
 	TEST(XcwCleanupTests, OrbitalBasisIsNeverAFittingSet)
 	{
 		EXPECT_TRUE(BasisSetLibrary::check_basis_set_exists("def2-svpd"));
-		EXPECT_FALSE(BasisSetLibrary::check_basis_set_exists("def2-svpd", true));
-		for (const char* name : { "def2-svp", "def2-TZVP", "cc-pvtz", "sto-3g" })
-			EXPECT_TRUE(BasisSetLibrary::check_basis_set_exists(name, true)) << name;
+		EXPECT_FALSE(BasisSetLibrary::is_orbital_basis("def2-svpd"));
+		//what Olex2 offers for XCW; "x2c-SVP" stands for x2c-svpall
+		for (const char* name : { "3-21G", "6-311++G(2d,2p)", "6-311G(d,p)", "6-31G(d,p)", "STO-3G", "cc-pVDZ", "cc-pVQZ", "cc-pVTZ", "def2-SVP", "def2-TZVP", "def2-TZVPD", "def2-TZVPP",
+			"def2-TZVPPD", "jorge-DZP", "jorge-DZP-DKH", "jorge-TZP", "jorge-TZP-DKH", "x2c-SVP", "x2c-TZVPP" })
+			EXPECT_TRUE(BasisSetLibrary::is_orbital_basis(name)) << name;
 		EXPECT_EXIT({
 			std::cout.rdbuf(std::cerr.rdbuf());
 			options opt;
