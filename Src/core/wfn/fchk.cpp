@@ -719,7 +719,7 @@ bool read_fchk_integer_block(std::ifstream& in, const char* heading, ivec& resul
 				temp = stoi(line.substr(12 * (run % 6), 12 * (run % 6 + 1)));
 				result.push_back(temp);
 				run++;
-				if (run % 6 == 0)
+				if (run % 6 == 0 && run < limit)
 						getline_universal(in, line);
 		}
 		return true;
@@ -740,7 +740,7 @@ bool read_fchk_double_block(std::ifstream& in, const char* heading, vec& result,
 				temp = stod(line.substr(16 * (run % 5), 16 * (run % 5 + 1)));
 				result.push_back(temp);
 				run++;
-				if (run % 5 == 0)
+				if (run % 5 == 0 && run < limit)
 						getline_universal(in, line);
 		}
 		return true;
