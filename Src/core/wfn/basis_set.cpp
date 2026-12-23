@@ -18,7 +18,7 @@ std::shared_ptr<std::array<std::vector<primitive>, 118>> BasisSet::get_data() {
 };
 
 const std::span<const SimplePrimitive> BasisSet::operator[](const int& element) const {
-	err_checkf(_elementCounts[element] != 0, "Basis set for element " + std::to_string(element) + " is not defined!", std::cout);
+	err_checkf(_elementCounts[element] != 0, "Basis set " + _name + " has no functions for " + constants::atnr2letter(element + 1) + "!", std::cout);
 	return { _primitives + _elementOffsets[element], static_cast<std::size_t>(_elementCounts[element]) };
 }
 
@@ -543,6 +543,13 @@ bool BasisSetLibrary::check_basis_set_exists(std::string basis_name) {
 	std::vector<std::string> candidates;
 	bool exact = false;
 	return find_basis_set_index(normalize_basis_name(basis_name), candidates, exact) >= 0;
+}
+
+bool BasisSetLibrary::is_orbital_basis(const std::string& basis_name) {
+	std::vector<std::string> candidates;
+	bool exact = false;
+	const int i = find_basis_set_index(normalize_basis_name(basis_name), candidates, exact);
+	return i >= 0 && (exact || basis_sets[i].name.ends_with("-basis"));
 }
 
 std::shared_ptr<BasisSet> BasisSetLibrary::get_basis_set_with_overrides(const std::string& basis_name, const std::filesystem::path& path) {
