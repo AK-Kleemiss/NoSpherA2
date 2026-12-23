@@ -2,7 +2,10 @@
 
 #include "core/base/convenience.h"
 #include "core/base/nos_math.h"
+#include "core/options.h"
+#include "core/wfn/basis_set.h"
 #include "core/xcw/cell.h"
+#include "core/xcw/structure_factors.h"
 #include <cstring>
 #include <random>
 #include <ranges>
@@ -183,5 +186,20 @@ namespace NoSpherA2UnitTests
 			}
 			r++;
 		}
+	}
+
+	//the library holds only fitting sets for def2-SVPD; get_basis_set would guess one of them for the orbitals
+	TEST(XcwCleanupTests, OrbitalBasisIsNeverAFittingSet)
+	{
+		EXPECT_TRUE(BasisSetLibrary::check_basis_set_exists("def2-svpd"));
+		EXPECT_FALSE(BasisSetLibrary::check_basis_set_exists("def2-svpd", true));
+		for (const char* name : { "def2-svp", "def2-TZVP", "cc-pvtz", "sto-3g" })
+			EXPECT_TRUE(BasisSetLibrary::check_basis_set_exists(name, true)) << name;
+		EXPECT_EXIT({
+			std::cout.rdbuf(std::cerr.rdbuf());
+			options opt;
+			opt.xcw_settings.basis_set_name = "def2-svpd";
+			structure_factors sf(opt);
+		}, [](const int code) { return code != 0; }, "no orbital basis set called \"def2-svpd\"");
 	}
 }
