@@ -133,7 +133,7 @@ to the scattering factors like any other wavefunction, and `output = "fchk"` wri
 | `"mp3"`, `"mp4(sdq)"`, `"mp4"` | unrelaxed MPn, the definition of ORCA's AutoCI `density unrelaxed`. |
 | `"ccsd"` | unrelaxed CCSD from the Lambda equations; `ccsd_density = "relaxed"` the orbital-relaxed one; `ccsd_local = true` local CCSD (closed shell). |
 | `"ccsd(t)"` | unrelaxed CCSD(T): the derivative of the orbital-invariant (semicanonical) (T) at fixed orbitals, with its occupied-occupied and virtual-virtual blocks, the density of ORCA's AutoCI and of PySCF `ccsd_t_rdm_slow` with `for_grad=True` (DUSK issue #46). `ccsd_density = "relaxed"` the orbital-relaxed one. |
-| `"casci"` | DUSK's determinant CASCI on the RHF orbitals (`dusk/ci.hpp`: Knowles-Handy/Olsen strings, Davidson); `[scf]` keys `ci_active_orbitals`, `ci_active_electrons` (required), `ci_internal` (default (N - active electrons)/2), `ci_roots` (1), `ci_root` (0, the root whose density is used), `ci_multiplicity` (1; 2S + 1 of the roots kept, roots of other spin are dropped by their <S^2>), `ci_tol` (1e-10, the residual of every root), `ci_max_memory_mb` (default `-mem`). Writes `<stem>.molden` (natural orbitals) and `<stem>.ci_rdm2` (that root's active 1- and 2-RDM) beside the toml; `-fba` / `-eli_family` on the molden read the 2-RDM. |
+| `"casci"` | DUSK's determinant CASCI on the RHF orbitals (`dusk/ci.hpp`: Knowles-Handy/Olsen strings, Davidson); `[scf]` keys `ci_active_orbitals`, `ci_active_electrons` (required), `ci_virtuals` (`canonical`, or `valence`: valence virtual orbitals first, the antibonding partners of the bonds; see [Correlated wavefunctions](Correlated-Wavefunctions.md#3-dusk-inside-nosphera2--occ)), `ci_internal` (default (N - active electrons)/2), `ci_roots` (1), `ci_root` (0, the root whose density is used), `ci_multiplicity` (1; 2S + 1 of the roots kept, roots of other spin are dropped by their <S^2>), `ci_tol` (1e-10, the residual of every root), `ci_max_memory_mb` (default `-mem`). Writes `<stem>.molden` (natural orbitals) and `<stem>.ci_rdm2` (that root's active 1- and 2-RDM) beside the toml; `-fba` / `-eli_family` on the molden read the 2-RDM. |
 | `"fci"` | the same over every orbital, no internal ones. |
 | `"cis"`, `"tdhf"` | DUSK's CIS (TDA) or TDHF (RPA) on the RHF orbitals, or on UHF/UKS ones with `multiplicity` != 1 (`dusk/tddft.hpp`; the natural orbitals are then per spin, and `td_triplet` is refused); `[scf]` keys `td_roots` (5), `td_root` (0, the root whose density is used), `td_triplet` (false), `td_solver` (`auto`: the dense matrices up to 200 occupied-virtual pairs, else Davidson on products; `dense`, `davidson` force one), `td_relaxed` (false; true: the relaxed Z-vector density of a singlet root becomes the wavefunction). A `df-basis` takes the response's Coulomb products by RI. Writes `<stem>.molden` (natural orbitals of the density used) and `<stem>.td_dens` beside the toml: the root's AO transition density, the difference density used (relaxed with `td_relaxed`) and the ground-state density, in DUSK's (BITE's) AO order, with the natural orbitals in that order. |
 | `"tda"`, `"tddft"` | TDA or full RPA on the SCF (RKS, or UKS for `multiplicity` != 1) of `td_functional` (default `hf`): LDA, GGA, global and range-separated hybrids and meta-GGAs under DUSK's names (libxc's where DUSK has no alias, e.g. `hyb_gga_xc_cam_b3lyp`), the xc kernel from libxc on the toml's DFT grid (meta-GGAs by finite differences). Same keys. The density is unrelaxed unless `td_relaxed`. |
@@ -395,6 +395,19 @@ transfer and E2(D), and the DI uses the Mueller pair density; see
 `-nbo`/`-nbo_external`/`-nbo_parse`/`-convert_to_47` flag it belongs to** — they
 are read by a loop starting at that flag's position, so anything earlier on the
 line is ignored without a warning.
+
+### Probability density analysis (PDA)
+
+The most likely arrangements of **all** electrons at once: the local maxima of |Ψ(r₁ … r_N)|², each with the
+probability that a snapshot of the electrons belongs to it (Lüchow and co-workers; Heuer, Reuter & Lüchow, *Molecules*
+26 (2021) 911). How it works and what it can and cannot say: [Correlated wavefunctions](Correlated-Wavefunctions.md#10-probability-density-analysis--pda).
+Console table and `<stem>.pda.json`. One-shot.
+
+| Option | Args | Default | Description |
+| --- | --- | --- | --- |
+| `-pda [wfn]` | 0-1 | | Analyse `<wfn>` or `-wfn`: HF or DFT orbitals (one determinant), or the natural orbitals of a CI with its determinants beside them: `<stem>.ci_dets` of `-occ` with `casci`/`fci`, or ORCA's `PrintWF det` output as `<stem>.out`. At most 200 electrons. |
+| `-pda_samples <n>` | 1 | `10000` | Snapshots of \|Ψ\|². The error of a weight falls with the square root. |
+| `-pda_dsim <bohr>` | 1 | `0.2` | Maxima whose electrons can be matched with no pair further apart than this count as one arrangement. |
 
 ### EQC energy decomposition
 

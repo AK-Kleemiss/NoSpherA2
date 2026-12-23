@@ -20,6 +20,7 @@ from the 1-RDM or refused. The tables below say which.
 7. [E2(D) and the reference SCF (`-nbo_ref`)](#7-e2d-and-the-reference-scf--nbo_ref)
 8. [The natural-occupation header](#8-the-natural-occupation-header)
 9. [How good the Müller DI is](#9-how-good-the-müller-di-is)
+10. [Probability density analysis (`-pda`)](#10-probability-density-analysis--pda)
 
 ---
 
@@ -130,10 +131,17 @@ With `output = "fchk"` the natural orbitals are written to `<stem>.owf.fchk`, th
 correlated density use an ORCA or molden file.
 
 `method = "casci"` (`ci_active_orbitals`, `ci_active_electrons` in `[scf]`) or `"fci"` runs DUSK's determinant CI
-(`dusk/ci.hpp`) on the RHF orbitals instead. Unlike the densities above it writes two files beside the toml:
+(`dusk/ci.hpp`) on the RHF orbitals instead. With `ci_virtuals = "valence"` the active space of a CASCI takes the valence
+virtual orbitals (Schmidt, Hull & Windus, *J. Phys. Chem. A* 119 (2015) 10408: the part of the MINAO basis the occupied orbitals leave
+over, i.e. the antibonding partners of the bonds, lowest first) instead of the lowest canonical ones, which are diffuse. Water
+CASCI(8,6)/cc-pVDZ then recovers 40 instead of 6 of the 53 mEh of ORCA's CASSCF(8,6). Use it whenever the active space should describe bonds.
+The occupied half stays the highest canonical orbitals: where those are lone pairs (HI), a (2,2) space correlates a lone pair and not the bond,
+so include the lone pairs. Unlike the densities above it writes two files beside the toml:
 `<stem>.molden`, the natural orbitals with their occupations (internal 2, the active ones from the CI, virtual 0),
 and `<stem>.ci_rdm2`, the active 1- and 2-RDM of the selected root in those orbitals. `-fba <stem>.molden` and
 `-eli_family <stem>.molden` find the `.ci_rdm2` and use the exact pair density, as with an ORCA determinant print.
+A third file, `<stem>.ci_dets`, holds the CI vector itself as text (coefficients above 1e-6, ORCA's strings and phases, over
+the RHF orbitals) for `-pda`.
 The `.ci_rdm2` is binary and in this machine's byte order.
 
 `method = "cis"`, `"tda"`, `"tdhf"` or `"tddft"` runs DUSK's linear response (`dusk/tddft.hpp`) on a closed-shell
@@ -309,3 +317,27 @@ H2O, NH3, FH, CO, HCN and N2; cc-pVDZ, H2 def2-TZVP):
 The sign of the change from HF is always right. On a triple bond Müller recovers about two thirds of the drop the
 exact DI shows (N2 CCSD: HF 3.03, Müller 2.31, exact −32 % from HF). These are limits of the 1-RDM functional, not of
 the implementation: closing them needs the 2-RDM.
+
+## 10. Probability density analysis (`-pda`)
+
+`-pda` samples |Ψ|² with 64 independent Metropolis walkers, follows every sample uphill to the maximum of its basin and
+counts. Two maxima are the same arrangement when their electrons can be paired (whatever their spin) with no pair
+further apart than `-pda_dsim`. The weight of an arrangement is the share of samples that end in it; the ± is the
+scatter between the walkers.
+
+- **One determinant (HF, DFT)** has no correlation between electrons of opposite spin. The two electrons of a bond
+  between equal atoms are then on the same side half of the time: H₂ gives 50 % covalent and 2 × 25 % ionic, whatever the
+  basis. Where the electrons sit is still informative; the ionic weights are too high.
+- **A CI over the bonding and antibonding orbitals** repairs that: H₂ CASCI(2,2)/STO-3G gives 82 % covalent. The numbers
+  depend on the basis through the shape of the orbitals at the nuclei. There is **no Jastrow factor**, so they are not those of
+  the published Slater-Jastrow wavefunctions.
+- DUSK's CASCI does not optimise orbitals, so give it `ci_virtuals = "valence"`: the share of covalent O-H pairs in water (cc-pVDZ, 12800
+  samples) is 18 % from HF, 22 % from CASCI(8,6) with canonical virtuals, 45 % with valence ones and 59 % from ORCA's CASSCF(8,6), which
+  works as well (with `PrintWF det`).
+- CI coefficients are used in order of size until the norm is 1 - 1e-5. Every string of an active space costs one
+  determinant per step, so go beyond about (10,10) with fewer samples.
+- For linear molecules and atoms, arrangements that differ by a turn about the axis are counted as one.
+
+`<stem>.pda.json` has `arrangements` (`weight`, `error`, `minus_ln_p` above the highest maximum, `text`, `electrons` with
+`spin`, `bohr`, `kind` core/lone/bond and `atom`, `coupled`: pairs whose spins are opposite in every maximum of the arrangement) and
+`bonds` (`split`: how often `first`:`second` electrons are nearer to either atom).
