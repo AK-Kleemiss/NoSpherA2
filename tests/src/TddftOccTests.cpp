@@ -539,6 +539,23 @@ TEST(TddftOccTests, LaterCycleStartsFromThePreviousOrbitalsAndFallsBackToSad)
 	EXPECT_TRUE(guessed);
 	EXPECT_LT(it1, it0);
 	EXPECT_NEAR(e1, e0, 1e-8);
+	//one H moved by 0.01 A: from the previous orbitals with DIIS, the energy as from SAD
+	{
+		const auto scf = [&](const double h, const std::string& guess) {
+			std::ofstream("moved.xyz") << "3\n\nO 0 0 0.117\nH 0 0.757 " << h << "\nH 0 -0.757 -0.469\n";
+			std::ofstream("s.toml") << "threads = 2\n[scf]\ninput = \"moved.xyz\"\nmethod = \"r2scan\"\nbasis = \"def2-svp\"\noutput = \"fchk\"\nguess = \"" << guess << "\"\n";
+			std::ostringstream log;
+			wavefunction_from_toml(dir / "s.toml", 0, dir / "s_scf.log", log);
+			std::ifstream f(dir / "s_scf.log");
+			return std::string((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+		};
+		const auto E = [](const std::string& t) { return std::stod(t.substr(t.find("E = ", t.rfind("converged in ")) + 4)); };
+		scf(-0.469, "sad");
+		const std::string warm = scf(-0.479, "auto");
+		EXPECT_NE(warm.find("start guess: the orbitals of"), std::string::npos) << warm;
+		EXPECT_EQ(warm.find("TRAH"), std::string::npos) << warm;
+		EXPECT_NEAR(E(warm), E(scf(-0.479, "sad")), 1e-7);
+	}
 	std::string text;
 	{ std::ifstream f("g.owf.fchk"); text.assign((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>()); }
 	//truncated in the orbitals
