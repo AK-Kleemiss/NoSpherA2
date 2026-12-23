@@ -376,6 +376,19 @@ transfer and E2(D), and the DI uses the Mueller pair density; see
 are read by a loop starting at that flag's position, so anything earlier on the
 line is ignored without a warning.
 
+### Probability density analysis (PDA)
+
+The most likely arrangements of **all** electrons at once: the local maxima of |Ψ(r₁ … r_N)|², each with the
+probability that a snapshot of the electrons belongs to it (Lüchow and co-workers; Heuer, Reuter & Lüchow, *Molecules*
+26 (2021) 911). How it works and what it can and cannot say: [Correlated wavefunctions](Correlated-Wavefunctions.md#10-probability-density-analysis--pda).
+Console table and `<stem>.pda.json`. One-shot.
+
+| Option | Args | Default | Description |
+| --- | --- | --- | --- |
+| `-pda [wfn]` | 0-1 | | Analyse `<wfn>` or `-wfn`: HF or DFT orbitals (one determinant), or the natural orbitals of a CI with its determinants beside them: `<stem>.ci_dets` of `-occ` with `casci`/`fci`, or ORCA's `PrintWF det` output as `<stem>.out`. At most 200 electrons. |
+| `-pda_samples <n>` | 1 | `10000` | Snapshots of \|Ψ\|². The error of a weight falls with the square root. |
+| `-pda_dsim <bohr>` | 1 | `0.2` | Maxima whose electrons can be matched with no pair further apart than this count as one arrangement. |
+
 ### EQC energy decomposition
 
 Rahm and Hoffmann's E = nX̄ + (Vnn − Eee) split of a bond-forming reaction,
