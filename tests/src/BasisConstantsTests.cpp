@@ -415,6 +415,25 @@ TEST(BasisConstantsLibraryTests, BasisSetNamesResolveByRule)
 	EXPECT_FALSE(BasisSetLibrary::check_basis_set_exists("no-such-basis"));
 }
 
+//shells per angular momentum as the Basis Set Exchange has them: combined s/p shells and general contractions had kept
+//only their first column of coefficients
+TEST(BasisConstantsLibraryTests, SharedExponentsKeepEveryContraction)
+{
+	const std::vector<std::tuple<std::string, int, ivec>> sets = {
+		{ "6-31G(d,p)", 6, { 3, 2, 1 } }, { "6-31G(d,p)", 26, { 5, 4, 2, 1 } }, { "6-311G(d,p)", 8, { 4, 3, 1 } }, { "6-311++G(2d,2p)", 8, { 5, 4, 2 } },
+		{ "x2c-SVPall", 26, { 5, 3, 3, 1 } }, { "x2c-TZVPall", 8, { 5, 3, 2, 1 } }, { "admm-1", 6, { 2, 2 } }, { "dgauss-a1-dftjfit", 6, { 7, 3, 3 } } };
+	for (const auto& [name, Z, expected] : sets) {
+		ivec found(expected.size(), 0);
+		int last = -1;
+		for (const SimplePrimitive& p : (*BasisSetLibrary::get_basis_set(name))[Z - 1]) {
+			ASSERT_LT(p.type, static_cast<int>(found.size())) << name;
+			if (p.shell != last) found[p.type]++;
+			last = p.shell;
+		}
+		EXPECT_EQ(found, expected) << name << " " << Z;
+	}
+}
+
 //STO-3G hydrogen and carbon as stored: exponents, contraction coefficients, 0-based l and shells
 TEST(BasisConstantsLibraryTests, Sto3gPrimitivesAndElementRange)
 {

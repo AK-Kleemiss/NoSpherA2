@@ -120,6 +120,16 @@ namespace
 	const vec hf_sto3g_water_freq = { 2170.0, 4140.0, 4391.0 };
 }
 
+//the sets that had lost functions, HF of water against ORCA 6.1 (exact integrals): the first ones did not run at all
+TEST(OccTaskTests, SetsWithSharedExponentsGiveOrcasEnergies)
+{
+	const std::vector<std::pair<std::string, double>> orca = { { "6-31G(d,p)", -76.022611067375 }, { "6-311G(d,p)", -76.046408744435 }, { "6-311++G(2d,2p)", -76.056113337137 },
+		{ "x2c-SVPall", -75.959215364376 }, { "x2c-TZVPall", -76.055534238667 }, { "x2c-TZVPPall", -76.059010967295 } };
+	for (int i = 0; i < static_cast<int>(orca.size()); i++)
+		EXPECT_NEAR(occ(toml("set_" + std::to_string(i), "hf", orca[i].first, "")).wfn.get_total_energy(), orca[i].second, 1e-6) << orca[i].first;
+	std::filesystem::remove_all(tmp_dir());
+}
+
 //task = "opt" reaches the HF/STO-3G minimum of water, writes it and every step, and the wavefunction is the one there
 TEST(OccTaskTests, OptReachesTheHfSto3gMinimumOfWater)
 {
