@@ -254,7 +254,12 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 			Z.push_back(mol.atoms[a].Z);
 			pos.push_back(mol.atoms[a].position);
 		}
-		dusk::Input in = dusk_input(Z, pos, charge, mult, *BasisSetLibrary::get_basis_set(name));
+		dusk::Input in;
+		in.atomic_numbers = Z;
+		in.positions = pos;
+		in.charge = charge;
+		in.multiplicity = mult;
+		in.basis = dusk_orbital_basis(name, Z, log);
 		//the ECP of the basis is the one of DUSK's file of the same name (def2 on Rb-Rn); for a name DUSK has no file for it is
 		//unknown, and beyond Kr the library's sets may be valence only
 		std::vector<bite::EcpCenter> ecp;
