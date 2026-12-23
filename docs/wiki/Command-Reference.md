@@ -133,7 +133,7 @@ against MKL (`OCC_DENSITY_CBLAS`), and reads the `ccsd_*` keys and writes the lo
 | `"ccsd"` | unrelaxed CCSD from the Lambda equations (PySCF `ccsd_lambda` / `ccsd_rdm`). |
 | `"ccsd(t)"` | unrelaxed CCSD(T): the (T) terms in Lambda and in the density, the response form (PySCF `ccsd_t_lambda_slow` / `ccsd_t_rdm_slow`, `for_grad=True`). |
 
-| `"casci"` | occ's determinant CASCI on the RHF orbitals (Knowles-Handy/Olsen strings, Davidson); `[scf]` keys `ci_active_orbitals`, `ci_active_electrons` (required), `ci_internal` (default (N - active electrons)/2), `ci_roots` (1), `ci_root` (0, the root whose density is used), `ci_multiplicity` (1; roots of other spins are skipped), `ci_tol` (1e-10), `ci_max_memory_mb` (4096). Writes `<stem>.molden` (natural orbitals) and `<stem>.ci_rdm2` (that root's active 1- and 2-RDM) beside the toml; `-fba` / `-eli_family` on the molden read the 2-RDM. |
+| `"casci"` | occ's determinant CASCI on the RHF orbitals (Knowles-Handy/Olsen strings, Davidson); `[scf]` keys `ci_active_orbitals`, `ci_active_electrons` (required), `ci_internal` (default (N - active electrons)/2), `ci_roots` (1), `ci_root` (0, the root whose density is used), `ci_multiplicity` (1; roots of other spins are skipped), `ci_tol` (1e-10), `ci_max_memory_mb` (4096). Writes `<stem>.molden` (natural orbitals), `<stem>.ci_rdm2` (that root's active 1- and 2-RDM) and `<stem>.ci_dets` (its determinants) beside the toml; `-fba` / `-eli_family` on the molden read the 2-RDM, `-pda` the determinants. |
 | `"fci"` | the same over every orbital, no internal ones. |
 | `"cis"`, `"tdhf"` | occ's CIS (TDA) or TDHF (RPA) on the RHF orbitals; `[scf]` keys `td_roots` (5), `td_root` (0, the root whose unrelaxed density is used), `td_triplet` (false), `td_solver` (`auto`: the dense matrices up to 2000 occupied-virtual pairs, else Davidson on (A + B) and (A - B) products; `dense`, `davidson` force one), `td_relaxed` (false; true: the relaxed Z-vector density of a singlet root, Furche-Ahlrichs, becomes the wavefunction), `td_eri_store_mb` (4096: memory for the four-centre integrals kept between the Davidson products; 0 evaluates them for every product), `td_jfit` (empty; an auxiliary basis such as `def2-universal-jfit` takes the response's Coulomb products by RI-J, faster for pure functionals but with a fitting error, 4e-4 Eh on ethylene PBE). Writes `<stem>.molden` (natural orbitals of the density used) and `<stem>.td_dens` beside the toml: the root's AO transition density sqrt(2) C_occ (X + Y) C_vir^T, its unrelaxed difference density and the ground-state density, in occ's AO order, with the natural orbitals in that order. |
 | `"tda"`, `"tddft"` | TDA or full RPA on the closed-shell SCF of `td_functional` (default `hf`): LDA, GGA, global and range-separated hybrids (CAM-B3LYP, wB97X: the long-range exchange from erf-attenuated integrals), the xc kernel from libxc's fxc on the toml's DFT grid; meta-GGAs without the laplacian (TPSS, r2SCAN) through the Davidson only. Same keys. The density is unrelaxed unless `td_relaxed`. |
@@ -375,6 +375,19 @@ transfer and E2(D), and the DI uses the Mueller pair density; see
 `-nbo`/`-nbo_external`/`-nbo_parse`/`-convert_to_47` flag it belongs to** — they
 are read by a loop starting at that flag's position, so anything earlier on the
 line is ignored without a warning.
+
+### Probability density analysis (PDA)
+
+The most likely arrangements of **all** electrons at once: the local maxima of |Ψ(r₁ … r_N)|², each with the
+probability that a snapshot of the electrons belongs to it (Lüchow and co-workers; Heuer, Reuter & Lüchow, *Molecules*
+26 (2021) 911). How it works and what it can and cannot say: [Correlated wavefunctions](Correlated-Wavefunctions.md#10-probability-density-analysis--pda).
+Console table and `<stem>.pda.json`. One-shot.
+
+| Option | Args | Default | Description |
+| --- | --- | --- | --- |
+| `-pda [wfn]` | 0-1 | | Analyse `<wfn>` or `-wfn`: HF or DFT orbitals (one determinant), or the natural orbitals of a CI with its determinants beside them: `<stem>.ci_dets` of `-occ` with `casci`/`fci`, or ORCA's `PrintWF det` output as `<stem>.out`. At most 200 electrons. |
+| `-pda_samples <n>` | 1 | `10000` | Snapshots of \|Ψ\|². The error of a weight falls with the square root. |
+| `-pda_dsim <bohr>` | 1 | `0.2` | Maxima whose electrons can be matched with no pair further apart than this count as one arrangement. |
 
 ### EQC energy decomposition
 

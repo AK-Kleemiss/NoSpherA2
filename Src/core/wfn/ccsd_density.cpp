@@ -196,7 +196,29 @@ occ::qm::cc::CIResult ci_from_occ_input(const std::string &toml_path, occ::io::O
 	c.G.assign(sel.G.data(), sel.G.data() + sel.G.size());
 	c.Gab.assign(sel.Gab.data(), sel.Gab.data() + sel.Gab.size());
 	err_checkf(write_ci_rdm2(side, c), "could not write " + side.string(), log);
-	log << "  natural orbitals in " << molden.filename().string() << ", the 2-RDM in " << side.filename().string() << "\n";
+	CiDets ds;
+	ds.first = r.n_internal;
+	for (int a = 0; a < r.U.rows(); a++)
+		for (int b = 0; b < r.U.cols(); b++) ds.U.push_back(r.U(a, b));
+	for (size_t a = 0; a < r.alpha_strings.size(); a++)
+		for (size_t b = 0; b < r.beta_strings.size(); b++) {
+			const double x = sel.c(a * r.beta_strings.size() + b);
+			if (std::abs(x) < 1e-6) continue;
+			//occ creates all alphas before the betas, ORCA orbital by orbital: each alpha passes the betas below it
+			std::string s(r.n_active, '0');
+			int swaps = 0, below = 0;
+			for (int o = 0; o < r.n_active; o++) {
+				const bool up = r.alpha_strings[a] >> o & 1, down = r.beta_strings[b] >> o & 1;
+				s[o] = up && down ? '2' : up ? 'u' : down ? 'd' : '0';
+				if (up) swaps += below;
+				below += down;
+			}
+			ds.dets.emplace_back(s, swaps & 1 ? -x : x);
+		}
+	const std::filesystem::path det_file = base.string() + ".ci_dets";
+	err_checkf(write_ci_dets(det_file, ds), "could not write " + det_file.string(), log);
+	log << "  natural orbitals in " << molden.filename().string() << ", the 2-RDM in " << side.filename().string() << ", the determinants in "
+		<< det_file.filename().string() << "\n";
 	return r;
 }
 

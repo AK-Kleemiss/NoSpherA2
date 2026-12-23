@@ -1356,6 +1356,25 @@ bool options::digest_property_options(const std::string &temp, int &i)
 			i++;
 		}
 	}
+	else if (temp == "-pda") {
+		pda = true;
+		if (i + 1 < argc && arguments[i + 1][0] != '-') {
+			wfn = arguments[++i];
+			err_checkf(std::filesystem::exists(wfn), "-pda: wavefunction does not exist: " + wfn.string(), std::cout);
+		}
+		else
+			line_wfn(temp, i);
+	}
+	else if (temp == "-pda_samples") {
+		err_checkf(i + 1 < argc && std::isdigit(static_cast<unsigned char>(arguments[i + 1][0])), "-pda_samples needs a number", std::cout);
+		pda_samples = std::stoi(arguments[++i]);
+		err_checkf(pda_samples > 0, "-pda_samples: at least 1", std::cout);
+	}
+	else if (temp == "-pda_dsim") {
+		err_checkf(i + 1 < argc, "-pda_dsim needs a distance in bohr", std::cout);
+		pda_dsim = std::stod(arguments[++i]);
+		err_checkf(pda_dsim > 0.0, "-pda_dsim: a distance above 0", std::cout);
+	}
 	else if (temp == "-eqc")
 	{
 		// Only records the request; eqc::run is called from run_app_impl.
@@ -2073,7 +2092,7 @@ const char *owning_analysis(const std::string &flag)
 	static const std::pair<const char *, const char *> families[] = {
 		{"-rgbi", "RGBI"}, {"-npa", "NPA"}, {"-ibo", "IBO"}, {"-nbo", "NBO"}, {"-nrt", "NRT"},
 		{"-nao", "NAO"}, {"-eli", "ELI-D"}, {"-elf", "ELF"}, {"-qtaim", "QTAIM"},
-		{"-basin", "QTAIM basin"}, {"-topology", "topology"}, {"-eqc", "EQC"}};
+		{"-basin", "QTAIM basin"}, {"-topology", "topology"}, {"-eqc", "EQC"}, {"-pda", "PDA"}};
 	for (const auto &f : families)
 		if (flag.rfind(f.first, 0) == 0)
 			return f.second;
