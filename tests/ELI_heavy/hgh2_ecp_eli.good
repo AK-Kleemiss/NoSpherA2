@@ -63,6 +63,7 @@ Density Critical Points (5 found):
     Bond Path :   Hg0-H1   BPL :         2.3464   GPL :         3.1180   BPL-GPL :        -0.7716 bohr   end maxima off nuclei by 0.7716 / 0.0000
    V         :    -1.7929e-01   G         :         0.0918   K         :     8.7438e-02   L         :    -4.4108e-03
 
+Wrote hgh2_ecp.topology.json
 QTAIM attractors from the analytic field: 3 (3 nuclei, 0 non-nuclear)
   ELI-D maxima search on the host: auto, the host field costs 4.39 us a point, below 15
 ELI-D maxima from the analytic field: 51

@@ -30,7 +30,7 @@ tests/sucrose_fchk_SF/olex2/Wfn_job/sucrose_rho.cube
 tests/sucrose_fchk_SF/olex2/Wfn_job/sucrose_lap.cube
 tests/sucrose_fchk_SF/olex2/Wfn_job/sucrose_eli.cube
 tests/epoxide_gbw/converted.wfn
-tests/epoxide_gbw/epoxide.topology.json
+tests/**/*.topology.json
 tests/epoxide_gbw/ie_epoxide.txt
 tests/epoxide_gbw/ie_epoxide.json
 tests/sucrose_fchk_SF/olex2/Wfn_job/sucrose_rho.cube

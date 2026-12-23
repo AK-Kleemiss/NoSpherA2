@@ -136,6 +136,7 @@ Density Critical Points (13 found):
     Bond Path :   U0-H1   BPL :         3.7795   GPL :         3.7795   BPL-GPL :         0.0000 bohr
    V         :    -8.5708e-02   G         :         0.0350   K         :     5.0675e-02   L         :     1.5642e-02
 
+Wrote uh6.topology.json
 QTAIM attractors from the analytic field: 7 (7 nuclei, 0 non-nuclear)
   ELI-D maxima search on the host: no usable device
 ELI-D maxima from the analytic field: 43

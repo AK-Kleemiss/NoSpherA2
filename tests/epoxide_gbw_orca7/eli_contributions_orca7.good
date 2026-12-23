@@ -154,6 +154,7 @@ Density Critical Points (15 found):
     DelSqRho  :         0.2690
    V         :    -3.1791e-01   G         :         0.1926   K         :     1.2533e-01   L         :    -6.7247e-02
 
+Wrote epoxide.topology.json
 QTAIM attractors from the analytic field: 7 (7 nuclei, 0 non-nuclear)
   ELI-D maxima search on the host: auto, the host field costs 2.86 us a point, below 15
 ELI-D maxima from the analytic field: 12
