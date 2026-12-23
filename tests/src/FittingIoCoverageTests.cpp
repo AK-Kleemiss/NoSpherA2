@@ -1318,6 +1318,35 @@ TEST(FittingIoCoverageFchkTests, ReadFchkDoubleFromStreamAndErrors)
 	EXPECT_EXIT(read_fchk_double(std::string("Total Energy R 1.0")), ::testing::ExitedWithCode(ERROR_CHECK_EXIT_CODE), ".*");
 }
 
+//A block that fills its last line (6 integers, 5 reals) leaves the next heading unread, so a read without rewind finds it.
+TEST(FittingIoCoverageFchkTests, FullLastLineKeepsTheNextHeading)
+{
+	Scratch s("FchkFullLine");
+	const std::string pad(32, ' ');
+	write_text(s.dir / "full.fchk",
+		"Shell types" + pad + "I   N=           6\n           0           1           2           3           4           5\n"
+		"Shell coord" + pad + "R   N=           5\n  1.00000000E+00  2.00000000E+00  3.00000000E+00  4.00000000E+00  5.00000000E+00\n"
+		"Shell atoms" + pad + "I   N=           1\n           7\n");
+	std::ifstream in(s.dir / "full.fchk");
+	ivec types, atoms;
+	vec coord;
+	ASSERT_TRUE(read_fchk_integer_block(in, "Shell types", types, false));
+	EXPECT_EQ(types, ivec({ 0, 1, 2, 3, 4, 5 }));
+	std::streampos pos = in.tellg();
+	std::string line;
+	std::getline(in, line);
+	ASSERT_EQ(line.substr(0, 11), "Shell coord");
+	in.seekg(pos);
+	ASSERT_TRUE(read_fchk_double_block(in, "Shell coord", coord, false));
+	EXPECT_EQ(coord, vec({ 1.0, 2.0, 3.0, 4.0, 5.0 }));
+	pos = in.tellg();
+	std::getline(in, line);
+	ASSERT_EQ(line.substr(0, 11), "Shell atoms");
+	in.seekg(pos);
+	ASSERT_TRUE(read_fchk_integer_block(in, "Shell atoms", atoms, false));
+	EXPECT_EQ(atoms, ivec({ 7 }));
+}
+
 //----------------------------------------------------------------------------------------------
 //npy.h
 //----------------------------------------------------------------------------------------------
