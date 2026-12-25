@@ -1432,27 +1432,10 @@ dmin = 0.73
 coef = ["test_cysteine.npy", "cc-pvqz-jkfit"]
 no_gpu_salted = ""
 
-# Bonding analyses on in-repo wavefunctions, references written by the build before the Dec 2026 speed-ups: NBO + NRT of
-# hypervalent TeF6 and of Ni(CO)4 (back-donation), QTAIM and ELI-D basins of Ni(CO)4, NPA through an ECP (Au2Br2), the
-# pair-density analysis of water, RGBI of sucrose (45 atoms) and IBO / NBO cubes of the epoxide
-[NRT_TeF6]
-directory = "RGBI_groups"
-good = "tef6_nrt.good"
-actual = "tef6_tzvp.nbo_log"
-
-[NRT_TeF6.args]
-nbo = "tef6_tzvp.gbw"
-nrt = ""
-
-[NRT_NiCO4]
-directory = "NiCO4_gbw"
-good = "ni_co_4_nrt.good"
-actual = "ni_co_4.nbo_log"
-
-[NRT_NiCO4.args]
-nbo = "ni_co_4.gbw"
-nrt = ""
-
+# Bonding analyses on in-repo wavefunctions, references written by the build before the Dec 2026 speed-ups: QTAIM and
+# ELI-D basins of Ni(CO)4, NPA through an ECP (Au2Br2) and IBO / NBO cubes of the epoxide. NBO/NRT, PDA and RGBI logs
+# are not here: E(2) signs follow degenerate orbital phases, NRT picks one of several equivalent parents, PDA samples
+# and RGBI orders near-tied rows differently from one platform to the next
 [QTAIM_NiCO4]
 directory = "NiCO4_gbw"
 good = "ni_co_4_qtaim.good"
@@ -1476,22 +1459,6 @@ good = "au2br2_npa.good"
 [NPA_Au2Br2.args]
 wfn = "Au2Br2.gbw"
 npa = ""
-
-[PDA_water]
-directory = "eqc_water_fg"
-good = "water_pda.good"
-actual = "water.pda.json"
-
-[PDA_water.args]
-pda = "water.gbw"
-
-[RGBI_sucrose]
-directory = "RI_Test_2"
-good = "sucrose_rgbi.good"
-actual = "sucrose.rgbi_log"
-
-[RGBI_sucrose.args]
-rgbi = "sucrose.gbw"
 
 [IBO_cube_epoxide]
 directory = "epoxide_gbw"

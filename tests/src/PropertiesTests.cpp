@@ -1592,8 +1592,9 @@ TEST(PropertiesDriverTests, StaticDeformationAloneSubtractsTheSphericalAtoms)
 	std::filesystem::remove_all(dir);
 }
 
-//Calc_MOs fills up to 16 orbitals per grid pass; each cube it writes holds the bits Calc_MO gives that orbital alone.
-//label(i) runs before cube i is filled, so at label(i + 1) the cube still holds orbital i
+//Calc_MOs fills up to 16 orbitals per grid pass in computeMO's primitive order: on x64 the bits Calc_MO gives each orbital
+//alone, where FMA contraction differs (aarch64) within summation order. label(i) runs before cube i is filled, so at
+//label(i + 1) the cube still holds orbital i
 TEST(PropertiesGridTests, BatchedMoCubesEqualOneOrbitalAtATime)
 {
 	const auto input = nos_test_repo_root() / "tests" / "Fe_gbw" / "Fe.gbw";
@@ -1630,12 +1631,14 @@ TEST(PropertiesGridTests, BatchedMoCubesEqualOneOrbitalAtATime)
 		for (int k = 0; k < 3; k++)
 			one.set_origin(k, c[k] - 0.5 * (n - 1) * h);
 		Calc_MO(one, mos[i], wavy, 2.0, log, false);
-		int differ = 0;
+		double big = 0.0, diff = 0.0;
 		for (int x = 0; x < n; x++)
 			for (int y = 0; y < n; y++)
-				for (int z = 0; z < n; z++)
-					if (one.get_value(x, y, z) != got[i][((size_t)x * n + y) * n + z]) differ++;
-		EXPECT_EQ(differ, 0) << "MO " << i;
+				for (int z = 0; z < n; z++) {
+					big = std::max(big, std::abs(one.get_value(x, y, z)));
+					diff = std::max(diff, std::abs(one.get_value(x, y, z) - got[i][((size_t)x * n + y) * n + z]));
+				}
+		EXPECT_LE(diff, 1e-12 * big) << "MO " << i;
 		EXPECT_TRUE(std::filesystem::exists(dir / ("mo_" + std::to_string(i) + ".cube"))) << i;
 	}
 	std::filesystem::remove_all(dir);

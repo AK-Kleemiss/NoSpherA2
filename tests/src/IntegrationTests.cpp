@@ -1222,18 +1222,6 @@ TEST(TomlIntegrationTests, SALTED_coef_file)
 	EXPECT_TRUE(result.success) << result.message;
 }
 
-TEST(TomlIntegrationTests, NRT_TeF6)
-{
-	const UT_Result result = run_inprocess_test(get_repo_root(), "NRT_TeF6");
-	EXPECT_TRUE(result.success) << result.message;
-}
-
-TEST(TomlIntegrationTests, NRT_NiCO4)
-{
-	const UT_Result result = run_inprocess_test(get_repo_root(), "NRT_NiCO4");
-	EXPECT_TRUE(result.success) << result.message;
-}
-
 TEST(TomlIntegrationTests, QTAIM_NiCO4)
 {
 	const UT_Result result = run_inprocess_test(get_repo_root(), "QTAIM_NiCO4");
@@ -1249,18 +1237,6 @@ TEST(TomlIntegrationTests, ELI_NiCO4)
 TEST(TomlIntegrationTests, NPA_Au2Br2)
 {
 	const UT_Result result = run_inprocess_test(get_repo_root(), "NPA_Au2Br2");
-	EXPECT_TRUE(result.success) << result.message;
-}
-
-TEST(TomlIntegrationTests, PDA_water)
-{
-	const UT_Result result = run_inprocess_test(get_repo_root(), "PDA_water");
-	EXPECT_TRUE(result.success) << result.message;
-}
-
-TEST(TomlIntegrationTests, RGBI_sucrose)
-{
-	const UT_Result result = run_inprocess_test(get_repo_root(), "RGBI_sucrose");
 	EXPECT_TRUE(result.success) << result.message;
 }
 

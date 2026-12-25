@@ -807,4 +807,18 @@ TEST(NboNativeTests, NrtGivesTheSameBitsOnOneThreadAndOnFour)
 	ASSERT_EQ(r[0].nrt.bond_orders.size(), r[1].nrt.bond_orders.size());
 	for (size_t i = 0; i < r[0].nrt.bond_orders.size(); i++)
 		EXPECT_EQ(r[0].nrt.bond_orders[i].total, r[1].nrt.bond_orders[i].total) << i;
+	//the numbers the build before the speed-ups printed that no orbital phase or choice among equivalent parents moves:
+	//the NPA charge of Te and six equal Te-F bond orders inside their D(w) + 0.1 % range
+	EXPECT_NEAR(r[0].npa[0].charge, 3.84845, 2e-5);
+	int te_f = 0;
+	double first = -1.0;
+	for (const NboBondOrder &b : r[0].nrt.bond_orders)
+		if (!b.diagonal && b.atom1 == 1) {
+			if (first < 0.0) first = b.total;
+			EXPECT_NEAR(b.total, first, 1e-6) << b.atom2;
+			EXPECT_GT(b.total, 0.57);
+			EXPECT_LT(b.total, 0.71);
+			te_f++;
+		}
+	EXPECT_EQ(te_f, 6);
 }
