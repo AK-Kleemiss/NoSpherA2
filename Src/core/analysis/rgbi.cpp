@@ -1537,7 +1537,7 @@ double Roby_information::projection_matrix_and_expectation(const ivec &indices, 
 	}
 	else {
 		//TODO: assign subspace NAOs from NAOResults for a given atom
-		for (auto NAO : this->NAOs) {
+		for (const auto &NAO : this->NAOs) {
 			// if matrix_elemnts of this NAO are identical to indices, resahpe NAO.eigenvectors to the correct shape
 			if (NAO.matrix_elements == indices) {
 				NAOs = reshape<dMatrix2>(NAO.eigenvectors, Shape2D(NAO.eigenvalues.size(), n));
@@ -1590,18 +1590,11 @@ double Roby_information::projection_matrix_and_expectation(const ivec &indices, 
 	if (proj_out != nullptr)
 		*proj_out = X;
 
-	dMatrix2 S_rect = get_rectangle(overlap_matrix, indices);
-#ifdef NSA2DEBUG
-	print_dmatrix2(S_rect, "S_rect:");
-#endif
-
-	//overlap projection
-	auto W = change_basis_general(X, S_rect);
-#ifdef NSA2DEBUG
-	print_dmatrix2(W, "Overlap transformed W");
-#endif
-
-	const double expect = trace_product<double>(W, density_matrix);
+	//density_matrix holds S D S^T from here on (set after computeAllAtomicNAOs): Tr(S_r^T X S_r D) = Tr(X (S D S^T)[idx,idx])
+	double expect = 0.0;
+	for (int a = 0; a < n; a++)
+		for (int b = 0; b < n; b++)
+			expect += X(a, b) * density_matrix(indices[b], indices[a]);
 	return expect;
 }
 
@@ -2326,11 +2319,11 @@ void Roby_information::computeGroupAnalysis(const ivec2 &group_defs, const vec &
 			ivec vals;
 			for (int i = 0; i < static_cast<int>(EVC2.extent(0)); i++)
 				vals.emplace_back(i);
+			auto cov_T = transpose(covalent_info['T']);
+			auto ion_T = transpose(EVC2);
 			for (int i = 0; i < n0; i++) {
-				auto temp = transpose(covalent_info['T']);
-				covalent_popul[i] = projection_matrix_and_expectation(bond_bf, { i }, vals, &temp);
-				temp = transpose(EVC2);
-				ionic_popul[i] = projection_matrix_and_expectation(bond_bf, { i }, vals, &temp);
+				covalent_popul[i] = projection_matrix_and_expectation(bond_bf, { i }, vals, &cov_T);
+				ionic_popul[i] = projection_matrix_and_expectation(bond_bf, { i }, vals, &ion_T);
 			}
 
 			const double zero_angle_cutoff = 1E-2 * constants::INV_PI_180;
@@ -2449,6 +2442,8 @@ Roby_information::Roby_information(WFN &wavy, const ivec3 &group_sets, const boo
 	if (legacy_occupancy_cutoff)
 		std::cout << "\n  (legacy occupancy cutoff: atomic subspace ranks follow the occupation numbers)\n";
 	computeAllAtomicNAOs(wavy, symmetrize, use_ano_basis, EVs, legacy_occupancy_cutoff);
+	//D is not read again: every expectation needs only blocks of S D S^T, so it takes D's place (projection_matrix_and_expectation)
+	density_matrix = change_basis_general(density_matrix, overlap_matrix, false);
 	std::cout << " ...done!" << std::endl;
 	if (theta_info)
 		std::cout << "RGBI theta-subspace reports enabled." << std::endl;
@@ -2488,7 +2483,7 @@ Roby_information::Roby_information(WFN &wavy, const ivec3 &group_sets, const boo
 	vec NAO_matrix(NAOs_size.cols * NAOs_size.rows, 0.0);
 	total_NAOs = reshape<dMatrix2>(NAO_matrix, Shape2D(NAOs_size.rows, NAOs_size.cols));
 	Shape2D temp = { 0,0 };
-	for (auto NAO : NAOs) {
+	for (const auto &NAO : NAOs) {
 		const int ME = NAO.matrix_elements.size();
 		const int NEV = NAO.eigenvalues.size();
 		for (int i = 0; i < NEV; i++) {
@@ -2562,7 +2557,7 @@ Roby_information::Roby_information(WFN &wavy, const ivec3 &group_sets, const boo
 #ifndef NSA2DEBUG
 	ProgressBar *pb = new ProgressBar(NAOs.size(), 40, "-", " ", "Calculating Atomic Populations");
 #endif
-	for (auto NAO : NAOs) {
+	for (const auto &NAO : NAOs) {
 		dMatrix2 P;
 		atom_pops[NAO.atom_index] = projection_matrix_and_expectation(NAO.matrix_elements, {}, {}, nullptr, &P);
 		projection_matrices[NAO.atom_index] = P;
@@ -2617,7 +2612,7 @@ Roby_information::Roby_information(WFN &wavy, const ivec3 &group_sets, const boo
 
 		//now determine the bond atom NAO indices
 		int start_val = 0;
-		for (auto NAO : NAOs) {
+		for (const auto &NAO : NAOs) {
 			if (NAO.atom_index == bond.first || NAO.atom_index == bond.second) {
 				const int n1 = NAO.eigenvalues.size();
 				for (int i = 0; i < n1; i++) {
@@ -2771,12 +2766,11 @@ Roby_information::Roby_information(WFN &wavy, const ivec3 &group_sets, const boo
 		ivec vals;
 		for (int i = 0; i < EVC2.extent(0); i++)
 			vals.emplace_back(i);
+		auto cov_T = transpose(covalent_info['T']);
+		auto ion_T = transpose(EVC2);
 		for (int i = 0; i < n0; i++) {
-			//make covalent populations
-			auto temp = transpose(covalent_info['T']);
-			covalent_popul[i] = projection_matrix_and_expectation(bond_indices, { i }, vals, &(temp));
-			temp = transpose(EVC2);
-			ionic_popul[i] = projection_matrix_and_expectation(bond_indices, { i }, vals, &(temp));
+			covalent_popul[i] = projection_matrix_and_expectation(bond_indices, { i }, vals, &cov_T);
+			ionic_popul[i] = projection_matrix_and_expectation(bond_indices, { i }, vals, &ion_T);
 		}
 		if (theta_info)
 			theta_reports += make_theta_info(wavy, bond, pruned_eigvals, pairs, covalent_info['A'], covalent_popul, ionic_popul);
