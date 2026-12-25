@@ -240,7 +240,7 @@ namespace
 				taken++;
 				std::copy(r.begin(), r.end(), R.begin() + size_t(3) * e);
 				std::copy(row.begin(), row.end(), w.phi.begin() + size_t(e) * p.n_orb);
-				p.build(w);
+				p.build(w, e < p.n_el[0] ? 0 : 1);
 			}
 		}
 	};
@@ -516,11 +516,12 @@ namespace pda
 
 	//shortcut: every spin string is inverted on its own, n^3 each; a CAS beyond about (10,10) wants the excited
 	//strings as small minors of one reference
-	void psi::build(work& w) const
+	void psi::build(work& w, const int spin) const
 	{
 		thread_local vec M;
 		for (int s = 0; s < 2; s++)
 		{
+			if (spin >= 0 && s != spin) continue;
 			const size_t ne = n_el[s], n2 = ne * ne;
 			const double* phi = w.phi.data() + (s ? size_t(n_el[0]) * n_orb : 0);
 			w.D[s].resize(strings[s].size());
@@ -713,14 +714,43 @@ namespace pda
 		ivec root(nd);
 		std::iota(root.begin(), root.end(), 0);
 		auto find = [&](int i) { while (root[i] != i) i = root[i] = root[root[i]]; return i; };
-		ivec q;
+		//each component so far is scanned in parallel in index order up to its first match: the very pairs a serial
+		//union-find over j tests, and the same components rooted at their smallest index
+		ivec q, roots;
+		std::vector<ivec> members(nd);
+		std::vector<char> hit;
 		for (int i = 0; i < nd; i++)
-			for (int j = 0; j < i; j++)
+		{
+			const int nr = static_cast<int>(roots.size());
+			hit.assign(nr, 0);
+#pragma omp parallel for schedule(dynamic, 4)
+			for (int r = 0; r < nr; r++)
 			{
-				const int a = find(i), b = find(j);
-				if (a == b || !may_match(dis[i].R.data(), dis[j].R.data(), n, s.d_sim) || match(dis[i].R.data(), dis[j].R.data(), n, q) > s.d_sim) continue;
-				root[std::max(a, b)] = std::min(a, b);
+				ivec perm;
+				for (const int j : members[roots[r]])
+					if (may_match(dis[i].R.data(), dis[j].R.data(), n, s.d_sim) && match(dis[i].R.data(), dis[j].R.data(), n, perm) <= s.d_sim)
+					{
+						hit[r] = 1;
+						break;
+					}
 			}
+			int to = -1, kept = 0;
+			for (int r = 0; r < nr; r++)
+			{
+				if (!hit[r]) { roots[kept++] = roots[r]; continue; }
+				if (to < 0) { to = roots[r]; roots[kept++] = to; continue; }
+				ivec& m = members[to];
+				const size_t mid = m.size();
+				m.insert(m.end(), members[roots[r]].begin(), members[roots[r]].end());
+				std::inplace_merge(m.begin(), m.begin() + mid, m.end());
+				ivec().swap(members[roots[r]]);
+			}
+			roots.resize(kept);
+			if (to < 0) { to = i; roots.push_back(i); }
+			members[to].push_back(i);
+		}
+		for (const int r : roots)
+			for (const int j : members[r]) root[j] = r;
 		const ivec linked = [&] { ivec r(nd); for (int i = 0; i < nd; i++) r[i] = find(i); return r; }();
 		//about the axis of a linear molecule, or an atom, an arrangement turns freely: no sample can close that ring of maxima
 		if (linear(w))
