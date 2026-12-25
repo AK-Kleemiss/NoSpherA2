@@ -8,6 +8,8 @@
 #include "eli_family.h"
 
 #include <Eigen/Dense>
+#include <cerrno>
+#include <cstring>
 #include <fstream>
 #include <nlohmann/json.hpp>
 
@@ -30,37 +32,55 @@ namespace
 		return es.eigenvectors() * f.asDiagonal() * es.eigenvectors().transpose();
 	}
 
-	//body of a $SECTION between the keyword and $END
-	std::string section_body(const std::string& text, const std::string& name)
+	//body of a $SECTION between the keyword and $END, a view into text: the $LCAOMO body alone is n^2 * 20 bytes
+	std::string_view section_body(const std::string& text, const std::string& name)
 	{
 		const size_t start = text.find(name);
-		if (start == std::string::npos) return std::string();
+		if (start == std::string::npos) return std::string_view();
 		const size_t after = start + name.size();
 		const size_t end = text.find("$END", after);
-		return text.substr(after, (end == std::string::npos ? text.size() : end) - after);
+		return std::string_view(text).substr(after, (end == std::string::npos ? text.size() : end) - after);
 	}
 
-	//every number of a section body, skipping the "CENTER =" tags
-	vec numbers_of(const std::string& body)
+	//every number of a section body, skipping the "CENTER =" tags. strtod on the same 32-character window, refused on no
+	//conversion or ERANGE, is what stod did, without its heap substring and exceptions. A number never spans a blank, so
+	//a large body is cut at blanks into one piece per thread and the pieces joined in order
+	vec numbers_of(const std::string_view body)
 	{
-		vec out;
-		size_t i = 0;
-		while (i < body.size()) {
-			const char c = body[i];
-			const bool numeric = std::isdigit(static_cast<unsigned char>(c)) ||
-				((c == '-' || c == '+' || c == '.') && i + 1 < body.size() &&
-					(std::isdigit(static_cast<unsigned char>(body[i + 1])) || body[i + 1] == '.'));
-			if (!numeric) { i++; continue; }
-			size_t used = 0;
-			try {
-				out.push_back(std::stod(body.substr(i, 32), &used));
+		auto scan = [&body](size_t i, const size_t end, vec& out) {
+			char buf[33];
+			while (i < end) {
+				const char c = body[i];
+				const bool numeric = std::isdigit(static_cast<unsigned char>(c)) ||
+					((c == '-' || c == '+' || c == '.') && i + 1 < body.size() &&
+						(std::isdigit(static_cast<unsigned char>(body[i + 1])) || body[i + 1] == '.'));
+				if (!numeric) { i++; continue; }
+				const size_t len = std::min<size_t>(32, body.size() - i);
+				std::memcpy(buf, body.data() + i, len);
+				buf[len] = '\0';
+				char* stop = buf;
+				errno = 0;
+				const double v = std::strtod(buf, &stop);
+				if (stop == buf || errno == ERANGE) { i++; continue; }
+				out.push_back(v);
+				i += std::max<size_t>(stop - buf, 1);
 			}
-			catch (const std::exception&) {
-				i++;
-				continue;
-			}
-			i += std::max<size_t>(used, 1);
+		};
+		const int nt = std::max(1, std::min(omp_get_max_threads(), static_cast<int>(body.size() >> 20)));
+		std::vector<size_t> cut(nt + 1, body.size());
+		cut[0] = 0;
+		for (int t = 1; t < nt; t++) {
+			size_t p = std::max(cut[t - 1], body.size() / nt * t);
+			while (p < body.size() && !std::isspace(static_cast<unsigned char>(body[p]))) p++;
+			cut[t] = p;
 		}
+		std::vector<vec> part(nt);
+#pragma omp parallel for schedule(static, 1)
+		for (int t = 0; t < nt; t++)
+			scan(cut[t], cut[t + 1], part[t]);
+		vec out = std::move(part[0]);
+		for (int t = 1; t < nt; t++)
+			out.insert(out.end(), part[t].begin(), part[t].end());
 		return out;
 	}
 
@@ -256,7 +276,18 @@ NboInput read_file47(const std::filesystem::path& file)
 {
 	std::ifstream in(file);
 	err_checkf(in.good(), "Cannot read FILE47: " + file.string(), std::cout);
-	const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+	//one read into a string of the file size (text mode drops the CRs, so gcount trims it): grown by the iterator, a
+	//300 MB archive held old and new buffer at once
+	std::string text;
+	std::error_code size_ec;
+	const auto bytes = std::filesystem::file_size(file, size_ec);
+	if (!size_ec) {
+		text.resize(static_cast<size_t>(bytes));
+		in.read(text.data(), static_cast<std::streamsize>(bytes));
+		text.resize(static_cast<size_t>(in.gcount()));
+	}
+	else
+		text.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
 
 	NboInput res;
 	const size_t head = text.find("$GENNBO");
@@ -268,7 +299,7 @@ NboInput read_file47(const std::filesystem::path& file)
 	res.open_shell = header.find("OPEN") != std::string::npos;
 
 	//$BASIS: one CENTER and one LABEL per basis function, shells contiguous
-	const std::string basis = section_body(text, "$BASIS");
+	const std::string_view basis = section_body(text, "$BASIS");
 	const size_t label_at = basis.find("LABEL");
 	err_checkf(label_at != std::string::npos, "No LABEL array in the $BASIS of " + file.string(), std::cout);
 	const vec centers = numbers_of(basis.substr(0, label_at));
@@ -440,12 +471,15 @@ NboLewis nbo_search(const NAOResult& nao, const dMatrix2& gamma, const bvec2& bo
 		f.multiplicity = 1;
 		for (const NboFunction& o : res.orbitals)
 			if (o.type == type && o.centers == centers) f.multiplicity++;
-		f.occupancy = v.dot(G0 * v);
+		//occupancies are set once the orbitals are final, below
 		res.orbitals.push_back(f);
 		vectors.push_back(v);
-		//deplete, so the next block search sees only what is left
+		//deplete, so the next block search sees only what is left: G -= occ v v^T column by column, as Eigen's outer
+		//product evaluates it, over the columns where v is not 0 (elsewhere it subtracts zeros)
 		const double occ = v.dot(G * v);
-		G -= occ * v * v.transpose();
+		const VectorXd ov = occ * v;
+		for (int j = 0; j < n; j++)
+			if (v(j) != 0.0) G.col(j) -= VectorXd(v(j) * ov);
 	};
 
 	//A core NAO is already a one-centre orbital of occupancy ~2, kept as it is.
@@ -729,9 +763,11 @@ NboLewis nbo_search(const NAOResult& nao, const dMatrix2& gamma, const bvec2& bo
 						   "NBO: a search vector reaches outside its own centres", std::cout);
 		}
 		vec occ(res.n_lewis, 0.0);
+#pragma omp parallel for schedule(dynamic) num_threads(nthreads)
+		for (int j = 0; j < res.n_lewis; j++)
+			occ[j] = vectors[j].dot(G0 * vectors[j]);
 		MatrixXd sum = MatrixXd::Zero(n, n);
 		for (int j = 0; j < res.n_lewis; j++) {
-			occ[j] = vectors[j].dot(G0 * vectors[j]);
 			const VectorXd vs = gather(vectors[j], sub[j]);
 			MatrixXd block = corner(sum, sub[j]);
 			block += occ[j] * vs * vs.transpose();
@@ -904,14 +940,15 @@ NboLewis nbo_search(const NAOResult& nao, const dMatrix2& gamma, const bvec2& bo
 		std::vector<VectorXd> residual(n);
 		for (int i = 0; i < n; i++) residual[i] = Q.col(i);
 		bvec used(n, false);
-		//Orthogonalize the residuals without repeated full projections.
+		//Orthogonalize the residuals without repeated full projections. A residual's norm is taken right after its
+		//update, while it is still in cache.
 		vec nrm(n, 0.0);
+#pragma omp parallel for schedule(static) num_threads(nthreads)
+		for (int i = 0; i < n; i++)
+			nrm[i] = residual[i].norm();
 		for (int step = 0; step < n - k; step++) {
 			int pivot = -1;
 			double best = 0.0;
-#pragma omp parallel for schedule(static) num_threads(nthreads)
-			for (int i = 0; i < n; i++)
-				if (!used[i]) nrm[i] = residual[i].norm();
 			for (int i = 0; i < n; i++) {
 				if (used[i]) continue;
 				if (nrm[i] > best) { best = nrm[i]; pivot = i; }
@@ -924,7 +961,10 @@ NboLewis nbo_search(const NAOResult& nao, const dMatrix2& gamma, const bvec2& bo
 			owner.push_back(nao.orbitals[pivot].atom);
 #pragma omp parallel for schedule(static) num_threads(nthreads)
 			for (int i = 0; i < n; i++)
-				if (!used[i]) residual[i] -= u.dot(residual[i]) * u;
+				if (!used[i]) {
+					residual[i] -= u.dot(residual[i]) * u;
+					nrm[i] = residual[i].norm();
+				}
 		}
 		p_pivot = prof.lap();
 		for (int a = 0; a < natoms; a++) {
@@ -1302,14 +1342,14 @@ namespace
 			<< std::defaultfloat << std::endl;
 	}
 
-	//One spin's worth of the analysis, appended to the results.
+	//One spin's worth of the analysis, appended to the results. gamma: the spin's density in the NAO basis; fock_nao
+	//gets the NAO-basis Fock, empty for a correlated density, for the caller's NAO table.
 	void analyse_spin(NboResults& res, const NboInput& in, const NAOResult& nao,
-					  const bvec2& bondable, const bvec2& nrt_bondable, const vec2& xyz, const dMatrix2& density,
-					  const dMatrix2& fock,
+					  const bvec2& bondable, const bvec2& nrt_bondable, const vec2& xyz, const dMatrix2& gamma,
+					  const dMatrix2& fock, dMatrix2& fock_nao,
 					  const int n_pairs, const double scale, const std::string& spin,
 					  const NboOptions& options, std::vector<NboLewis>& out_lewis, std::ostream& log)
 	{
-		const dMatrix2 gamma = nao_density(density, in.overlap, nao.C);
 		//tr(c gamma - gamma^2) = sum n(c - n) over natural orbitals: 0 for one determinant (the FILE47 keeps 12
 		//digits), > 0 for a correlated 1-RDM, whose natural orbitals carry no energies for E2 to divide by
 		const MatrixXd G = to_eigen(gamma);
@@ -1322,10 +1362,11 @@ namespace
 				<< "of a single determinant. The Fock-free donor -> acceptor occupancies below take its place.";
 			res.e2_refused = why.str();
 		}
-		const dMatrix2 fock_nao = fock.extent(0) && !correlated ? nao_operator(fock, nao.C) : dMatrix2();
+		fock_nao = fock.extent(0) && !correlated ? nao_operator(fock, nao.C) : dMatrix2();
 		//NO input: native_nbo hands over the reference SCF's Fock, which prices the transfers (E2(D)); E2 stays refused
-		const dMatrix2 price_nao = correlated && fock.extent(0) && !options.reference_scf.empty() ? nao_operator(fock, nao.C)
-																								  : fock_nao;
+		const dMatrix2 price_own = correlated && fock.extent(0) && !options.reference_scf.empty() ? nao_operator(fock, nao.C)
+																								  : dMatrix2();
+		const dMatrix2& price_nao = price_own.extent(0) ? price_own : fock_nao;
 		const auto clock = [] { return std::chrono::steady_clock::now(); };
 		auto t = clock();
 		NboLewis lewis = nbo_search(nao, gamma, bondable, n_pairs, scale, options, log);
@@ -1651,7 +1692,7 @@ NboResults native_nbo(WFN& wavy, const NboOptions& options, std::ostream& log, N
 			  ("nbo_native_" + std::to_string(static_cast<unsigned long long>(
 				   std::chrono::steady_clock::now().time_since_epoch().count())) + ".47");
 		refuse_unsupported_nbo_source(wavy, log);
-		if (!wavy.write_nbo(f47, options.debug, options.debug ? &log : nullptr, "")) {
+		if (!wavy.write_nbo(f47, options.debug, options.debug ? &log : nullptr, "", space != nullptr || options.keep_file47)) {
 			std::error_code ec;
 			std::filesystem::remove(f47, ec);
 			err_checkf(false, "Could not write the FILE47 the native NBO analysis reads", log);
@@ -1683,7 +1724,7 @@ NboResults native_nbo(WFN& wavy, const NboOptions& options, std::ostream& log, N
 			WFN scf(ref);
 			const std::filesystem::path ref47 = std::filesystem::path(f47).replace_extension(".ref.47");
 			refuse_unsupported_nbo_source(scf, log);
-			if (scf.write_nbo(ref47, false, nullptr, "")) {
+			if (scf.write_nbo(ref47, false, nullptr, "", false)) {
 				NboInput r = read_file47(ref47);
 				double ds = r.overlap.extent(0) == in.overlap.extent(0) ? 0.0 : 1.0;
 				for (size_t i = 0; ds == 0.0 && i < in.overlap.extent(0); i++)
@@ -1747,11 +1788,14 @@ NboResults native_nbo(WFN& wavy, const NboOptions& options, std::ostream& log, N
 							   " is longer than -nrt_bond_scale " + std::to_string(options.nrt_bond_scale) +
 							   " x the covalent radius sum; raise it or drop the bond", log);
 		}
-		analyse_spin(res, in, nao, bondable, nrt_bondable, xyz, in.density[0],
-					 in.fock.empty() ? dMatrix2() : in.fock[0], n_pairs, 2.0, "", chosen, lewis, log);
+		dMatrix2 fock_nao;
+		analyse_spin(res, in, nao, bondable, nrt_bondable, xyz, nao_density(in.density[0], in.overlap, nao.C),
+					 in.fock.empty() ? dMatrix2() : in.fock[0], fock_nao, n_pairs, 2.0, "", chosen, lewis, log);
 		vec occ(nao.orbitals.size(), 0.0);
 		for (size_t i = 0; i < occ.size(); i++) occ[i] = nao.orbitals[i].occupation;
-		fill_nao_table(res.nao, nao, occ, in.fock.empty() ? dMatrix2() : nao_operator(in.fock[0], nao.C));
+		//the search's NAO-basis Fock is this one unless the density was correlated
+		if (!fock_nao.extent(0) && !in.fock.empty()) fock_nao = nao_operator(in.fock[0], nao.C);
+		fill_nao_table(res.nao, nao, occ, fock_nao);
 		for (const NAOAtom& a : nao.atoms) {
 			NboAtomPopulation p;
 			p.element = constants::atnr2letter(a.Z);
@@ -1781,13 +1825,15 @@ NboResults native_nbo(WFN& wavy, const NboOptions& options, std::ostream& log, N
 		const NAOResult total_nao = build_naos(total_density, in.overlap, in.ao, atoms, ecp);
 		res.nao_seconds = std::chrono::duration<double>(clock() - t_nao).count();
 		const dMatrix2 spin_nao[2] = { nao_density(in.density[0], in.overlap, total_nao.C), nao_density(in.density[1], in.overlap, total_nao.C) };
+		dMatrix2 fock_nao[2];
 		for (int s = 0; s < 2; s++) {
 			double electrons = 0.0;
 			for (size_t i = 0; i < spin_nao[s].extent(0); i++) electrons += spin_nao[s](i, i);
-			analyse_spin(res, in, total_nao, bondable, nrt_bondable, xyz, in.density[s],
-						 static_cast<int>(in.fock.size()) > s ? in.fock[s] : dMatrix2(),
+			analyse_spin(res, in, total_nao, bondable, nrt_bondable, xyz, spin_nao[s],
+						 static_cast<int>(in.fock.size()) > s ? in.fock[s] : dMatrix2(), fock_nao[s],
 						 static_cast<int>(std::llround(electrons)), 1.0, s ? "beta" : "alpha",
 						 run, lewis, log);
+			if (!fock_nao[s].extent(0) && static_cast<int>(in.fock.size()) > s) fock_nao[s] = nao_operator(in.fock[s], total_nao.C);
 		}
 		if (space) {
 			space->nao = total_nao;
@@ -1800,14 +1846,11 @@ NboResults native_nbo(WFN& wavy, const NboOptions& options, std::ostream& log, N
 		vec occ(total_nao.orbitals.size(), 0.0);
 		for (size_t i = 0; i < occ.size(); i++)
 			occ[i] = total_nao.orbitals[i].occupation;
-		fill_nao_table(res.nao, total_nao, occ,
-					   in.fock.empty() ? dMatrix2() : nao_operator(in.fock[0], total_nao.C));
+		fill_nao_table(res.nao, total_nao, occ, fock_nao[0]);
 		for (int s = 0; s < 2; s++) {
 			vec spin_occ(total_nao.orbitals.size(), 0.0);
 			for (size_t i = 0; i < spin_occ.size(); i++) spin_occ[i] = spin_nao[s](i, i);
-			fill_nao_table(s ? res.nao_beta : res.nao_alpha, total_nao, spin_occ,
-						   static_cast<int>(in.fock.size()) > s ? nao_operator(in.fock[s], total_nao.C)
-																: dMatrix2());
+			fill_nao_table(s ? res.nao_beta : res.nao_alpha, total_nao, spin_occ, fock_nao[s]);
 		}
 		const dMatrix2 spin_pop = nao_density(spin_density, in.overlap, total_nao.C);
 		for (const NAOAtom& x : total_nao.atoms) {
@@ -2231,11 +2274,11 @@ WFN nbo_cube_wfn(const WFN& wavy, const NboResults& r, const NboOrbitalSpace& sp
 		}
 
 		//NAO -> AO -> MO expansion t = C_MO S x -> primitives
-		const MatrixXd T = to_eigen(space.lcaomo[s]) * to_eigen(space.overlap) * to_eigen(space.nao.C) * V;
+		//right to left: three n x n x K products instead of two n^3 ones
+		const MatrixXd T = to_eigen(space.lcaomo[s]) * (to_eigen(space.overlap) * (to_eigen(space.nao.C) * V));
 		const int nmo = std::min(static_cast<int>(mo_row[s].size()), n);
 		for (size_t k = 0; k < want.size(); k++) {
 			const NboOrbital& o = r.orbitals[want[k] - 1];
-			const int slot = static_cast<int>(picked.size());
 			picked.emplace_back(want[k], nbo_label(o) + tag);
 			if (expansion) {
 				expansion->emplace_back(wavy.get_nmo(), 0.0);
@@ -2260,12 +2303,33 @@ WFN nbo_cube_wfn(const WFN& wavy, const NboResults& r, const NboOrbitalSpace& sp
 					<< 100.0 * share[a].first;
 			log << std::scientific << std::setprecision(1) << ", norm lost in the MO expansion " << 1.0 - norm
 				<< std::defaultfloat << std::endl;
-			for (int p = 0; p < wavy.get_nex(); p++) {
-				double v = 0.0;
-				for (int m = 0; m < nmo; m++) v += T(m, k) * wavy.get_MO_coef(mo_row[s][m], p);
-				w.set_MO_coef(slot, p, v);
+		}
+		//primitives of every selected orbital, sum over m in MO order per (k, p) as before; blocks of 128
+		//primitives keep the nk partial sums in cache while each MO's coefficients stream once
+		const int nex = wavy.get_nex(), nk = static_cast<int>(want.size());
+		const int slot0 = static_cast<int>(picked.size()) - nk;
+		std::vector<const double*> cm(nmo);
+		for (int m = 0; m < nmo && nex > 0; m++) {
+			wavy.get_MO_coef(mo_row[s][m], nex - 1);
+			cm[m] = &wavy.get_MO_coef(mo_row[s][m], 0);
+		}
+		vec prim((size_t)nk * nex, 0.0);
+		constexpr int P = 128;
+#pragma omp parallel for schedule(static)
+		for (int p0 = 0; p0 < nex; p0 += P) {
+			const int p1 = std::min(p0 + P, nex);
+			for (int m = 0; m < nmo; m++) {
+				const double* c = cm[m];
+				for (int k = 0; k < nk; k++) {
+					const double t = T(m, k);
+					double* v = prim.data() + (size_t)k * nex;
+#pragma omp simd
+					for (int p = p0; p < p1; p++) v[p] += t * c[p];
+				}
 			}
 		}
+		for (int k = 0; k < nk; k++)
+			for (int p = 0; p < nex; p++) w.set_MO_coef(slot0 + k, p, prim[(size_t)k * nex + p]);
 	}
 	return w;
 }

@@ -354,7 +354,7 @@ public:
 	/** Write an AIM .wfx file; occupied drops the virtual MOs. */
 	bool write_wfx(const std::filesystem::path& fileName, const bool occupied) const;
 	/** Write current wavefunction to .47 file; nbo_keywords go into the $NBO keylist (e.g. "NRT NRTE2=5"). */
-	bool write_nbo(const std::filesystem::path& fileName, const bool& debug, std::ostream* progress_log = nullptr, const std::string& nbo_keywords = "");
+	bool write_nbo(const std::filesystem::path& fileName, const bool& debug, std::ostream* progress_log = nullptr, const std::string& nbo_keywords = "", const bool lcaomo = true);
 	/** Write atomic geometry to .xyz file. */
 	bool write_xyz(const std::filesystem::path& fileName);
 	/** Set internal path field. */
