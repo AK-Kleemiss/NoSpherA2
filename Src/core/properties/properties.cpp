@@ -720,13 +720,16 @@ void Calc_Prop(
 	const bool rdg = Cubes[cube_type::RDG].get_loaded(), lap = Cubes[cube_type::Lap].get_loaded(), elf = Cubes[cube_type::Elf].get_loaded(), eli = Cubes[cube_type::Eli].get_loaded();
 	const bool hess = rdg || lap;
 	const int s = hess ? 11 : 5;
-	cube rho_contrib(Cubes[cube_type::Rho]);
-	rho_contrib.set_zero();
+	cube &rho_s = Cubes[cube_type::Rho];
+	if (rdg)
+		rho_s.set_zero();
 	vec F;
-	tiled_points(rho_contrib, wavy, radius, wrap, [&](const std::vector<i3> &idx, const vec &x, const vec &y, const vec &z) {
+	tiled_points(rho_s, wavy, radius, wrap, [&](const std::vector<i3> &idx, const vec &x, const vec &y, const vec &z) {
 		const int np = (int)idx.size();
 		F.resize((size_t)s * np);
 		wavy.compute_fields_batch(np, x.data(), y.data(), z.data(), hess, F.data());
+		//without wrap every point owns its cell; the periodic images of wrap share cells, so their sum stays in order
+#pragma omp parallel for schedule(static) if (!wrap)
 		for (int p = 0; p < np; p++) {
 			const double *q = F.data() + (size_t)s * p, rho = q[0], g2 = q[1] * q[1] + q[2] * q[2] + q[3] * q[3];
 			const i3 &i = idx[p];
@@ -742,13 +745,13 @@ void Calc_Prop(
 			if (rdg) {
 				add(Cubes[cube_type::RDG], rho > 0 ? constants::alpha_coef * sqrt(g2) / pow(rho, constants::c_43) : 0.0);
 				double H[9] = { q[5], q[8], q[9], q[8], q[6], q[10], q[9], q[10], q[7] };
-				add(rho_contrib, get_lambda_1(H) < 0 ? -rho : rho);
+				add(rho_s, get_lambda_1(H) < 0 ? -rho : rho);
 			}
 		}
 	});
-	// Calc_Rho already filled Rho; only the RDG run replaces it by sign(lambda2)*rho.
+	// Calc_Rho already filled Rho; only the RDG run replaces it by sign(lambda2)*rho, accumulated in place.
 	if (rdg)
-		finish_signed_rho(Cubes, rho_contrib);
+		finish_signed_rho(Cubes, rho_s);
 
 	if (!test)
 	{
@@ -813,6 +816,137 @@ void Calc_MO(
 
 	_time_point end = get_time();
 	print_time(start, end, file);
+};
+
+void Calc_MOs(
+	cube &CubeMO,
+	const ivec &mos,
+	const WFN &wavy,
+	double radius,
+	std::ostream &file,
+	bool wrap,
+	const std::function<void(const int)> &label)
+{
+	using namespace std;
+	const int K = static_cast<int>(mos.size());
+	const int nx = CubeMO.get_size(0), ny = CubeMO.get_size(1), nz = CubeMO.get_size(2);
+	const size_t np = (nx > 0 && ny > 0 && nz > 0) ? (size_t)nx * ny * nz : 0;
+	const auto valid = [&](const int mo) { return mo >= 0 && mo < wavy.get_nmo(); };
+	//computeMO's primitive loop for nb orbitals at once: each primitive's exp and monomial once per point, every orbital
+	//summed in the same primitive order. 64 MB of values per batch, 16 orbitals at most
+	const int nb_max = np == 0 ? 1 : (int)std::clamp<size_t>(((size_t)64 << 20) / (np * sizeof(double)), 1, 16);
+	const double radius_bohr = constants::ang2bohr(radius);
+	const vector<atom> atoms = wavy.get_atoms();
+	const int nex = wavy.get_nex(), ncen = wavy.get_ncen();
+	vec xyz(3 * (size_t)ncen), expo(nex), cmin(ncen, DBL_MAX);
+	ivec cen(nex), pw(3 * (size_t)nex), runs;
+	//a power outside 0..6 (type2vector's -1 included) leaves computeMO's table; those runs keep its exact path
+	bool odd_type = false;
+	for (int a = 0; a < ncen; a++)
+		for (int k = 0; k < 3; k++)
+			xyz[3 * a + k] = atoms[a].get_coordinate(k);
+	for (int j = 0; j < nex; j++)
+	{
+		cen[j] = wavy.get_center(j) - 1;
+		expo[j] = wavy.get_exponent(j);
+		cmin[cen[j]] = min(cmin[cen[j]], expo[j]);
+		constants::type2vector(wavy.get_type(j), pw.data() + 3 * j);
+		for (int k = 0; k < 3; k++)
+			if (pw[3 * j + k] < 0 || pw[3 * j + k] > 6)
+				odd_type = true;
+		//runs of one centre in primitive order: a centre whose most diffuse primitive is cut off is skipped whole
+		if (j == 0 || cen[j] != cen[j - 1])
+			runs.push_back(j);
+	}
+	runs.push_back(nex);
+	const int nruns = static_cast<int>(runs.size()) - 1;
+	const double cutoff = constants::exp_cutoff;
+	vec C, vals;
+	int i = 0;
+	while (i < K)
+	{
+		if (wrap || np == 0 || odd_type || !valid(mos[i]))
+		{
+			label(i);
+			CubeMO.set_zero();
+			Calc_MO(CubeMO, mos[i], wavy, radius, file, wrap);
+			CubeMO.write_file(true);
+			i++;
+			continue;
+		}
+		_time_point start = get_time();
+		int i1 = i;
+		while (i1 < K && i1 - i < nb_max && valid(mos[i1]))
+			i1++;
+		const int nb = i1 - i;
+		C.assign((size_t)nex * nb, 0.0);
+		for (int m = 0; m < nb; m++)
+			for (int j = 0; j < nex; j++)
+				C[(size_t)j * nb + m] = wavy.get_MO_coef(mos[i + m], j);
+		vals.assign((size_t)nb * np, 0.0);
+#pragma omp parallel
+		{
+			vec d(16 * (size_t)ncen), acc(nb);
+#pragma omp for schedule(dynamic)
+			for (int x = 0; x < nx; x++)
+				for (int y = 0; y < ny; y++)
+					for (int z = 0; z < nz; z++)
+					{
+						const d3 pos = CubeMO.get_pos(x, y, z);
+						if (!is_within_radius(pos, atoms, radius_bohr))
+							continue;
+						for (int a = 0; a < ncen; a++)
+						{
+							double *d_ = d.data() + (size_t)16 * a;
+							d_[0] = pos[0] - xyz[3 * a];
+							d_[1] = pos[1] - xyz[3 * a + 1];
+							d_[2] = pos[2] - xyz[3 * a + 2];
+							d_[4] = d_[0] * d_[0];
+							d_[5] = d_[1] * d_[1];
+							d_[6] = d_[2] * d_[2];
+							d_[3] = d_[4] + d_[5] + d_[6];
+							for (int k = 7; k < 16; k++)
+								d_[k] = d_[k - 3] * d_[(k - 7) % 3];
+						}
+						fill(acc.begin(), acc.end(), 0.0);
+						for (int r = 0; r < nruns; r++)
+						{
+							const double *d_ = d.data() + (size_t)16 * cen[runs[r]];
+							if (-cmin[cen[runs[r]]] * d_[3] < cutoff)
+								continue;
+							for (int j = runs[r]; j < runs[r + 1]; j++)
+							{
+								double ex = -expo[j] * d_[3];
+								if (ex < cutoff)
+									continue;
+								ex = exp(ex);
+								const int *l = pw.data() + 3 * j;
+								for (int k = 0; k < 3; k++)
+									if (l[k] == 6) ex *= d_[13 + k] * d_[k];
+									else if (l[k]) ex *= d_[(l[k] == 1 ? 0 : 3 * l[k] - 2) + k];
+								const double *c = C.data() + (size_t)j * nb;
+								double *s = acc.data();
+#pragma omp simd
+								for (int m = 0; m < nb; m++)
+									s[m] += c[m] * ex;
+							}
+						}
+						const size_t p = ((size_t)x * ny + y) * nz + z;
+						for (int m = 0; m < nb; m++)
+							vals[(size_t)m * np + p] = acc[m];
+					}
+		}
+		for (int m = 0; m < nb; m++, i++)
+		{
+			label(i);
+			if (m) start = get_time();
+			const double *v = vals.data() + (size_t)m * np;
+			CubeMO.evaluate_on_grid([&](const d3 &, const i3 &r, const i3 &) { return v[((size_t)r[0] * ny + r[1]) * nz + r[2]]; });
+			_time_point end = get_time();
+			print_time(start, end, file);
+			CubeMO.write_file(true);
+		}
+	}
 };
 
 bool find_frontier_orbitals(

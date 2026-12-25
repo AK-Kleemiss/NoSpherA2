@@ -485,7 +485,11 @@ void WFN::compute_fields_batch(const int n, const double *x, const double *y, co
 	const int nblk = (n + B - 1) / B, L = nc * B;
 #pragma omp parallel
 	{
-		vec d((size_t)ncen * 16), exps(group_exponent.size()), X((size_t)L * nao), Cg, Phi((size_t)L * nocc);
+		//X from vec's allocator (same alignment for dgemm), uninitialised: a block zeroes a column when it first takes it, so
+		//only the pages in use are ever touched
+		vec d((size_t)ncen * 16), exps(group_exponent.size()), Cg, Phi((size_t)L * nocc);
+		std::allocator<double> X_alloc;
+		double *const X = X_alloc.allocate((size_t)L * nao);
 		Cg.reserve((size_t)nao * nocc);
 		ivec col(nao, -1), cols;
 		const int *group = prim_exp_group.data();
@@ -505,9 +509,9 @@ void WFN::compute_fields_batch(const int n, const double *x, const double *y, co
 					if (col[a] < 0) {
 						col[a] = (int)cols.size();
 						cols.push_back(a);
-						std::fill_n(X.data() + (size_t)L * col[a], L, 0.0);
+						std::fill_n(X + (size_t)L * col[a], L, 0.0);
 					}
-					double *xa = X.data() + (size_t)L * col[a] + p;
+					double *xa = X + (size_t)L * col[a] + p;
 					for (int k = 0; k < nc; k++) xa[k * B] += prim_ao_scale[j] * chi[k];
 				}
 			}
@@ -518,7 +522,7 @@ void WFN::compute_fields_batch(const int n, const double *x, const double *y, co
 				std::copy_n(C.data() + (size_t)cols[c] * nocc, nocc, Cg.data() + (size_t)c * nocc);
 				col[cols[c]] = -1;
 			}
-			cblas_dgemm(CblasColMajor, CblasNoTrans, CblasTrans, L, nocc, ncol, 1.0, X.data(), L, Cg.data(), nocc, 0.0, Phi.data(), L);
+			cblas_dgemm(CblasColMajor, CblasNoTrans, CblasTrans, L, nocc, ncol, 1.0, X, L, Cg.data(), nocc, 0.0, Phi.data(), L);
 			double *o = out + (size_t)s * p0;
 			for (int m = 0; m < nocc; m++) {
 				const double *f = Phi.data() + (size_t)m * L, w = occ[m], w2 = 2 * w;
@@ -540,6 +544,7 @@ void WFN::compute_fields_batch(const int n, const double *x, const double *y, co
 				}
 			}
 		}
+		X_alloc.deallocate(X, (size_t)L * nao);
 	}
 }
 

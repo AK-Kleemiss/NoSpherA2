@@ -115,14 +115,19 @@ void properties_calculation(options &opt)
 			log2 << "\n";
 		}
 	}
+	//cube's move may throw (MSVC multimap), so a growing vector would deep-copy every loaded grid
 	std::vector<cube> cubes;
-	cubes.emplace_back(opt.properties.NbSteps, wavy.get_ncen(), true);
+	cubes.reserve(cube_type::Eli_triplet + 1);
+	const properties_options &q = opt.properties;
+	const bool rho_read = q.rho || q.lap || q.eli || q.elf || q.rdg || q.esp || q.def || q.hdef || q.hirsh || q.integral_accuracy != -1 || q.esp_isosurface > 0;
+	const bool mo_read = !q.MO_numbers.empty() || !q.ibo_cube.empty() || !q.nbo_cube.empty() || !q.nlmo_cube.empty();
+	cubes.emplace_back(opt.properties.NbSteps, wavy.get_ncen(), rho_read);
 	cubes.emplace_back(opt.properties.NbSteps, wavy.get_ncen(), opt.properties.rdg);
 	cubes.emplace_back(opt.properties.NbSteps, wavy.get_ncen(), opt.properties.elf);
 	cubes.emplace_back(opt.properties.NbSteps, wavy.get_ncen(), opt.properties.eli);
 	cubes.emplace_back(opt.properties.NbSteps, wavy.get_ncen(), opt.properties.lap);
 	cubes.emplace_back(opt.properties.NbSteps, wavy.get_ncen(), opt.properties.esp);
-	cubes.emplace_back(opt.properties.NbSteps, wavy.get_ncen(), true);
+	cubes.emplace_back(opt.properties.NbSteps, wavy.get_ncen(), mo_read);
 	cubes.emplace_back(opt.properties.NbSteps, wavy.get_ncen(), opt.properties.hdef);
 	cubes.emplace_back(opt.properties.NbSteps, wavy.get_ncen(), opt.properties.def);
 	cubes.emplace_back(opt.properties.NbSteps, wavy.get_ncen(), opt.properties.hirsh);
@@ -183,8 +188,6 @@ void properties_calculation(options &opt)
 	cubes[cube_type::Eli_aa].set_comment1("Calculated alpha-alpha ELI-D using NoSpherA2");
 	cubes[cube_type::Eli_bb].set_comment1("Calculated beta-beta ELI-D using NoSpherA2");
 	cubes[cube_type::Eli_triplet].set_comment1("Calculated triplet ELI-D using NoSpherA2");
-	for (auto cube : cubes)
-		cube.set_comment2("from " + wavy.get_path().string());
 
 	cubes[cube_type::Rho].set_path((wavy.get_path().parent_path() / wavy.get_path().stem()).string() + "_rho.cube");
 	cubes[cube_type::RDG].set_path((wavy.get_path().parent_path() / wavy.get_path().stem()).string() + "_rdg.cube");
@@ -260,6 +263,8 @@ void properties_calculation(options &opt)
 	if (p.rho || p.lap || p.eli || p.elf || p.rdg || p.esp || p.def || p.hdef || p.hirsh || p.integral_accuracy != -1 || (p.esp_isosurface > 0 && opt.cif == "")) {
 		if (ml && opt.cif == "" && (ml->n_atoms() >= macromol::CELL_THRESHOLD || tuning("NOS_MACROMOL_CELLS"))) macromol::Calc_Rho_cells(cubes[cube_type::Rho], *ml, opt.properties.radius, log2);
 		else if (ml) Calc_Rho(cubes[cube_type::Rho], *ml, opt.properties.radius, log2, opt.cif != "");
+		//Calc_Prop overwrites Rho with sign(lambda2) rho under -rdg; the time line keeps the log's shape
+		else if (p.rdg && !p.def && !p.hdef && !p.hirsh && p.integral_accuracy == -1) { _time_point t = get_time(); print_time(t, t, log2); }
 		else Calc_Rho(cubes[cube_type::Rho], wavy, opt.properties.radius, log2, opt.cif != "");
 	}
 
@@ -271,27 +276,23 @@ void properties_calculation(options &opt)
 	}
 
 	if (opt.properties.MO_numbers.size() != 0)
-		for (int i = 0; i < opt.properties.MO_numbers.size(); i++)
-		{
+		Calc_MOs(cubes[cube_type::MO_val], opt.properties.MO_numbers, wavy, opt.properties.radius, log2, opt.cif != "", [&](const int i) {
 			log2 << "Calcualting MO: " << opt.properties.MO_numbers[i] << endl;
-			cubes[cube_type::MO_val].set_zero();
 			cubes[cube_type::MO_val].set_path((wavy.get_path().parent_path() / wavy.get_path().stem()).string() + "_MO_" + to_string(opt.properties.MO_numbers[i]) + ".cube");
-			Calc_MO(cubes[cube_type::MO_val], opt.properties.MO_numbers[i], wavy, opt.properties.radius, log2, opt.cif != "");
-			cubes[cube_type::MO_val].write_file(true);
-		}
+		});
 	if (!opt.properties.ibo_cube.empty())
 	{
 		const IBOResult ibo = intrinsic_bond_orbitals(wavy);
 		print_ibo(ibo, wavy, log2);
 		const WFN local = ibo_wfn(wavy, ibo);
-		for (const int k : ibo_selection(ibo, opt.properties.ibo_cube))
-		{
-			log2 << "Calculating IBO " << k + 1 << endl;
-			cubes[cube_type::MO_val].set_zero();
-			cubes[cube_type::MO_val].set_path((wavy.get_path().parent_path() / wavy.get_path().stem()).string() + "_IBO_" + to_string(k + 1) + ".cube");
-			Calc_MO(cubes[cube_type::MO_val], ibo.mos[k], local, opt.properties.radius, log2, opt.cif != "");
-			cubes[cube_type::MO_val].write_file(true);
-		}
+		const ivec sel = ibo_selection(ibo, opt.properties.ibo_cube);
+		ivec mos(sel.size());
+		for (int i = 0; i < static_cast<int>(sel.size()); i++)
+			mos[i] = ibo.mos[sel[i]];
+		Calc_MOs(cubes[cube_type::MO_val], mos, local, opt.properties.radius, log2, opt.cif != "", [&](const int i) {
+			log2 << "Calculating IBO " << sel[i] + 1 << endl;
+			cubes[cube_type::MO_val].set_path((wavy.get_path().parent_path() / wavy.get_path().stem()).string() + "_IBO_" + to_string(sel[i] + 1) + ".cube");
+		});
 	}
 	if (!opt.properties.nbo_cube.empty() || !opt.properties.nlmo_cube.empty())
 	{
@@ -299,9 +300,12 @@ void properties_calculation(options &opt)
 		nbo_opt.threads = std::max(opt.threads, 0);
 		nbo_opt.nrt_parent = opt.properties.nbo_lewis;
 		NboOrbitalSpace space;
-		//write_nbo renormalises the stored basis; the cubes take their primitives from the untouched wavy
-		WFN copy(wavy);
-		NboResults r = native_nbo(copy, nbo_opt, log2, &space);
+		//write_nbo renormalises the stored basis; the cubes take their primitives from the untouched wavy.
+		//The copy dies here, before nbo_cube_wfn makes its own
+		NboResults r = [&] {
+			WFN copy(wavy);
+			return native_nbo(copy, nbo_opt, log2, &space);
+		}();
 		r.name = wavy.get_path().stem().string();
 		print_nbo(r, log2);
 		for (const bool nlmo : {false, true})
@@ -311,15 +315,14 @@ void properties_calculation(options &opt)
 				continue;
 			std::vector<std::pair<int, std::string>> picked;
 			const WFN local = nbo_cube_wfn(wavy, r, space, spec, nlmo, picked, log2);
+			ivec slots(picked.size());
 			for (int k = 0; k < static_cast<int>(picked.size()); k++)
-			{
+				slots[k] = k;
+			Calc_MOs(cubes[cube_type::MO_val], slots, local, opt.properties.radius, log2, opt.cif != "", [&](const int k) {
 				log2 << "Calculating " << (nlmo ? "NLMO " : "NBO ") << picked[k].first << " " << picked[k].second << endl;
-				cubes[cube_type::MO_val].set_zero();
 				cubes[cube_type::MO_val].set_comment1(std::string(nlmo ? "NLMO " : "NBO ") + to_string(picked[k].first) + " " + picked[k].second + " (NoSpherA2 in-house NBO)");
 				cubes[cube_type::MO_val].set_path((wavy.get_path().parent_path() / wavy.get_path().stem()).string() + (nlmo ? "_NLMO_" : "_NBO_") + to_string(picked[k].first) + ".cube");
-				Calc_MO(cubes[cube_type::MO_val], k, local, opt.properties.radius, log2, opt.cif != "");
-				cubes[cube_type::MO_val].write_file(true);
-			}
+			});
 		}
 	}
 
@@ -377,6 +380,9 @@ void properties_calculation(options &opt)
 				 << " (exact value 1.0)" << endl;
 			log2 << "Integrated f- over the grid: " << fixed << setprecision(4) << int_minus
 				 << " (exact value 1.0)" << endl;
+			//written and summed: nothing reads them again, so they do not sit beside the condensed grids
+			for (const int c : { cube_type::Fukui_plus, cube_type::Fukui_minus, cube_type::Fukui_zero, cube_type::Dual_Descriptor })
+				cubes[c] = cube();
 
 			// Machine-readable summary beside the cubes. This exists separately
 			// from the log because the log carries wall-clock timings, which are
