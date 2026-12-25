@@ -1,0 +1,411 @@
+    _   __     _____       __              ___   ___
+   / | / /___ / ___/____  / /_  ___  _____/   | |__ \
+  /  |/ / __ \\__ \/ __ \/ __ \/ _ \/ ___/ /| | __/ /
+ / /|  / /_/ /__/ / /_/ / / / /  __/ /  / ___ |/ __/
+/_/ |_/\____/____/ .___/_/ /_/\___/_/  /_/  |_/____/
+                /_/
+This software is part of the cuQCT software suite developed by Florian Kleemiss.
+Please give credit and cite corresponding pieces!
+This Software is published with BSD-2 clause license.
+
+================================================================================
+  Natural bond orbitals: NPA, NBO, second-order E(2) and NRT
+================================================================================
+  Wavefunction : tef6_tzvp.gbw
+  Full run log : NoSpherA2.log (this file repeats the result sections of it)
+
+  References for this analysis:
+    [NAO/NPA] Reed, Weinstock & Weinhold, J. Chem. Phys. 83 (1985) 735, DOI 10.1063/1.449486
+    [NBO] Foster & Weinhold, J. Am. Chem. Soc. 102 (1980) 7211, DOI 10.1021/ja00544a007
+    [E2] Reed, Curtiss & Weinhold, Chem. Rev. 88 (1988) 899, DOI 10.1021/cr00088a005
+    [NRT] Glendening & Weinhold, J. Comput. Chem. 19 (1998) 593, DOI 10.1002/(SICI)1096-987X(19980430)19:6<593::AID-JCC3>3.0.CO;2-M
+    [NRT] Glendening & Weinhold, J. Comput. Chem. 19 (1998) 610, DOI 10.1002/(SICI)1096-987X(19980430)19:6<610::AID-JCC4>3.0.CO;2-U
+
+Natural population analysis (in house):
+  atom       charge      core   valence   Rydberg     total
+  Te1       3.84845  17.99966   1.99695   0.15494  20.15155
+  F2       -0.64140   2.00000   7.62828   0.01312   9.64140
+  F3       -0.64140   2.00000   7.62828   0.01312   9.64140
+  F4       -0.64140   2.00000   7.62828   0.01312   9.64140
+  F5       -0.64140   2.00000   7.62828   0.01312   9.64140
+  F6       -0.64142   2.00000   7.62831   0.01311   9.64142
+  F7       -0.64142   2.00000   7.62831   0.01311   9.64142
+  total     0.00000                                78.00000
+
+Natural bond orbitals (in house):
+    nbo  type  centres       occupancy     energy   hybrid weight %     s %     p %     d %     f %    sp^x
+      1  CR    Te1             2.00000   -7.37968   Te1      100.00  100.00    0.00    0.00    0.00
+      2  CR    Te1             2.00000   -5.35177   Te1      100.00    0.00  100.00    0.00    0.00
+      3  CR    Te1             2.00000   -5.35177   Te1      100.00    0.00  100.00    0.00    0.00
+      4  CR    Te1             2.00000   -5.35177   Te1      100.00    0.00  100.00    0.00    0.00
+      5  CR    Te1             1.99988   -2.22134   Te1      100.00    0.00    0.00  100.00    0.00
+      6  CR    Te1             1.99997   -2.20819   Te1      100.00    0.00    0.00  100.00    0.00
+      7  CR    Te1             1.99997   -2.20819   Te1      100.00    0.00    0.00  100.00    0.00
+      8  CR    Te1             1.99988   -2.22134   Te1      100.00    0.00    0.00  100.00    0.00
+      9  CR    Te1             1.99997   -2.20819   Te1      100.00    0.00    0.00  100.00    0.00
+     10  CR    F2              2.00000  -26.36569   F2       100.00  100.00    0.00    0.00    0.00
+     11  CR    F3              2.00000  -26.36569   F3       100.00  100.00    0.00    0.00    0.00
+     12  CR    F4              2.00000  -26.36569   F4       100.00  100.00    0.00    0.00    0.00
+     13  CR    F5              2.00000  -26.36569   F5       100.00  100.00    0.00    0.00    0.00
+     14  CR    F6              2.00000  -26.36569   F6       100.00  100.00    0.00    0.00    0.00
+     15  CR    F7              2.00000  -26.36569   F7       100.00  100.00    0.00    0.00    0.00
+     16  LP    F6              1.99046   -1.35902   F6       100.00   79.13   20.86    0.02    0.00    0.26
+     17  LP    F7              1.99046   -1.35902   F7       100.00   79.13   20.86    0.02    0.00    0.26
+     18  LP    F5              1.99045   -1.35391   F5       100.00   78.57   21.41    0.02    0.00    0.27
+     19  LP    F3              1.99045   -1.35391   F3       100.00   78.57   21.41    0.02    0.00    0.27
+     20  LP    F4              1.99045   -1.35391   F4       100.00   78.57   21.41    0.02    0.00    0.27
+     21  LP    F2              1.99045   -1.35391   F2       100.00   78.57   21.41    0.02    0.00    0.27
+     22  LP    F6              1.97630   -0.71748   F6       100.00    0.00   99.84    0.16    0.00
+     23  LP    F7              1.97630   -0.71748   F7       100.00    0.00   99.84    0.16    0.00
+     24  LP    F7              1.97630   -0.71748   F7       100.00    0.00   99.84    0.16    0.00
+     25  LP    F6              1.97630   -0.71748   F6       100.00    0.00   99.84    0.16    0.00
+     26  LP    F5              1.97629   -0.71749   F5       100.00    0.00   99.84    0.15    0.00
+     27  LP    F4              1.97629   -0.71749   F4       100.00    0.00   99.84    0.15    0.00
+     28  LP    F3              1.97629   -0.71749   F3       100.00    0.00   99.84    0.15    0.00
+     29  LP    F2              1.97629   -0.71749   F2       100.00    0.00   99.84    0.15    0.00
+     30  LP    F4              1.97629   -0.71748   F4       100.00    0.00   99.84    0.16    0.00
+     31  LP    F5              1.97629   -0.71748   F5       100.00    0.00   99.84    0.16    0.00
+     32  LP    F3              1.97629   -0.71748   F3       100.00    0.00   99.84    0.16    0.00
+     33  LP    F2              1.97629   -0.71748   F2       100.00    0.00   99.84    0.16    0.00
+     34  LP    F6              1.69733   -0.85489   F6       100.00   20.91   78.83    0.26    0.00    3.77
+     35  LP    F7              1.69733   -0.85489   F7       100.00   20.91   78.83    0.26    0.00    3.77
+     36  BD    Te1-F5          1.99761   -1.10081   Te1       14.86   38.98   57.39    2.71    0.92    1.47
+                                                    F5        84.95   21.46   78.27    0.26    0.00    3.65
+     37  BD    Te1-F4          1.99761   -1.10081   Te1       14.86   38.98   57.39    2.71    0.92    1.47
+                                                    F4        84.95   21.46   78.27    0.26    0.00    3.65
+     38  BD    Te1-F3          1.99761   -1.10081   Te1       14.86   38.98   57.39    2.71    0.92    1.47
+                                                    F3        84.95   21.46   78.27    0.26    0.00    3.65
+     39  BD    Te1-F2          1.99761   -1.10081   Te1       14.86   38.98   57.39    2.71    0.92    1.47
+                                                    F2        84.95   21.46   78.27    0.26    0.00    3.65
+     40  LV    Te1             0.41405    0.03299   Te1      100.00    0.00   99.59    0.00    0.41
+     41  BD*   Te1-F5          0.09915    0.57593   Te1       85.14   22.29   47.78   29.16    0.77
+                                                    F5        12.86   21.42   78.32    0.26    0.00    3.66
+     42  BD*   Te1-F4          0.09915    0.57593   Te1       85.14   22.29   47.78   29.16    0.77
+                                                    F4        12.86   21.42   78.32    0.26    0.00    3.66
+     43  BD*   Te1-F3          0.09915    0.57593   Te1       85.14   22.29   47.78   29.16    0.77
+                                                    F3        12.86   21.42   78.32    0.26    0.00    3.66
+     44  BD*   Te1-F2          0.09915    0.57593   Te1       85.14   22.29   47.78   29.16    0.77
+                                                    F2        12.86   21.42   78.32    0.26    0.00    3.66
+     45  RY    Te1             0.02744    1.57788   Te1      100.00    0.96    0.00   99.04    0.00
+     46  RY    Te1             0.01565    1.11291   Te1      100.00    0.00   45.65    0.00   54.35
+     47  RY    Te1             0.01565    1.11291   Te1      100.00    0.00   45.65    0.00   54.35
+     48  RY    Te1             0.01381    1.11644   Te1      100.00    0.00   49.01    0.00   50.99
+     49  RY    Te1             0.01052    1.03077   Te1      100.00    0.00    0.00  100.00    0.00
+     50  RY    Te1             0.01052    1.03112   Te1      100.00    0.00    0.00  100.00    0.00
+     51  RY    Te1             0.01052    1.03112   Te1      100.00    0.00    0.00  100.00    0.00
+     52  RY    Te1             0.00627    1.07929   Te1      100.00    0.00    0.00    0.00  100.00
+     53  RY    Te1             0.00627    1.07929   Te1      100.00    0.00    0.00    0.00  100.00
+     54  RY    Te1             0.00626    1.09552   Te1      100.00    0.00    0.00    0.00  100.00
+     55  RY    Te1             0.00507    1.43029   Te1      100.00    0.00   56.25    0.00   43.75
+     56  RY    Te1             0.00507    1.43029   Te1      100.00    0.00   56.25    0.00   43.75
+     57  RY    Te1             0.00498    1.44965   Te1      100.00    0.00   51.70    0.00   48.30
+     58  RY    Te1             0.00220    2.30183   Te1      100.00   99.96    0.00    0.04    0.00
+     81  RY    F2              0.00047    2.63290   F2       100.00   58.04   39.89    1.98    0.09    0.69
+     82  RY    F2              0.00016    0.98549   F2       100.00    0.00   97.15    2.77    0.08
+     83  RY    F2              0.00016    0.96188   F2       100.00    0.00   97.83    2.04    0.13
+    107  RY    F3              0.00047    2.63290   F3       100.00   58.04   39.89    1.98    0.09    0.69
+    108  RY    F3              0.00016    0.98549   F3       100.00    0.00   97.15    2.77    0.08
+    109  RY    F3              0.00016    0.96188   F3       100.00    0.00   97.83    2.04    0.13
+    133  RY    F4              0.00047    2.63290   F4       100.00   58.04   39.89    1.98    0.09    0.69
+    134  RY    F4              0.00016    0.98549   F4       100.00    0.00   97.15    2.77    0.08
+    135  RY    F4              0.00016    0.96188   F4       100.00    0.00   97.83    2.04    0.13
+    159  RY    F5              0.00047    2.63290   F5       100.00   58.04   39.89    1.98    0.09    0.69
+    160  RY    F5              0.00016    0.98549   F5       100.00    0.00   97.15    2.77    0.08
+    161  RY    F5              0.00016    0.96188   F5       100.00    0.00   97.83    2.04    0.13
+    185  RY    F6              0.00048    2.65964   F6       100.00   57.97   39.96    2.00    0.07    0.69
+    186  RY    F6              0.00017    0.98116   F6       100.00    0.00   97.32    2.60    0.09
+    187  RY    F6              0.00017    0.98116   F6       100.00    0.00   97.32    2.60    0.09
+    211  RY    F7              0.00048    2.65964   F7       100.00   57.97   39.96    2.00    0.07    0.69
+    212  RY    F7              0.00017    0.98116   F7       100.00    0.00   97.32    2.60    0.09
+    213  RY    F7              0.00017    0.98116   F7       100.00    0.00   97.32    2.60    0.09
+  160 further Rydberg NBOs below 1e-04 e, together 0.00129 e
+
+Second-order donor-acceptor energies in the NBO basis (in house):
+  donor                acceptor              E(2) kcal/mol   E(j)-E(i) Eh   F(i,j) Eh
+  16 LP F6             40 LV Te1                     27.36          1.392      -0.175
+  16 LP F6             48 RY Te1                      2.52          2.475       0.071
+  16 LP F6             57 RY Te1                      3.06          2.809       0.083
+  16 LP F6             58 RY Te1                      0.53          3.661      -0.039
+  17 LP F7             40 LV Te1                     27.36          1.392       0.175
+  17 LP F7             48 RY Te1                      2.52          2.475      -0.071
+  17 LP F7             57 RY Te1                      3.06          2.809      -0.083
+  17 LP F7             58 RY Te1                      0.53          3.661      -0.039
+  18 LP F5             42 BD* Te1-F4                  3.74          1.930      -0.076
+  18 LP F5             46 RY Te1                      2.78          2.467      -0.074
+  18 LP F5             55 RY Te1                      3.03          2.784       0.082
+  18 LP F5             58 RY Te1                      0.52          3.656      -0.039
+  19 LP F3             44 BD* Te1-F2                  3.74          1.930      -0.076
+  19 LP F3             47 RY Te1                      2.78          2.467      -0.074
+  19 LP F3             56 RY Te1                      3.03          2.784       0.082
+  19 LP F3             58 RY Te1                      0.52          3.656      -0.039
+  20 LP F4             41 BD* Te1-F5                  3.74          1.930      -0.076
+  20 LP F4             46 RY Te1                      2.78          2.467       0.074
+  20 LP F4             55 RY Te1                      3.03          2.784      -0.082
+  20 LP F4             58 RY Te1                      0.52          3.656      -0.039
+  21 LP F2             43 BD* Te1-F3                  3.74          1.930      -0.076
+  21 LP F2             47 RY Te1                      2.78          2.467       0.074
+  21 LP F2             56 RY Te1                      3.03          2.784      -0.082
+  21 LP F2             58 RY Te1                      0.52          3.656      -0.039
+  22 LP F6             43 BD* Te1-F3                  3.75          1.293       0.063
+  22 LP F6             44 BD* Te1-F2                  3.75          1.293      -0.063
+  22 LP F6             47 RY Te1                      1.51          1.830      -0.047
+  22 LP F6             50 RY Te1                      1.22          1.749      -0.041
+  22 LP F6             51 RY Te1                      1.45          1.749      -0.045
+  22 LP F6             53 RY Te1                      1.77          1.797      -0.051
+  23 LP F7             43 BD* Te1-F3                  3.74          1.293      -0.062
+  23 LP F7             44 BD* Te1-F2                  3.74          1.293       0.062
+  23 LP F7             47 RY Te1                      1.52          1.830       0.047
+  23 LP F7             50 RY Te1                      1.25          1.749      -0.042
+  23 LP F7             51 RY Te1                      1.43          1.749      -0.045
+  23 LP F7             53 RY Te1                      1.77          1.797       0.051
+  24 LP F7             41 BD* Te1-F5                  3.74          1.293       0.062
+  24 LP F7             42 BD* Te1-F4                  3.74          1.293      -0.062
+  24 LP F7             46 RY Te1                      1.52          1.830      -0.047
+  24 LP F7             50 RY Te1                      1.43          1.749      -0.045
+  24 LP F7             51 RY Te1                      1.25          1.749       0.042
+  24 LP F7             52 RY Te1                      1.77          1.797       0.051
+  25 LP F6             41 BD* Te1-F5                  3.75          1.293      -0.063
+  25 LP F6             42 BD* Te1-F4                  3.75          1.293       0.063
+  25 LP F6             46 RY Te1                      1.51          1.830       0.047
+  25 LP F6             50 RY Te1                      1.45          1.749      -0.045
+  25 LP F6             51 RY Te1                      1.22          1.749       0.041
+  25 LP F6             52 RY Te1                      1.77          1.797      -0.051
+  26 LP F5             43 BD* Te1-F3                  3.80          1.293       0.063
+  26 LP F5             44 BD* Te1-F2                  3.80          1.293      -0.063
+  26 LP F5             47 RY Te1                      1.41          1.830      -0.046
+  26 LP F5             49 RY Te1                      2.67          1.748      -0.061
+  26 LP F5             53 RY Te1                      1.80          1.797       0.051
+  27 LP F4             43 BD* Te1-F3                  3.80          1.293      -0.063
+  27 LP F4             44 BD* Te1-F2                  3.80          1.293       0.063
+  27 LP F4             47 RY Te1                      1.41          1.830       0.046
+  27 LP F4             49 RY Te1                      2.67          1.748      -0.061
+  27 LP F4             53 RY Te1                      1.80          1.797      -0.051
+  28 LP F3             41 BD* Te1-F5                  3.80          1.293       0.063
+  28 LP F3             42 BD* Te1-F4                  3.80          1.293      -0.063
+  28 LP F3             46 RY Te1                      1.41          1.830      -0.046
+  28 LP F3             49 RY Te1                      2.67          1.748      -0.061
+  28 LP F3             52 RY Te1                      1.80          1.797      -0.051
+  29 LP F2             41 BD* Te1-F5                  3.80          1.293      -0.063
+  29 LP F2             42 BD* Te1-F4                  3.80          1.293       0.063
+  29 LP F2             46 RY Te1                      1.41          1.830       0.046
+  29 LP F2             49 RY Te1                      2.67          1.748      -0.061
+  29 LP F2             52 RY Te1                      1.80          1.797       0.051
+  30 LP F4             40 LV Te1                     15.25          0.750       0.096
+  30 LP F4             48 RY Te1                      1.17          1.834      -0.042
+  30 LP F4             50 RY Te1                      1.75          1.749       0.050
+  30 LP F4             51 RY Te1                      0.92          1.749      -0.036
+  30 LP F4             54 RY Te1                      1.81          1.813       0.051
+  31 LP F5             40 LV Te1                     15.25          0.750      -0.096
+  31 LP F5             48 RY Te1                      1.17          1.834       0.042
+  31 LP F5             50 RY Te1                      1.75          1.749       0.050
+  31 LP F5             51 RY Te1                      0.92          1.749      -0.036
+  31 LP F5             54 RY Te1                      1.81          1.813      -0.051
+  32 LP F3             40 LV Te1                     15.25          0.750       0.096
+  32 LP F3             48 RY Te1                      1.17          1.834      -0.042
+  32 LP F3             50 RY Te1                      0.92          1.749       0.036
+  32 LP F3             51 RY Te1                      1.75          1.749       0.050
+  32 LP F3             54 RY Te1                      1.81          1.813      -0.051
+  33 LP F2             40 LV Te1                     15.25          0.750      -0.096
+  33 LP F2             48 RY Te1                      1.17          1.834       0.042
+  33 LP F2             50 RY Te1                      0.92          1.749       0.036
+  33 LP F2             51 RY Te1                      1.75          1.749       0.050
+  33 LP F2             54 RY Te1                      1.81          1.813       0.051
+  36 BD Te1-F5         41 BD* Te1-F5                  0.70          1.677      -0.031
+  36 BD Te1-F5         43 BD* Te1-F3                  1.35          1.677      -0.042
+  36 BD Te1-F5         44 BD* Te1-F2                  1.35          1.677      -0.042
+  37 BD Te1-F4         42 BD* Te1-F4                  0.70          1.677      -0.031
+  37 BD Te1-F4         43 BD* Te1-F3                  1.35          1.677      -0.042
+  37 BD Te1-F4         44 BD* Te1-F2                  1.35          1.677      -0.042
+  38 BD Te1-F3         41 BD* Te1-F5                  1.35          1.677      -0.042
+  38 BD Te1-F3         42 BD* Te1-F4                  1.35          1.677      -0.042
+  38 BD Te1-F3         43 BD* Te1-F3                  0.70          1.677      -0.031
+  39 BD Te1-F2         41 BD* Te1-F5                  1.35          1.677      -0.042
+  39 BD Te1-F2         42 BD* Te1-F4                  1.35          1.677      -0.042
+  39 BD Te1-F2         44 BD* Te1-F2                  0.70          1.677      -0.031
+  34 LP F6             41 BD* Te1-F5                 11.93          1.431      -0.127
+  34 LP F6             42 BD* Te1-F4                 11.93          1.431      -0.127
+  34 LP F6             43 BD* Te1-F3                 11.93          1.431      -0.127
+  34 LP F6             44 BD* Te1-F2                 11.93          1.431      -0.127
+  34 LP F6             40 LV Te1                    191.71          0.888       0.400
+  34 LP F6             45 RY Te1                     11.94          2.433       0.165
+  34 LP F6             48 RY Te1                      3.17          1.971       0.077
+  34 LP F6             57 RY Te1                      3.97          2.305      -0.093
+  34 LP F6             58 RY Te1                      1.78          3.157       0.073
+  34 LP F6             61 RY Te1                      2.92          4.683      -0.113
+  34 LP F6             71 RY Te1                      4.77         43.160       0.440
+  34 LP F6             81 RY F2                       1.22          3.488      -0.063
+  34 LP F6             107 RY F3                      1.22          3.488      -0.063
+  34 LP F6             133 RY F4                      1.22          3.488       0.063
+  34 LP F6             159 RY F5                      1.22          3.488       0.063
+  34 LP F6             185 RY F6                      1.01          3.515      -0.058
+  34 LP F6             190 RY F6                      0.63          4.356       0.051
+  34 LP F6             192 RY F6                      1.02          2.831       0.052
+  34 LP F6             197 RY F6                      0.76          8.946      -0.080
+  34 LP F6             211 RY F7                      0.73          3.515      -0.049
+  35 LP F7             41 BD* Te1-F5                 11.93          1.431      -0.127
+  35 LP F7             42 BD* Te1-F4                 11.93          1.431      -0.127
+  35 LP F7             43 BD* Te1-F3                 11.93          1.431      -0.127
+  35 LP F7             44 BD* Te1-F2                 11.93          1.431      -0.127
+  35 LP F7             40 LV Te1                    191.71          0.888      -0.400
+  35 LP F7             45 RY Te1                     11.94          2.433       0.165
+  35 LP F7             48 RY Te1                      3.17          1.971      -0.077
+  35 LP F7             57 RY Te1                      3.97          2.305       0.093
+  35 LP F7             58 RY Te1                      1.78          3.157       0.073
+  35 LP F7             61 RY Te1                      2.92          4.683      -0.113
+  35 LP F7             71 RY Te1                      4.77         43.160       0.440
+  35 LP F7             81 RY F2                       1.22          3.488      -0.063
+  35 LP F7             107 RY F3                      1.22          3.488      -0.063
+  35 LP F7             133 RY F4                      1.22          3.488       0.063
+  35 LP F7             159 RY F5                      1.22          3.488       0.063
+  35 LP F7             185 RY F6                      0.73          3.515      -0.049
+  35 LP F7             211 RY F7                      1.01          3.515      -0.058
+  35 LP F7             216 RY F7                      0.63          4.356       0.051
+  35 LP F7             218 RY F7                      1.02          2.831       0.052
+  35 LP F7             223 RY F7                      0.76          8.946      -0.080
+
+Parent Lewis structure:
+  valence lone pairs on the diagonal, bond orders off it
+
+           Te1    F2    F3    F4    F5    F6    F7
+  Te1        .     1     1     1     .     1     .
+  F2         1     3     .     .     .     .     .
+  F3         1     .     3     .     .     .     .
+  F4         1     .     .     3     .     .     .
+  F5         .     .     .     .     4     .     .
+  F6         1     .     .     .     .     3     .
+  F7         .     .     .     .     .     .     4
+
+Parent Lewis structure as NRT input (JSON):
+{
+  "format": "NoSpherA2 Lewis structure",
+  "version": 1,
+  "wavefunction": "tef6_tzvp.gbw",
+  "atoms": 7,
+  "lone_pairs": { "F2": 3, "F3": 3, "F4": 3, "F5": 4, "F6": 3, "F7": 4 },
+  "bonds": [ ["Te1", "F2", 1], ["Te1", "F3", 1], ["Te1", "F4", 1], ["Te1", "F6", 1] ]
+}
+
+Natural resonance theory (in house):
+  84 of 360 resonance structures carry the fit, D(0) = 1.95653, D(w) = 1.49008
+  in NBO's units: D(0) = 0.06371, D(w) = 0.04854
+  candidate budget 448 of 4000: 7 delocalising atom(s), 7 octet slot(s) -> 448, machine guard 16690 at 236 NAOs (-nrt_max overrides both)
+  half-arrow intermediates dropped: 4 of 73
+  2 symmetry image(s) of the parent added
+  10 symmetry reference(s) of the parent walked, 245 new structures
+  44 symmetry image(s) complete the walk's orbits
+  -nrt_ref cycle 1: parent switched to Te1-F6, LP F3(Te1-F3, LP F6) of the search parent, weight 7.682989 %
+  -nrt_ref cycle 1: D(w) = 1.490083 (NBO 0.048542) over 360 structures, 15 reference(s), 0 new
+  -nrt_ref 0.500000: 15 reference(s), final D(w) = 1.490083 (NBO 0.048542) over 360 structures; the references generate no new structure
+  minimiser: FISTA 5000 iterations, Frank-Wolfe gap 0.000610732; active-set finish 0 pass(es), 0 structure(s) added, gap 2.27873e-13 -> 2.27873e-13
+  -nrt_tie 1e-06: reference share 92.0975 % -> 92.223 %, D(w) 1.49008 -> 1.49008
+  parent = the leading structure (7.685251 %), Te1-F6, LP F5(Te1-F5, LP F6) of the search parent (0.000000 %), walk anchor switched 1 time(s)
+
+Resonance weights:
+  structure   weight %   change from the parent
+          1       7.69   parent
+          2       7.69   Te1-F5, LP F4(Te1-F4, LP F5)
+          3       7.69   Te1-F5, LP F2(Te1-F2, LP F5)
+          4       7.69   Te1-F5, LP F3(Te1-F3, LP F5)
+          5       7.69   Te1-F7, LP F6(Te1-F6, LP F7)
+          6       7.69   Te1-F5, Te1-F7, LP F4, LP F6(Te1-F4, Te1-F6, LP F5, LP F7)
+          7       7.69   Te1-F5, Te1-F7, LP F2, LP F6(Te1-F2, Te1-F6, LP F5, LP F7)
+          8       7.69   Te1-F5, Te1-F7, LP F3, LP F6(Te1-F3, Te1-F6, LP F5, LP F7)
+          9       7.69   Te1-F7, LP F2(Te1-F2, LP F7)
+         10       7.69   Te1-F7, LP F3(Te1-F3, LP F7)
+         11       7.69   Te1-F5, Te1-F7, LP F2, LP F4(Te1-F2, Te1-F4, LP F5, LP F7)
+         12       7.69   Te1-F5, Te1-F7, LP F3, LP F4(Te1-F3, Te1-F4, LP F5, LP F7)
+         13       0.21   LP Te1, LP Te1, LP F2(Te1-F2, Te1-F4, LP F5)
+         14       0.21   LP Te1, LP Te1, LP F3(Te1-F3, Te1-F4, LP F5)
+         15       0.21   LP Te1, LP Te1, Te1-F7, LP F2, LP F6(Te1-F2, Te1-F4, Te1-F6, LP F5, LP F7)
+         16       0.21   LP Te1, LP Te1, Te1-F7, LP F3, LP F6(Te1-F3, Te1-F4, Te1-F6, LP F5, LP F7)
+         17       0.21   LP Te1, LP Te1(Te1-F2, Te1-F3)
+         18       0.21   LP Te1, LP Te1, Te1-F5, LP F4(Te1-F2, Te1-F3, Te1-F4, LP F5)
+         19       0.21   LP Te1, LP Te1, Te1-F7, LP F6(Te1-F2, Te1-F3, Te1-F6, LP F7)
+         20       0.21   LP Te1, LP Te1, Te1-F5, Te1-F7, LP F4, LP F6(Te1-F2, Te1-F3, Te1-F4, Te1-F6, LP F5, LP F7)
+         21       0.21   LP Te1, LP Te1, LP F2(Te1-F2, Te1-F6, LP F7)
+         22       0.21   LP Te1, LP Te1, Te1-F5, LP F3, LP F4(Te1-F3, Te1-F4, Te1-F6, LP F5, LP F7)
+         23       0.21   LP Te1, LP Te1, LP F3(Te1-F3, Te1-F6, LP F7)
+         24       0.21   LP Te1, LP Te1, Te1-F5, LP F2, LP F4(Te1-F2, Te1-F4, Te1-F6, LP F5, LP F7)
+         25       0.21   LP Te1, LP Te1, LP F6(Te1-F2, Te1-F6, LP F5)
+         26       0.21   LP Te1, LP Te1, LP F6(Te1-F3, Te1-F6, LP F5)
+         27       0.21   LP Te1, LP Te1, Te1-F5, LP F6(Te1-F2, Te1-F4, Te1-F6, LP F5)
+         28       0.21   LP Te1, LP Te1, Te1-F5, LP F6(Te1-F3, Te1-F4, Te1-F6, LP F5)
+         29       0.21   LP Te1, LP Te1, Te1-F7, LP F2, LP F3(Te1-F2, Te1-F3, Te1-F6, LP F5, LP F7)
+         30       0.21   LP Te1, LP Te1, Te1-F5, Te1-F7, LP F2, LP F3(Te1-F2, Te1-F3, Te1-F4, Te1-F6, LP F5, LP F7)
+         31       0.21   LP Te1, LP Te1, Te1-F7, LP F4(Te1-F2, Te1-F4, Te1-F6, LP F7)
+         32       0.21   LP Te1, LP Te1, Te1-F7, LP F4(Te1-F3, Te1-F4, Te1-F6, LP F7)
+         33       0.21   LP Te1, LP Te1, LP F2, LP F3(Te1-F2, Te1-F3, LP F5, LP F7)
+         34       0.21   LP Te1, LP Te1, Te1-F5, LP F2, LP F3(Te1-F2, Te1-F3, Te1-F4, LP F5, LP F7)
+         35       0.21   LP Te1, LP Te1, LP F4(Te1-F2, Te1-F4, LP F7)
+         36       0.21   LP Te1, LP Te1, LP F4(Te1-F3, Te1-F4, LP F7)
+         37       0.05   LP Te1, LP Te1, LP F2(Te1-F2, Te1-F6, LP F5)
+         38       0.05   LP Te1, LP Te1, LP F3(Te1-F3, Te1-F6, LP F5)
+         39       0.05   LP Te1, LP Te1, Te1-F5, LP F2(Te1-F2, Te1-F4, Te1-F6, LP F5)
+         40       0.05   LP Te1, LP Te1, Te1-F5, LP F3(Te1-F3, Te1-F4, Te1-F6, LP F5)
+         41       0.05   LP Te1, LP Te1(Te1-F2, Te1-F6)
+         42       0.05   LP Te1, LP Te1, Te1-F5, LP F4(Te1-F2, Te1-F4, Te1-F6, LP F5)
+         43       0.05   LP Te1, LP Te1(Te1-F3, Te1-F6)
+         44       0.05   LP Te1, LP Te1, Te1-F5, LP F4(Te1-F3, Te1-F4, Te1-F6, LP F5)
+         45       0.05   LP Te1, LP Te1, LP F2, LP F6(Te1-F2, Te1-F6, LP F5, LP F7)
+         46       0.05   LP Te1, LP Te1, LP F3, LP F6(Te1-F3, Te1-F6, LP F5, LP F7)
+         47       0.05   LP Te1, LP Te1, Te1-F5, LP F2, LP F6(Te1-F2, Te1-F4, Te1-F6, LP F5, LP F7)
+         48       0.05   LP Te1, LP Te1, Te1-F5, LP F3, LP F6(Te1-F3, Te1-F4, Te1-F6, LP F5, LP F7)
+         49       0.05   LP Te1, LP Te1, LP F6(Te1-F2, Te1-F6, LP F7)
+         50       0.05   LP Te1, LP Te1, Te1-F5, LP F4, LP F6(Te1-F2, Te1-F4, Te1-F6, LP F5, LP F7)
+         51       0.05   LP Te1, LP Te1, LP F6(Te1-F3, Te1-F6, LP F7)
+         52       0.05   LP Te1, LP Te1, Te1-F5, LP F4, LP F6(Te1-F3, Te1-F4, Te1-F6, LP F5, LP F7)
+         53       0.05   LP Te1, LP Te1, LP F4(Te1-F2, Te1-F4, LP F5)
+         54       0.05   LP Te1, LP Te1, LP F3(Te1-F2, Te1-F3, LP F5)
+         55       0.05   LP Te1, LP Te1, Te1-F7, LP F4, LP F6(Te1-F2, Te1-F4, Te1-F6, LP F5, LP F7)
+         56       0.05   LP Te1, LP Te1, Te1-F7, LP F3, LP F6(Te1-F2, Te1-F3, Te1-F6, LP F5, LP F7)
+         57       0.05   LP Te1, LP Te1, LP F4(Te1-F3, Te1-F4, LP F5)
+         58       0.05   LP Te1, LP Te1, LP F2(Te1-F2, Te1-F3, LP F5)
+         59       0.05   LP Te1, LP Te1, Te1-F7, LP F4, LP F6(Te1-F3, Te1-F4, Te1-F6, LP F5, LP F7)
+         60       0.05   LP Te1, LP Te1, Te1-F7, LP F2, LP F6(Te1-F2, Te1-F3, Te1-F6, LP F5, LP F7)
+         61       0.05   LP Te1, LP Te1(Te1-F2, Te1-F4)
+         62       0.05   LP Te1, LP Te1, Te1-F5, LP F3(Te1-F2, Te1-F3, Te1-F4, LP F5)
+         63       0.05   LP Te1, LP Te1, Te1-F7, LP F6(Te1-F2, Te1-F4, Te1-F6, LP F7)
+         64       0.05   LP Te1, LP Te1, Te1-F5, Te1-F7, LP F3, LP F6(Te1-F2, Te1-F3, Te1-F4, Te1-F6, LP F5, LP F7)
+         65       0.05   LP Te1, LP Te1(Te1-F3, Te1-F4)
+         66       0.05   LP Te1, LP Te1, Te1-F5, LP F2(Te1-F2, Te1-F3, Te1-F4, LP F5)
+         67       0.05   LP Te1, LP Te1, Te1-F7, LP F6(Te1-F3, Te1-F4, Te1-F6, LP F7)
+         68       0.05   LP Te1, LP Te1, Te1-F5, Te1-F7, LP F2, LP F6(Te1-F2, Te1-F3, Te1-F4, Te1-F6, LP F5, LP F7)
+         69       0.05   LP Te1, LP Te1, LP F2(Te1-F2, Te1-F4, LP F7)
+         70       0.05   LP Te1, LP Te1, Te1-F5, LP F3, LP F4(Te1-F2, Te1-F3, Te1-F4, LP F5, LP F7)
+         71       0.05   LP Te1, LP Te1, LP F3(Te1-F3, Te1-F4, LP F7)
+         72       0.05   LP Te1, LP Te1, LP F3(Te1-F2, Te1-F3, LP F7)
+         73       0.05   LP Te1, LP Te1, Te1-F7, LP F2(Te1-F2, Te1-F4, Te1-F6, LP F7)
+         74       0.05   LP Te1, LP Te1, Te1-F5, Te1-F7, LP F3, LP F4(Te1-F2, Te1-F3, Te1-F4, Te1-F6, LP F5, LP F7)
+         75       0.05   LP Te1, LP Te1, Te1-F5, LP F2, LP F4(Te1-F2, Te1-F3, Te1-F4, LP F5, LP F7)
+         76       0.05   LP Te1, LP Te1, Te1-F7, LP F3(Te1-F3, Te1-F4, Te1-F6, LP F7)
+         77       0.05   LP Te1, LP Te1, Te1-F7, LP F3(Te1-F2, Te1-F3, Te1-F6, LP F7)
+         78       0.05   LP Te1, LP Te1, LP F2(Te1-F2, Te1-F3, LP F7)
+         79       0.05   LP Te1, LP Te1, Te1-F5, Te1-F7, LP F2, LP F4(Te1-F2, Te1-F3, Te1-F4, Te1-F6, LP F5, LP F7)
+         80       0.05   LP Te1, LP Te1, LP F2, LP F4(Te1-F2, Te1-F4, LP F5, LP F7)
+         81       0.05   LP Te1, LP Te1, Te1-F7, LP F2(Te1-F2, Te1-F3, Te1-F6, LP F7)
+         82       0.05   LP Te1, LP Te1, LP F3, LP F4(Te1-F3, Te1-F4, LP F5, LP F7)
+         83       0.05   LP Te1, LP Te1, Te1-F7, LP F2, LP F4(Te1-F2, Te1-F4, Te1-F6, LP F5, LP F7)
+         84       0.05   LP Te1, LP Te1, Te1-F7, LP F3, LP F4(Te1-F3, Te1-F4, Te1-F6, LP F5, LP F7)
+
+Natural bond orders:
+  atom   atom        total  covalent     ionic   range at D(w) + 0.1 %
+  Te1    F2         0.6409    0.1953    0.4456   0.5800 - 0.7017
+  Te1    F3         0.6409    0.1953    0.4456   0.5800 - 0.7017
+  Te1    F4         0.6409    0.1953    0.4456   0.5800 - 0.7017
+  Te1    F5         0.6409    0.1953    0.4456   0.5800 - 0.7017
+  Te1    F6         0.6409    0.1953    0.4456   0.5800 - 0.7017
+  Te1    F7         0.6409    0.1953    0.4456   0.5800 - 0.7017
+
+Natural atomic valencies:
+  atom      valency  covalency  electrovalency  electrons  lone pairs
+  Te1        3.8454     1.1720          2.6734     8.0000      0.1546
+  F2         0.6409     0.1953          0.4456     7.9485      3.3333
+  F3         0.6409     0.1953          0.4456     7.9485      3.3333
+  F4         0.6409     0.1953          0.4456     7.9485      3.3333
+  F5         0.6409     0.1953          0.4456     7.9485      3.3333
+  F6         0.6409     0.1953          0.4456     7.9485      3.3333
+  F7         0.6409     0.1953          0.4456     7.9485      3.3333
+
+================================================================================
+  End of nbo results
+================================================================================

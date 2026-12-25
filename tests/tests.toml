@@ -1431,3 +1431,86 @@ cif = "test_cysteine.cif"
 dmin = 0.73
 coef = ["test_cysteine.npy", "cc-pvqz-jkfit"]
 no_gpu_salted = ""
+
+# Bonding analyses on in-repo wavefunctions, references written by the build before the Dec 2026 speed-ups: NBO + NRT of
+# hypervalent TeF6 and of Ni(CO)4 (back-donation), QTAIM and ELI-D basins of Ni(CO)4, NPA through an ECP (Au2Br2), the
+# pair-density analysis of water, RGBI of sucrose (45 atoms) and IBO / NBO cubes of the epoxide
+[NRT_TeF6]
+directory = "RGBI_groups"
+good = "tef6_nrt.good"
+actual = "tef6_tzvp.nbo_log"
+
+[NRT_TeF6.args]
+nbo = "tef6_tzvp.gbw"
+nrt = ""
+
+[NRT_NiCO4]
+directory = "NiCO4_gbw"
+good = "ni_co_4_nrt.good"
+actual = "ni_co_4.nbo_log"
+
+[NRT_NiCO4.args]
+nbo = "ni_co_4.gbw"
+nrt = ""
+
+[QTAIM_NiCO4]
+directory = "NiCO4_gbw"
+good = "ni_co_4_qtaim.good"
+actual = "ni_co_4.qtaim_log"
+
+[QTAIM_NiCO4.args]
+qtaim = "ni_co_4.gbw"
+
+[ELI_NiCO4]
+directory = "NiCO4_gbw"
+good = "ni_co_4_eli.good"
+actual = "ni_co_4.eli_log"
+
+[ELI_NiCO4.args]
+eli_analysis = "ni_co_4.gbw"
+
+[NPA_Au2Br2]
+directory = "ECP_SF"
+good = "au2br2_npa.good"
+
+[NPA_Au2Br2.args]
+wfn = "Au2Br2.gbw"
+npa = ""
+
+[PDA_water]
+directory = "eqc_water_fg"
+good = "water_pda.good"
+actual = "water.pda.json"
+
+[PDA_water.args]
+pda = "water.gbw"
+
+[RGBI_sucrose]
+directory = "RI_Test_2"
+good = "sucrose_rgbi.good"
+actual = "sucrose.rgbi_log"
+
+[RGBI_sucrose.args]
+rgbi = "sucrose.gbw"
+
+[IBO_cube_epoxide]
+directory = "epoxide_gbw"
+good = "ibo_cube.good"
+actual = "epoxide_IBO_3.cube"
+
+[IBO_cube_epoxide.args]
+wfn = "epoxide.gbw"
+ibo_cube = "3"
+resolution = 0.3
+radius = 2.0
+
+[NBO_cube_epoxide]
+directory = "epoxide_gbw"
+good = "nbo_cube.good"
+actual = "epoxide_NBO_5.cube"
+
+[NBO_cube_epoxide.args]
+wfn = "epoxide.gbw"
+nbo_cube = "5"
+resolution = 0.3
+radius = 2.0

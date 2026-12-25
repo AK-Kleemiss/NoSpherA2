@@ -372,3 +372,24 @@ TEST(Nbo47, GShellWavefunctionWritesFile47WithCorrectElectronCount)
 		occupied += wave.get_MO_occ(m);
 	EXPECT_NEAR(electrons, occupied, 1.0e-3);
 }
+
+//native -nbo writes the FILE47 without $LCAOMO, -nbo_cube with it; leaving the section out changes no other byte
+TEST(Nbo47, LeavingOutLcaomoChangesNoOtherByte)
+{
+	const auto input_gbw = repo_root() / "tests" / "Fe_gbw" / "Fe.gbw";
+	ASSERT_TRUE(std::filesystem::exists(input_gbw));
+	const auto temp_dir = make_temp_dir();
+	const remove_on_pass cleanup{temp_dir};
+	//write_nbo renormalises the stored basis, so each file gets its own wavefunction
+	WFN with(input_gbw, false), without(input_gbw, false);
+	ASSERT_TRUE(with.write_nbo(temp_dir / "with.47", false));
+	ASSERT_TRUE(without.write_nbo(temp_dir / "without.47", false, nullptr, "", false));
+	std::string a = read_file(temp_dir / "with.47");
+	const std::string b = read_file(temp_dir / "without.47");
+	const size_t s = a.find(" $LCAOMO"), e = a.find("$END", s);
+	ASSERT_NE(s, std::string::npos);
+	ASSERT_NE(e, std::string::npos);
+	a.erase(s, a.find('\n', e) + 1 - s);
+	EXPECT_EQ(b.find("$LCAOMO"), std::string::npos);
+	EXPECT_EQ(a, b);
+}
