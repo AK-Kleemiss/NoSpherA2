@@ -640,6 +640,36 @@ void WFN::computeELIGrad(
 	}
 };
 
+double WFN::computeHessian(const d3 &PosGrid, d3 &Grad, double *Hess) const
+{
+	const int _nmo = get_nmo(false);
+	thread_local vec phi;
+	Grad = { 0, 0, 0 };
+	std::fill(Hess, Hess + 9, 0.0);
+	if (!eli_orbital_pass(PosGrid, phi))
+		return 0.0;
+	static constexpr int hidx[3][3] = { {4, 7, 8}, {7, 5, 9}, {8, 9, 6} };
+	double rho = 0;
+	for (int mo = 0; mo < _nmo; mo++)
+	{
+		const double occ = get_MO_occ(mo);
+		if (occ == 0) continue;
+		double p[10];
+		for (int k = 0; k < 10; k++) p[k] = phi[(size_t)k * _nmo + mo];
+		const double docc = 2 * occ;
+		rho += occ * p[0] * p[0];
+		for (int i = 0; i < 3; i++)
+		{
+			Grad[i] += docc * p[0] * p[1 + i];
+			for (int k = i; k < 3; k++) Hess[3 * i + k] += docc * (p[0] * p[hidx[i][k]] + p[1 + i] * p[1 + k]);
+		}
+	}
+	Hess[3] = Hess[1];
+	Hess[6] = Hess[2];
+	Hess[7] = Hess[5];
+	return rho;
+}
+
 void WFN::computeELISpinGrad(
 	const d3 &PosGrid,
 	const int field,
