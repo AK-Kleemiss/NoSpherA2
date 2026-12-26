@@ -177,6 +177,8 @@ set_tests_properties(
     TomlIntegrationTests.SF_mbis
     TomlIntegrationTests.SF_embis
     TomlIntegrationTests.ELI_contributions_epoxide
+    TomlIntegrationTests.IBO_cube_epoxide
+    TomlIntegrationTests.NBO_cube_epoxide
     TscLabelConverterTests.FixtureIdsMapOntoEpoxideLabels
     TscLabelConverterTests.ErrorsAreReportedNotThrown
     PROPERTIES
@@ -240,4 +242,20 @@ set_tests_properties(
     XcwHaltingReportTests.TooFewStrongReflectionsSkipTheHalting
     PROPERTIES
         FIXTURES_REQUIRED xcw_p1_eri
+)
+
+# Tests using tests/NiCO4_gbw: both write NoSpherA2.log there
+set_tests_properties(
+    TomlIntegrationTests.QTAIM_NiCO4
+    TomlIntegrationTests.ELI_NiCO4
+    PROPERTIES
+        RESOURCE_LOCK integration_NiCO4_gbw
+)
+
+# Tests using tests/ECP_SF: both write NoSpherA2.log there
+set_tests_properties(
+    TomlIntegrationTests.MalbacSfEcp
+    TomlIntegrationTests.NPA_Au2Br2
+    PROPERTIES
+        RESOURCE_LOCK integration_ECP_SF
 )

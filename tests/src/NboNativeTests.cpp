@@ -778,3 +778,47 @@ TEST(NboNativeTests, NickelTetracarbonylDefaultCapShowsBackDonation)
 		}
 	EXPECT_EQ(n, 4);
 }
+
+//The Gram fill, the orbital sweeps and the weight fit split their work by column panels: one thread and four give the
+//same bits, which is what keeps a speed-up from moving the resonance weights
+TEST(NboNativeTests, NrtGivesTheSameBitsOnOneThreadAndOnFour)
+{
+	const auto p = nos_test_repo_root() / "tests" / "RGBI_groups" / "tef6_tzvp.gbw";
+	if (!std::filesystem::exists(p))
+		GTEST_SKIP() << "tests/RGBI_groups/tef6_tzvp.gbw not found";
+	NboResults r[2];
+	for (int t = 0; t < 2; t++) {
+		WFN wavy(p);
+		NboOptions options;
+		options.nrt = true;
+		options.threads = t == 0 ? 1 : 4;
+		std::ostringstream log;
+		r[t] = native_nbo(wavy, options, log);
+	}
+	ASSERT_TRUE(r[0].nrt.present);
+	ASSERT_EQ(r[0].orbitals.size(), r[1].orbitals.size());
+	for (size_t i = 0; i < r[0].orbitals.size(); i++)
+		EXPECT_EQ(r[0].orbitals[i].occupancy, r[1].orbitals[i].occupancy) << i;
+	ASSERT_EQ(r[0].nrt.weights.size(), r[1].nrt.weights.size());
+	for (size_t i = 0; i < r[0].nrt.weights.size(); i++) {
+		EXPECT_EQ(r[0].nrt.weights[i].structure, r[1].nrt.weights[i].structure) << i;
+		EXPECT_EQ(r[0].nrt.weights[i].weight_percent, r[1].nrt.weights[i].weight_percent) << i;
+	}
+	ASSERT_EQ(r[0].nrt.bond_orders.size(), r[1].nrt.bond_orders.size());
+	for (size_t i = 0; i < r[0].nrt.bond_orders.size(); i++)
+		EXPECT_EQ(r[0].nrt.bond_orders[i].total, r[1].nrt.bond_orders[i].total) << i;
+	//the numbers the build before the speed-ups printed that no orbital phase or choice among equivalent parents moves:
+	//the NPA charge of Te and six equal Te-F bond orders inside their D(w) + 0.1 % range
+	EXPECT_NEAR(r[0].npa[0].charge, 3.84845, 2e-5);
+	int te_f = 0;
+	double first = -1.0;
+	for (const NboBondOrder &b : r[0].nrt.bond_orders)
+		if (!b.diagonal && b.atom1 == 1) {
+			if (first < 0.0) first = b.total;
+			EXPECT_NEAR(b.total, first, 1e-6) << b.atom2;
+			EXPECT_GT(b.total, 0.57);
+			EXPECT_LT(b.total, 0.71);
+			te_f++;
+		}
+	EXPECT_EQ(te_f, 6);
+}

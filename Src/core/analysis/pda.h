@@ -32,7 +32,7 @@ namespace pda
 			double value = 0.0;
 		};
 		void orbitals(const double* r, double* phi, double* dphi) const;
-		void build(work& w) const;     //value and W from phi
+		void build(work& w, int spin = -1) const; //value and W from phi; spin >= 0: only that spin's rows of phi changed
 		double minus_ln_p(const double* R, work& w, double* grad) const;
 		int n_orb = 0;
 	private:

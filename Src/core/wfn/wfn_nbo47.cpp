@@ -10,8 +10,9 @@
 #include "libCintMain.h"
 #include "integrator.h"
 #include "cell.h"
+#include <charconv>
 
-bool WFN::write_nbo(const std::filesystem::path &fileName, const bool &debug, std::ostream* progress_log, const std::string& nbo_keywords)
+bool WFN::write_nbo(const std::filesystem::path &fileName, const bool &debug, std::ostream* progress_log, const std::string& nbo_keywords, const bool lcaomo)
 {
 	using namespace std;
 
@@ -453,6 +454,7 @@ bool WFN::write_nbo(const std::filesystem::path &fileName, const bool &debug, st
 	for (int i = 0; i < nbo_nao; i++)
 		for (int j = 0; j < nbo_nao; j++)
 			OVLP_nbo[i][j] = phase[i] * phase[j] * OVLP_sph(sph_index[i], sph_index[j]);
+	vec().swap(OVLP_matrix);
 	//A diagonal off 1 means Int_Params normalised this origin with the wrong convention; the
 	//density beside it is in a normalised basis, so rescaling S alone would only hide it.
 	int unnormalised = 0;
@@ -514,26 +516,33 @@ bool WFN::write_nbo(const std::filesystem::path &fileName, const bool &debug, st
 			return result;
 		}
 		progress("Building " + label + " Fock matrix from MO energies with BLAS");
-		result = vec2(nbo_nao, vec(nbo_nao, 0.0));
+		//each product's inputs are dropped once it is formed: at most four n x n matrices live here besides the caller's
 		dMatrix2 overlap(nbo_nao, nbo_nao);
-		dMatrix2 cmo(nbo_nao, nbo_nao);
-		for (int i = 0; i < nbo_nao; i++) {
-			for (int j = 0; j < nbo_nao; j++)
-				overlap(i, j) = OVLP_nbo[i][j];
-			for (int m = 0; m < nbo_nao; m++)
-				cmo(m, i) = C[m][i];
-		}
-		dMatrix2 eps_cmo(nbo_nao, nbo_nao);
+		dMatrix2 ctc;
+		{
+			dMatrix2 cmo(nbo_nao, nbo_nao);
+			for (int i = 0; i < nbo_nao; i++) {
+				for (int j = 0; j < nbo_nao; j++)
+					overlap(i, j) = OVLP_nbo[i][j];
+				for (int m = 0; m < nbo_nao; m++)
+					cmo(m, i) = C[m][i];
+			}
+			dMatrix2 eps_cmo(nbo_nao, nbo_nao);
 #pragma omp parallel for schedule(dynamic)
-		for (int m = 0; m < nbo_nao; m++)
-			for (int i = 0; i < nbo_nao; i++)
-				eps_cmo(m, i) = energies[m] * cmo(m, i);
-		progress("Fock build: C^T * eps * C");
-		dMatrix2 ctc = dot<dMatrix2>(cmo, eps_cmo, true, false);
+			for (int m = 0; m < nbo_nao; m++)
+				for (int i = 0; i < nbo_nao; i++)
+					eps_cmo(m, i) = energies[m] * cmo(m, i);
+			progress("Fock build: C^T * eps * C");
+			ctc = dot<dMatrix2>(cmo, eps_cmo, true, false);
+		}
 		progress("Fock build: S * (C^T * eps * C)");
 		dMatrix2 left = dot<dMatrix2>(overlap, ctc, false, false);
+		ctc = dMatrix2();
 		progress("Fock build: S * (C^T * eps * C) * S");
-		dMatrix2 fock = dot<dMatrix2>(left, overlap, false, false);
+		const dMatrix2 fock = dot<dMatrix2>(left, overlap, false, false);
+		left = dMatrix2();
+		overlap = dMatrix2();
+		result = vec2(nbo_nao, vec(nbo_nao, 0.0));
 #pragma omp parallel for schedule(dynamic)
 		for (int i = 0; i < nbo_nao; i++)
 			for (int j = 0; j < nbo_nao; j++)
@@ -571,10 +580,13 @@ bool WFN::write_nbo(const std::filesystem::path &fileName, const bool &debug, st
 		rf << endl;
 	};
 
-	auto format_precise_value = [](const double value) {
-		if (value == 0.0)
-			return string("  0.000000000000E+00");
-
+	//0.dddddddddddd E+xx right-aligned in 20: the mantissa through to_chars fixed/12, which is the stream's fixed/12
+	//(printf %.12f), so the text is byte-identical to the former stringstream formatting at a fraction of its cost
+	auto put_precise = [](string& s, const double value) {
+		if (value == 0.0) {
+			s.append("  0.000000000000E+00");
+			return;
+		}
 		const double abs_value = std::abs(value);
 		const int exponent = static_cast<int>(std::floor(std::log10(abs_value))) + 1;
 		double mantissa = value / std::pow(10.0, exponent);
@@ -583,29 +595,31 @@ bool WFN::write_nbo(const std::filesystem::path &fileName, const bool &debug, st
 			mantissa /= 10.0;
 			adjusted_exponent++;
 		}
-
-		stringstream local;
-		local << fixed << setprecision(12) << mantissa;
-		if (local.str().rfind("1.", 0) == 0 || local.str().rfind("-1.", 0) == 0) {
+		char buf[352];
+		char* e = std::to_chars(buf, buf + 330, mantissa, std::chars_format::fixed, 12).ptr;
+		if ((buf[0] == '1' && buf[1] == '.') || (buf[0] == '-' && buf[1] == '1' && buf[2] == '.')) {
 			mantissa /= 10.0;
 			adjusted_exponent++;
-			local.str("");
-			local.clear();
-			local << fixed << setprecision(12) << mantissa;
+			e = std::to_chars(buf, buf + 330, mantissa, std::chars_format::fixed, 12).ptr;
 		}
-		string result = local.str() + "E" + (adjusted_exponent >= 0 ? "+" : "-");
-		result += (std::abs(adjusted_exponent) < 10 ? "0" : "") + std::to_string(std::abs(adjusted_exponent));
-		return string(std::max(0, 20 - static_cast<int>(result.size())), ' ') + result;
+		*e++ = 'E';
+		*e++ = adjusted_exponent >= 0 ? '+' : '-';
+		const int ae = std::abs(adjusted_exponent);
+		if (ae < 10) *e++ = '0';
+		e = std::to_chars(e, buf + sizeof(buf), ae).ptr;
+		const int len = static_cast<int>(e - buf);
+		if (len < 20) s.append(20 - len, ' ');
+		s.append(buf, e);
 	};
 
 	auto write_real_array = [&](const string& name, const vec& values) {
-		rf << name;
+		string s = name;
 		for (int i = 0; i < values.size(); i++) {
 			if (i > 0 && i % 3 == 0)
-				rf << "\n" << string(10, ' ');
-			rf << format_precise_value(values[i]);
+				s.append("\n" + string(10, ' '));
+			put_precise(s, values[i]);
 		}
-		rf << endl;
+		rf << s << endl;
 	};
 
 	rf << " $GENNBO NATOMS=" << ncen << " NBAS=" << nbo_nao << (open_shell ? " OPEN" : "") << " UPPER BODM FORMAT=PRECISE $END" << endl;
@@ -667,43 +681,45 @@ bool WFN::write_nbo(const std::filesystem::path &fileName, const bool &debug, st
 	if (highest_angular >= 3) write_real_array("      CF =", contract_values[3]);
 	if (highest_angular >= 4) write_real_array("      CG =", contract_values[4]);
 	rf << " $END" << endl;
-	auto write_precise_value = [&](const double value, int& count) {
-		rf << format_precise_value(value);
-		count++;
-		if (count % 4 == 0)
-			rf << "\n";
-	};
-	//NBO reads each spin block with its own Fortran READ, so the beta block starts a fresh record; otherwise TINP fails on
-	//$LCAOMO whenever a block length is not a multiple of four.
-	auto end_block = [&](int& count) {
-		if (count % 4 != 0)
-			rf << "\n";
-		count = 0;
+	//One spin block of rows i, each of i + 1 (tri) or nbo_nao values get(i, j): four values a line, the count running
+	//through the block. NBO reads each spin block with its own Fortran READ, so the beta block starts a fresh record;
+	//otherwise TINP fails on $LCAOMO whenever a block length is not a multiple of four. Rows are formatted in parallel,
+	//about 64k values per thread and pass, and written in order
+	auto write_block = [&](const bool tri, const auto& get) {
+		const size_t total = tri ? (size_t)nbo_nao * (nbo_nao + 1) / 2 : (size_t)nbo_nao * nbo_nao;
+		const int nt = std::max(1, omp_get_max_threads()), rows = std::max(1, 65536 / std::max(1, nbo_nao));
+		vector<string> text(nt);
+		for (int r0 = 0; r0 < nbo_nao; r0 += nt * rows) {
+#pragma omp parallel for schedule(static, 1)
+			for (int t = 0; t < nt; t++) {
+				string& s = text[t];
+				s.clear();
+				const int end = std::min(nbo_nao, r0 + (t + 1) * rows);
+				for (int i = r0 + t * rows; i < end; i++) {
+					size_t k = tri ? (size_t)i * (i + 1) / 2 : (size_t)i * nbo_nao;
+					for (int j = 0; j < (tri ? i + 1 : nbo_nao); j++, k++) {
+						put_precise(s, get(i, j));
+						if (k % 4 == 3 || k + 1 == total) s.push_back('\n');
+					}
+				}
+			}
+			for (int t = 0; t < nt; t++)
+				rf.write(text[t].data(), text[t].size());
+		}
 	};
 
 	rf << " $OVERLAP" << endl;
-	int runner = 0;
-	for (int i = 0; i < nbo_nao; i++)
-		for (int j = 0; j <= i; j++)
-			write_precise_value(OVLP_nbo[i][j], runner);
-	end_block(runner);
+	write_block(true, [&](const int i, const int j) { return OVLP_nbo[i][j]; });
 	rf << " $END" << endl;
 	rf << " $DENSITY" << endl;
-	for (int i = 0; i < naotr; i++)
-		write_precise_value(open_shell ? CDM_alpha[i] : CDM[i], runner);
-	end_block(runner);
-	if (open_shell) {
-		for (int i = 0; i < naotr; i++)
-			write_precise_value(CDM_beta[i], runner);
-		end_block(runner);
-	}
+	const vec& CDM_first = open_shell ? CDM_alpha : CDM;
+	write_block(true, [&](const int i, const int j) { return CDM_first[(size_t)i * (i + 1) / 2 + j]; });
+	if (open_shell)
+		write_block(true, [&](const int i, const int j) { return CDM_beta[(size_t)i * (i + 1) / 2 + j]; });
 	rf << " $END" << endl;
 	if (!FOCK_nbo.empty()) {
 		auto write_fock_block = [&](const vec2& fock) {
-			for (int i = 0; i < nbo_nao; i++)
-				for (int j = 0; j <= i; j++)
-					write_precise_value(fock[i][j], runner);
-			end_block(runner);
+			write_block(true, [&](const int i, const int j) { return fock[i][j]; });
 		};
 		rf << " $FOCK" << endl;
 		write_fock_block(FOCK_nbo);
@@ -713,20 +729,20 @@ bool WFN::write_nbo(const std::filesystem::path &fileName, const bool &debug, st
 	}
 	//$LCAOMO is nbas x nbas per spin block whatever the MO count, so fewer MOs than basis functions are zero-padded
 	auto write_lcaomo_block = [&](const vec2& C) {
-		for (int mo_counter = 0; mo_counter < nbo_nao; mo_counter++)
-		{
-			if (debug)
+		if (debug)
+			for (int mo_counter = 0; mo_counter < nbo_nao; mo_counter++)
 				std::cout << "Writing MO #" << mo_counter + 1 << "...\n";
-			for (int i = 0; i < nbo_nao; i++)
-				write_precise_value(mo_counter < static_cast<int>(C.size()) ? C[mo_counter][i] : 0.0, runner);
-		}
-		end_block(runner);
+		const int nC = static_cast<int>(C.size());
+		write_block(false, [&](const int i, const int j) { return i < nC ? C[i][j] : 0.0; });
 	};
-	rf << " $LCAOMO" << endl;
-	write_lcaomo_block(CMO);
-	if (open_shell)
-		write_lcaomo_block(CMO_beta);
-	rf << " $END" << endl;
+	//native_nbo reads $LCAOMO only for -nbo_cube/-nlmo_cube and leaves it out otherwise
+	if (lcaomo) {
+		rf << " $LCAOMO" << endl;
+		write_lcaomo_block(CMO);
+		if (open_shell)
+			write_lcaomo_block(CMO_beta);
+		rf << " $END" << endl;
+	}
 	rf.close();
 	progress("Finished .47 conversion");
 	return true;

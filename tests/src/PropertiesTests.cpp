@@ -1591,3 +1591,55 @@ TEST(PropertiesDriverTests, StaticDeformationAloneSubtractsTheSphericalAtoms)
 	EXPECT_LT(def_max, 0.1 * rho_max);
 	std::filesystem::remove_all(dir);
 }
+
+//Calc_MOs fills up to 16 orbitals per grid pass in computeMO's primitive order: on x64 the bits Calc_MO gives each orbital
+//alone, where FMA contraction differs (aarch64) within summation order. label(i) runs before cube i is filled, so at
+//label(i + 1) the cube still holds orbital i
+TEST(PropertiesGridTests, BatchedMoCubesEqualOneOrbitalAtATime)
+{
+	const auto input = nos_test_repo_root() / "tests" / "Fe_gbw" / "Fe.gbw";
+	if (!std::filesystem::exists(input)) GTEST_SKIP() << "Missing " << input;
+	WFN wavy(input, false);
+	const std::filesystem::path dir = temp_dir("calc_mos");
+	const int n = 13;
+	const double h = 0.3;
+	cube grid = make_grid(n, h);
+	const d3 c = wavy.get_atom_pos(0);
+	for (int k = 0; k < 3; k++)
+		grid.set_origin(k, c[k] - 0.5 * (n - 1) * h);
+	const int K = std::min(20, wavy.get_nmo());
+	ASSERT_GT(K, 16) << "the fixture no longer spans two batches";
+	ivec mos(K);
+	for (int i = 0; i < K; i++)
+		mos[i] = i;
+	std::vector<vec> got(K);
+	const auto snapshot = [&](const int i) {
+		got[i].resize((size_t)n * n * n);
+		for (int x = 0; x < n; x++)
+			for (int y = 0; y < n; y++)
+				for (int z = 0; z < n; z++)
+					got[i][((size_t)x * n + y) * n + z] = grid.get_value(x, y, z);
+	};
+	std::ostringstream log;
+	Calc_MOs(grid, mos, wavy, 2.0, log, false, [&](const int i) {
+		if (i > 0) snapshot(i - 1);
+		grid.set_path(dir / ("mo_" + std::to_string(i) + ".cube"));
+	});
+	snapshot(K - 1);
+	for (int i = 0; i < K; i++) {
+		cube one = make_grid(n, h);
+		for (int k = 0; k < 3; k++)
+			one.set_origin(k, c[k] - 0.5 * (n - 1) * h);
+		Calc_MO(one, mos[i], wavy, 2.0, log, false);
+		double big = 0.0, diff = 0.0;
+		for (int x = 0; x < n; x++)
+			for (int y = 0; y < n; y++)
+				for (int z = 0; z < n; z++) {
+					big = std::max(big, std::abs(one.get_value(x, y, z)));
+					diff = std::max(diff, std::abs(one.get_value(x, y, z) - got[i][((size_t)x * n + y) * n + z]));
+				}
+		EXPECT_LE(diff, 1e-12 * big) << "MO " << i;
+		EXPECT_TRUE(std::filesystem::exists(dir / ("mo_" + std::to_string(i) + ".cube"))) << i;
+	}
+	std::filesystem::remove_all(dir);
+}

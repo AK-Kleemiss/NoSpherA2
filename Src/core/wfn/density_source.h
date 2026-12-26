@@ -38,8 +38,8 @@ template<PointDensity S> double calculate_density(const S& s, const d3& p) { ret
 //rho at p with its gradient and Laplacian
 inline double calculate_density(const WFN& w, const d3& p, d3& grad, double& lap)
 {
-	double rho, tau, hess[9];
-	w.computeValues(p, rho, grad, hess, tau);
+	double hess[9];
+	const double rho = w.computeHessian(p, grad, hess);
 	lap = hess[0] + hess[4] + hess[8];
 	return rho;
 }
@@ -111,12 +111,7 @@ template<class A> const char* source_name(const Centred<A>&) { return "atom mode
 template<class S> concept PointPotential = requires(const S& s, const d3& p) { { s.esp(p) } -> std::convertible_to<double>; };
 
 //rho at p with its gradient and Hessian (row-major 3x3); the Hessian-only form drops the rest
-inline double calculate_hessian(const WFN& w, const d3& p, d3& grad, double* H)
-{
-	double rho, tau;
-	w.computeValues(p, rho, grad, H, tau);
-	return rho;
-}
+inline double calculate_hessian(const WFN& w, const d3& p, d3& grad, double* H) { return w.computeHessian(p, grad, H); }
 template<PointDensityWithHessian S> double calculate_hessian(const S& s, const d3& p, d3& grad, double* H) { return s.hessian(p, grad, H); }
 template<class S> void calculate_hessian(const S& s, const d3& p, double* H)
 {

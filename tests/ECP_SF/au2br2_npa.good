@@ -1,0 +1,806 @@
+    _   __     _____       __              ___   ___
+   / | / /___ / ___/____  / /_  ___  _____/   | |__ \
+  /  |/ / __ \\__ \/ __ \/ __ \/ _ \/ ___/ /| | __/ /
+ / /|  / /_/ /__/ / /_/ / / / /  __/ /  / ___ |/ __/
+/_/ |_/\____/____/ .___/_/ /_/\___/_/  /_/  |_/____/
+                /_/
+This software is part of the cuQCT software suite developed by Florian Kleemiss.
+Please give credit and cite corresponding pieces!
+This Software is published with BSD-2 clause license.
+Reading:                                 "Au2Br2.gbw"
+The gbw file's ECP block removes 120 core electrons from the orbitals: treating them as ECP atoms, as -ECP would.
+ done!
+Number of atoms in Wavefunction file: 53 Number of MOs: 624
+[NAO/NPA] Reed, Weinstock & Weinhold, J. Chem. Phys. 83 (1985) 735, DOI 10.1063/1.449486
+
+Natural atomic orbital occupancies (total density):
+    nao  atom  function  class    shell   occupancy
+      1  Au1   s         core     5s        2.00000
+      2  Au1   s         valence  6s        0.97384
+      3  Au1   s         Rydberg  7s        0.00186
+      4  Au1   s         Rydberg  8s        0.00024
+      5  Au1   s         Rydberg  9s        0.00015
+      6  Au1   s         Rydberg  10s        0.00000
+      7  Au1   py        core     5p        1.99994
+      8  Au1   pz        core     5p        1.99997
+      9  Au1   px        core     5p        1.99998
+     10  Au1   py        Rydberg  6p        0.00756
+     11  Au1   pz        Rydberg  6p        0.01186
+     12  Au1   px        Rydberg  6p        0.01515
+     13  Au1   py        Rydberg  7p        0.00172
+     14  Au1   pz        Rydberg  7p        0.00092
+     15  Au1   px        Rydberg  7p        0.00053
+     16  Au1   dxy       valence  5d        1.94219
+     17  Au1   dyz       valence  5d        1.90367
+     18  Au1   dz2       valence  5d        1.96313
+     19  Au1   dxz       valence  5d        1.97234
+     20  Au1   dx2y2     valence  5d        1.93457
+     21  Au1   dxy       Rydberg  6d        0.00086
+     22  Au1   dyz       Rydberg  6d        0.00108
+     23  Au1   dz2       Rydberg  6d        0.00051
+     24  Au1   dxz       Rydberg  6d        0.00065
+     25  Au1   dx2y2     Rydberg  6d        0.00092
+     26  Au1   f(-3)     Rydberg  5f        0.00022
+     27  Au1   f(-2)     Rydberg  5f        0.00036
+     28  Au1   f(-1)     Rydberg  5f        0.00029
+     29  Au1   f(+0)     Rydberg  5f        0.00021
+     30  Au1   f(+1)     Rydberg  5f        0.00006
+     31  Au1   f(+2)     Rydberg  5f        0.00040
+     32  Au1   f(+3)     Rydberg  5f        0.00030
+
+     33  Au2   s         core     5s        2.00000
+     34  Au2   s         valence  6s        0.97384
+     35  Au2   s         Rydberg  7s        0.00186
+     36  Au2   s         Rydberg  8s        0.00024
+     37  Au2   s         Rydberg  9s        0.00015
+     38  Au2   s         Rydberg  10s        0.00000
+     39  Au2   py        core     5p        1.99994
+     40  Au2   pz        core     5p        1.99997
+     41  Au2   px        core     5p        1.99998
+     42  Au2   py        Rydberg  6p        0.00756
+     43  Au2   pz        Rydberg  6p        0.01186
+     44  Au2   px        Rydberg  6p        0.01515
+     45  Au2   py        Rydberg  7p        0.00172
+     46  Au2   pz        Rydberg  7p        0.00092
+     47  Au2   px        Rydberg  7p        0.00053
+     48  Au2   dxy       valence  5d        1.94219
+     49  Au2   dyz       valence  5d        1.90367
+     50  Au2   dz2       valence  5d        1.96313
+     51  Au2   dxz       valence  5d        1.97234
+     52  Au2   dx2y2     valence  5d        1.93457
+     53  Au2   dxy       Rydberg  6d        0.00086
+     54  Au2   dyz       Rydberg  6d        0.00108
+     55  Au2   dz2       Rydberg  6d        0.00051
+     56  Au2   dxz       Rydberg  6d        0.00065
+     57  Au2   dx2y2     Rydberg  6d        0.00092
+     58  Au2   f(-3)     Rydberg  5f        0.00022
+     59  Au2   f(-2)     Rydberg  5f        0.00036
+     60  Au2   f(-1)     Rydberg  5f        0.00029
+     61  Au2   f(+0)     Rydberg  5f        0.00021
+     62  Au2   f(+1)     Rydberg  5f        0.00006
+     63  Au2   f(+2)     Rydberg  5f        0.00040
+     64  Au2   f(+3)     Rydberg  5f        0.00030
+
+     65  Br3   s         core     1s        2.00000
+     66  Br3   s         core     2s        2.00000
+     67  Br3   s         core     3s        1.99999
+     68  Br3   s         valence  4s        1.95446
+     69  Br3   s         Rydberg  5s        0.00046
+     70  Br3   py        core     2p        2.00000
+     71  Br3   pz        core     2p        2.00000
+     72  Br3   px        core     2p        2.00000
+     73  Br3   py        core     3p        2.00000
+     74  Br3   pz        core     3p        2.00000
+     75  Br3   px        core     3p        2.00000
+     76  Br3   py        valence  4p        1.77310
+     77  Br3   pz        valence  4p        1.86695
+     78  Br3   px        valence  4p        1.93643
+     79  Br3   py        Rydberg  5p        0.00086
+     80  Br3   pz        Rydberg  5p        0.00060
+     81  Br3   px        Rydberg  5p        0.00037
+     82  Br3   dxy       core     3d        2.00000
+     83  Br3   dyz       core     3d        2.00000
+     84  Br3   dz2       core     3d        2.00000
+     85  Br3   dxz       core     3d        2.00000
+     86  Br3   dx2y2     core     3d        2.00000
+     87  Br3   dxy       Rydberg  4d        0.00142
+     88  Br3   dyz       Rydberg  4d        0.00236
+     89  Br3   dz2       Rydberg  4d        0.00089
+     90  Br3   dxz       Rydberg  4d        0.00073
+     91  Br3   dx2y2     Rydberg  4d        0.00141
+     92  Br3   dxy       Rydberg  5d        0.00001
+     93  Br3   dyz       Rydberg  5d        0.00002
+     94  Br3   dz2       Rydberg  5d        0.00001
+     95  Br3   dxz       Rydberg  5d        0.00001
+     96  Br3   dx2y2     Rydberg  5d        0.00001
+
+     97  Br4   s         core     1s        2.00000
+     98  Br4   s         core     2s        2.00000
+     99  Br4   s         core     3s        1.99999
+    100  Br4   s         valence  4s        1.95446
+    101  Br4   s         Rydberg  5s        0.00046
+    102  Br4   py        core     2p        2.00000
+    103  Br4   pz        core     2p        2.00000
+    104  Br4   px        core     2p        2.00000
+    105  Br4   py        core     3p        2.00000
+    106  Br4   pz        core     3p        2.00000
+    107  Br4   px        core     3p        2.00000
+    108  Br4   py        valence  4p        1.77310
+    109  Br4   pz        valence  4p        1.86695
+    110  Br4   px        valence  4p        1.93643
+    111  Br4   py        Rydberg  5p        0.00086
+    112  Br4   pz        Rydberg  5p        0.00060
+    113  Br4   px        Rydberg  5p        0.00037
+    114  Br4   dxy       core     3d        2.00000
+    115  Br4   dyz       core     3d        2.00000
+    116  Br4   dz2       core     3d        2.00000
+    117  Br4   dxz       core     3d        2.00000
+    118  Br4   dx2y2     core     3d        2.00000
+    119  Br4   dxy       Rydberg  4d        0.00142
+    120  Br4   dyz       Rydberg  4d        0.00236
+    121  Br4   dz2       Rydberg  4d        0.00089
+    122  Br4   dxz       Rydberg  4d        0.00073
+    123  Br4   dx2y2     Rydberg  4d        0.00141
+    124  Br4   dxy       Rydberg  5d        0.00001
+    125  Br4   dyz       Rydberg  5d        0.00002
+    126  Br4   dz2       Rydberg  5d        0.00001
+    127  Br4   dxz       Rydberg  5d        0.00001
+    128  Br4   dx2y2     Rydberg  5d        0.00001
+
+    129  P5    s         core     1s        2.00000
+    130  P5    s         core     2s        1.99996
+    131  P5    s         valence  3s        1.18102
+    132  P5    s         Rydberg  4s        0.00684
+    133  P5    py        core     2p        1.99998
+    134  P5    pz        core     2p        1.99998
+    135  P5    px        core     2p        1.99998
+    136  P5    py        valence  3p        1.09898
+    137  P5    pz        valence  3p        0.86997
+    138  P5    px        valence  3p        0.83888
+    139  P5    py        Rydberg  4p        0.01024
+    140  P5    pz        Rydberg  4p        0.00785
+    141  P5    px        Rydberg  4p        0.00919
+    142  P5    dxy       Rydberg  3d        0.01121
+    143  P5    dyz       Rydberg  3d        0.00840
+    144  P5    dz2       Rydberg  3d        0.00863
+    145  P5    dxz       Rydberg  3d        0.01036
+    146  P5    dx2y2     Rydberg  3d        0.00560
+
+    147  P6    s         core     1s        2.00000
+    148  P6    s         core     2s        1.99996
+    149  P6    s         valence  3s        1.18102
+    150  P6    s         Rydberg  4s        0.00684
+    151  P6    py        core     2p        1.99998
+    152  P6    pz        core     2p        1.99998
+    153  P6    px        core     2p        1.99998
+    154  P6    py        valence  3p        1.09898
+    155  P6    pz        valence  3p        0.86997
+    156  P6    px        valence  3p        0.83888
+    157  P6    py        Rydberg  4p        0.01024
+    158  P6    pz        Rydberg  4p        0.00785
+    159  P6    px        Rydberg  4p        0.00919
+    160  P6    dxy       Rydberg  3d        0.01121
+    161  P6    dyz       Rydberg  3d        0.00840
+    162  P6    dz2       Rydberg  3d        0.00863
+    163  P6    dxz       Rydberg  3d        0.01036
+    164  P6    dx2y2     Rydberg  3d        0.00560
+
+    165  C7    s         core     1s        1.99995
+    166  C7    s         valence  2s        0.95176
+    167  C7    s         Rydberg  3s        0.00557
+    168  C7    py        valence  2p        1.11240
+    169  C7    pz        valence  2p        1.15432
+    170  C7    px        valence  2p        1.11873
+    171  C7    py        Rydberg  3p        0.00561
+    172  C7    pz        Rydberg  3p        0.00694
+    173  C7    px        Rydberg  3p        0.00448
+    174  C7    dxy       Rydberg  3d        0.00078
+    175  C7    dyz       Rydberg  3d        0.00083
+    176  C7    dz2       Rydberg  3d        0.00063
+    177  C7    dxz       Rydberg  3d        0.00101
+    178  C7    dx2y2     Rydberg  3d        0.00078
+
+    179  C8    s         core     1s        1.99995
+    180  C8    s         valence  2s        0.95176
+    181  C8    s         Rydberg  3s        0.00557
+    182  C8    py        valence  2p        1.11240
+    183  C8    pz        valence  2p        1.15432
+    184  C8    px        valence  2p        1.11873
+    185  C8    py        Rydberg  3p        0.00561
+    186  C8    pz        Rydberg  3p        0.00694
+    187  C8    px        Rydberg  3p        0.00448
+    188  C8    dxy       Rydberg  3d        0.00078
+    189  C8    dyz       Rydberg  3d        0.00083
+    190  C8    dz2       Rydberg  3d        0.00063
+    191  C8    dxz       Rydberg  3d        0.00101
+    192  C8    dx2y2     Rydberg  3d        0.00078
+
+    193  C9    s         core     1s        1.99995
+    194  C9    s         valence  2s        0.97941
+    195  C9    s         Rydberg  3s        0.00182
+    196  C9    py        valence  2p        1.08859
+    197  C9    pz        valence  2p        1.04822
+    198  C9    px        valence  2p        1.08457
+    199  C9    py        Rydberg  3p        0.00583
+    200  C9    pz        Rydberg  3p        0.00448
+    201  C9    px        Rydberg  3p        0.00438
+    202  C9    dxy       Rydberg  3d        0.00063
+    203  C9    dyz       Rydberg  3d        0.00075
+    204  C9    dz2       Rydberg  3d        0.00071
+    205  C9    dxz       Rydberg  3d        0.00072
+    206  C9    dx2y2     Rydberg  3d        0.00068
+
+    207  C10   s         core     1s        1.99995
+    208  C10   s         valence  2s        0.97941
+    209  C10   s         Rydberg  3s        0.00182
+    210  C10   py        valence  2p        1.08859
+    211  C10   pz        valence  2p        1.04822
+    212  C10   px        valence  2p        1.08457
+    213  C10   py        Rydberg  3p        0.00583
+    214  C10   pz        Rydberg  3p        0.00448
+    215  C10   px        Rydberg  3p        0.00438
+    216  C10   dxy       Rydberg  3d        0.00063
+    217  C10   dyz       Rydberg  3d        0.00075
+    218  C10   dz2       Rydberg  3d        0.00071
+    219  C10   dxz       Rydberg  3d        0.00072
+    220  C10   dx2y2     Rydberg  3d        0.00068
+
+    221  H11   s         valence  1s        0.74534
+    222  H11   s         Rydberg  2s        0.00137
+    223  H11   py        Rydberg  2p        0.00031
+    224  H11   pz        Rydberg  2p        0.00023
+    225  H11   px        Rydberg  2p        0.00051
+
+    226  H12   s         valence  1s        0.74534
+    227  H12   s         Rydberg  2s        0.00137
+    228  H12   py        Rydberg  2p        0.00031
+    229  H12   pz        Rydberg  2p        0.00023
+    230  H12   px        Rydberg  2p        0.00051
+
+    231  C13   s         core     1s        1.99995
+    232  C13   s         valence  2s        0.97116
+    233  C13   s         Rydberg  3s        0.00138
+    234  C13   py        valence  2p        1.06417
+    235  C13   pz        valence  2p        0.99595
+    236  C13   px        valence  2p        1.17765
+    237  C13   py        Rydberg  3p        0.00299
+    238  C13   pz        Rydberg  3p        0.00116
+    239  C13   px        Rydberg  3p        0.00714
+    240  C13   dxy       Rydberg  3d        0.00081
+    241  C13   dyz       Rydberg  3d        0.00065
+    242  C13   dz2       Rydberg  3d        0.00053
+    243  C13   dxz       Rydberg  3d        0.00060
+    244  C13   dx2y2     Rydberg  3d        0.00075
+
+    245  C14   s         core     1s        1.99995
+    246  C14   s         valence  2s        0.97116
+    247  C14   s         Rydberg  3s        0.00138
+    248  C14   py        valence  2p        1.06417
+    249  C14   pz        valence  2p        0.99595
+    250  C14   px        valence  2p        1.17765
+    251  C14   py        Rydberg  3p        0.00299
+    252  C14   pz        Rydberg  3p        0.00116
+    253  C14   px        Rydberg  3p        0.00714
+    254  C14   dxy       Rydberg  3d        0.00081
+    255  C14   dyz       Rydberg  3d        0.00065
+    256  C14   dz2       Rydberg  3d        0.00053
+    257  C14   dxz       Rydberg  3d        0.00060
+    258  C14   dx2y2     Rydberg  3d        0.00075
+
+    259  H15   s         valence  1s        0.74350
+    260  H15   s         Rydberg  2s        0.00168
+    261  H15   py        Rydberg  2p        0.00022
+    262  H15   pz        Rydberg  2p        0.00025
+    263  H15   px        Rydberg  2p        0.00078
+
+    264  H16   s         valence  1s        0.74350
+    265  H16   s         Rydberg  2s        0.00168
+    266  H16   py        Rydberg  2p        0.00022
+    267  H16   pz        Rydberg  2p        0.00025
+    268  H16   px        Rydberg  2p        0.00078
+
+    269  C17   s         core     1s        1.99996
+    270  C17   s         valence  2s        0.94967
+    271  C17   s         Rydberg  3s        0.00542
+    272  C17   py        valence  2p        1.13178
+    273  C17   pz        valence  2p        1.09310
+    274  C17   px        valence  2p        1.16328
+    275  C17   py        Rydberg  3p        0.00486
+    276  C17   pz        Rydberg  3p        0.00259
+    277  C17   px        Rydberg  3p        0.00949
+    278  C17   dxy       Rydberg  3d        0.00111
+    279  C17   dyz       Rydberg  3d        0.00074
+    280  C17   dz2       Rydberg  3d        0.00062
+    281  C17   dxz       Rydberg  3d        0.00074
+    282  C17   dx2y2     Rydberg  3d        0.00085
+
+    283  C18   s         core     1s        1.99996
+    284  C18   s         valence  2s        0.94967
+    285  C18   s         Rydberg  3s        0.00542
+    286  C18   py        valence  2p        1.13178
+    287  C18   pz        valence  2p        1.09310
+    288  C18   px        valence  2p        1.16328
+    289  C18   py        Rydberg  3p        0.00486
+    290  C18   pz        Rydberg  3p        0.00259
+    291  C18   px        Rydberg  3p        0.00949
+    292  C18   dxy       Rydberg  3d        0.00111
+    293  C18   dyz       Rydberg  3d        0.00074
+    294  C18   dz2       Rydberg  3d        0.00062
+    295  C18   dxz       Rydberg  3d        0.00074
+    296  C18   dx2y2     Rydberg  3d        0.00085
+
+    297  C19   s         core     1s        1.99995
+    298  C19   s         valence  2s        0.93632
+    299  C19   s         Rydberg  3s        0.00145
+    300  C19   py        valence  2p        1.16116
+    301  C19   pz        valence  2p        1.00228
+    302  C19   px        valence  2p        1.06822
+    303  C19   py        Rydberg  3p        0.00699
+    304  C19   pz        Rydberg  3p        0.00278
+    305  C19   px        Rydberg  3p        0.00340
+    306  C19   dxy       Rydberg  3d        0.00073
+    307  C19   dyz       Rydberg  3d        0.00048
+    308  C19   dz2       Rydberg  3d        0.00054
+    309  C19   dxz       Rydberg  3d        0.00063
+    310  C19   dx2y2     Rydberg  3d        0.00089
+
+    311  C20   s         core     1s        1.99995
+    312  C20   s         valence  2s        0.93632
+    313  C20   s         Rydberg  3s        0.00145
+    314  C20   py        valence  2p        1.16116
+    315  C20   pz        valence  2p        1.00228
+    316  C20   px        valence  2p        1.06822
+    317  C20   py        Rydberg  3p        0.00699
+    318  C20   pz        Rydberg  3p        0.00278
+    319  C20   px        Rydberg  3p        0.00340
+    320  C20   dxy       Rydberg  3d        0.00073
+    321  C20   dyz       Rydberg  3d        0.00048
+    322  C20   dz2       Rydberg  3d        0.00054
+    323  C20   dxz       Rydberg  3d        0.00063
+    324  C20   dx2y2     Rydberg  3d        0.00089
+
+    325  H21   s         valence  1s        0.76166
+    326  H21   s         Rydberg  2s        0.00327
+    327  H21   py        Rydberg  2p        0.00111
+    328  H21   pz        Rydberg  2p        0.00042
+    329  H21   px        Rydberg  2p        0.00009
+
+    330  H22   s         valence  1s        0.76166
+    331  H22   s         Rydberg  2s        0.00327
+    332  H22   py        Rydberg  2p        0.00111
+    333  H22   pz        Rydberg  2p        0.00042
+    334  H22   px        Rydberg  2p        0.00009
+
+    335  C23   s         core     1s        1.99995
+    336  C23   s         valence  2s        0.92041
+    337  C23   s         Rydberg  3s        0.00168
+    338  C23   py        valence  2p        1.08009
+    339  C23   pz        valence  2p        1.05692
+    340  C23   px        valence  2p        1.06043
+    341  C23   py        Rydberg  3p        0.00452
+    342  C23   pz        Rydberg  3p        0.00341
+    343  C23   px        Rydberg  3p        0.00493
+    344  C23   dxy       Rydberg  3d        0.00062
+    345  C23   dyz       Rydberg  3d        0.00080
+    346  C23   dz2       Rydberg  3d        0.00063
+    347  C23   dxz       Rydberg  3d        0.00065
+    348  C23   dx2y2     Rydberg  3d        0.00048
+
+    349  C24   s         core     1s        1.99995
+    350  C24   s         valence  2s        0.92041
+    351  C24   s         Rydberg  3s        0.00168
+    352  C24   py        valence  2p        1.08009
+    353  C24   pz        valence  2p        1.05692
+    354  C24   px        valence  2p        1.06043
+    355  C24   py        Rydberg  3p        0.00452
+    356  C24   pz        Rydberg  3p        0.00341
+    357  C24   px        Rydberg  3p        0.00493
+    358  C24   dxy       Rydberg  3d        0.00062
+    359  C24   dyz       Rydberg  3d        0.00080
+    360  C24   dz2       Rydberg  3d        0.00063
+    361  C24   dxz       Rydberg  3d        0.00065
+    362  C24   dx2y2     Rydberg  3d        0.00048
+
+    363  H25   s         valence  1s        0.79634
+    364  H25   s         Rydberg  2s        0.00233
+    365  H25   py        Rydberg  2p        0.00070
+    366  H25   pz        Rydberg  2p        0.00038
+    367  H25   px        Rydberg  2p        0.00080
+
+    368  H26   s         valence  1s        0.79634
+    369  H26   s         Rydberg  2s        0.00233
+    370  H26   py        Rydberg  2p        0.00070
+    371  H26   pz        Rydberg  2p        0.00038
+    372  H26   px        Rydberg  2p        0.00080
+
+    373  C27   s         core     1s        1.99996
+    374  C27   s         valence  2s        0.96534
+    375  C27   s         Rydberg  3s        0.00184
+    376  C27   py        valence  2p        1.09523
+    377  C27   pz        valence  2p        1.01502
+    378  C27   px        valence  2p        1.10081
+    379  C27   py        Rydberg  3p        0.00329
+    380  C27   pz        Rydberg  3p        0.00123
+    381  C27   px        Rydberg  3p        0.00498
+    382  C27   dxy       Rydberg  3d        0.00091
+    383  C27   dyz       Rydberg  3d        0.00064
+    384  C27   dz2       Rydberg  3d        0.00056
+    385  C27   dxz       Rydberg  3d        0.00066
+    386  C27   dx2y2     Rydberg  3d        0.00083
+
+    387  C28   s         core     1s        1.99996
+    388  C28   s         valence  2s        0.96534
+    389  C28   s         Rydberg  3s        0.00184
+    390  C28   py        valence  2p        1.09523
+    391  C28   pz        valence  2p        1.01502
+    392  C28   px        valence  2p        1.10081
+    393  C28   py        Rydberg  3p        0.00329
+    394  C28   pz        Rydberg  3p        0.00123
+    395  C28   px        Rydberg  3p        0.00498
+    396  C28   dxy       Rydberg  3d        0.00091
+    397  C28   dyz       Rydberg  3d        0.00064
+    398  C28   dz2       Rydberg  3d        0.00056
+    399  C28   dxz       Rydberg  3d        0.00066
+    400  C28   dx2y2     Rydberg  3d        0.00083
+
+    401  H29   s         valence  1s        0.76176
+    402  H29   s         Rydberg  2s        0.00167
+    403  H29   py        Rydberg  2p        0.00047
+    404  H29   pz        Rydberg  2p        0.00031
+    405  H29   px        Rydberg  2p        0.00060
+
+    406  H30   s         valence  1s        0.76176
+    407  H30   s         Rydberg  2s        0.00167
+    408  H30   py        Rydberg  2p        0.00047
+    409  H30   pz        Rydberg  2p        0.00031
+    410  H30   px        Rydberg  2p        0.00060
+
+    411  C31   s         core     1s        1.99995
+    412  C31   s         valence  2s        0.89691
+    413  C31   s         Rydberg  3s        0.00126
+    414  C31   py        valence  2p        1.16516
+    415  C31   pz        valence  2p        1.02252
+    416  C31   px        valence  2p        1.10925
+    417  C31   py        Rydberg  3p        0.00507
+    418  C31   pz        Rydberg  3p        0.00224
+    419  C31   px        Rydberg  3p        0.00231
+    420  C31   dxy       Rydberg  3d        0.00090
+    421  C31   dyz       Rydberg  3d        0.00033
+    422  C31   dz2       Rydberg  3d        0.00057
+    423  C31   dxz       Rydberg  3d        0.00079
+    424  C31   dx2y2     Rydberg  3d        0.00089
+
+    425  C32   s         core     1s        1.99995
+    426  C32   s         valence  2s        0.89691
+    427  C32   s         Rydberg  3s        0.00126
+    428  C32   py        valence  2p        1.16516
+    429  C32   pz        valence  2p        1.02252
+    430  C32   px        valence  2p        1.10925
+    431  C32   py        Rydberg  3p        0.00507
+    432  C32   pz        Rydberg  3p        0.00224
+    433  C32   px        Rydberg  3p        0.00231
+    434  C32   dxy       Rydberg  3d        0.00090
+    435  C32   dyz       Rydberg  3d        0.00033
+    436  C32   dz2       Rydberg  3d        0.00057
+    437  C32   dxz       Rydberg  3d        0.00079
+    438  C32   dx2y2     Rydberg  3d        0.00089
+
+    439  H33   s         valence  1s        0.78554
+    440  H33   s         Rydberg  2s        0.00388
+    441  H33   py        Rydberg  2p        0.00156
+    442  H33   pz        Rydberg  2p        0.00078
+    443  H33   px        Rydberg  2p        0.00068
+
+    444  H34   s         valence  1s        0.78554
+    445  H34   s         Rydberg  2s        0.00388
+    446  H34   py        Rydberg  2p        0.00156
+    447  H34   pz        Rydberg  2p        0.00078
+    448  H34   px        Rydberg  2p        0.00068
+
+    449  C35   s         core     1s        1.99995
+    450  C35   s         valence  2s        0.94167
+    451  C35   s         Rydberg  3s        0.00170
+    452  C35   py        valence  2p        1.06124
+    453  C35   pz        valence  2p        1.01057
+    454  C35   px        valence  2p        1.18023
+    455  C35   py        Rydberg  3p        0.00219
+    456  C35   pz        Rydberg  3p        0.00160
+    457  C35   px        Rydberg  3p        0.00776
+    458  C35   dxy       Rydberg  3d        0.00073
+    459  C35   dyz       Rydberg  3d        0.00067
+    460  C35   dz2       Rydberg  3d        0.00053
+    461  C35   dxz       Rydberg  3d        0.00053
+    462  C35   dx2y2     Rydberg  3d        0.00080
+
+    463  C36   s         core     1s        1.99995
+    464  C36   s         valence  2s        0.94167
+    465  C36   s         Rydberg  3s        0.00170
+    466  C36   py        valence  2p        1.06124
+    467  C36   pz        valence  2p        1.01057
+    468  C36   px        valence  2p        1.18023
+    469  C36   py        Rydberg  3p        0.00219
+    470  C36   pz        Rydberg  3p        0.00160
+    471  C36   px        Rydberg  3p        0.00776
+    472  C36   dxy       Rydberg  3d        0.00073
+    473  C36   dyz       Rydberg  3d        0.00067
+    474  C36   dz2       Rydberg  3d        0.00053
+    475  C36   dxz       Rydberg  3d        0.00053
+    476  C36   dx2y2     Rydberg  3d        0.00080
+
+    477  H37   s         valence  1s        0.76450
+    478  H37   s         Rydberg  2s        0.00224
+    479  H37   py        Rydberg  2p        0.00021
+    480  H37   pz        Rydberg  2p        0.00033
+    481  H37   px        Rydberg  2p        0.00089
+
+    482  H38   s         valence  1s        0.76450
+    483  H38   s         Rydberg  2s        0.00224
+    484  H38   py        Rydberg  2p        0.00021
+    485  H38   pz        Rydberg  2p        0.00033
+    486  H38   px        Rydberg  2p        0.00089
+
+    487  C39   s         core     1s        1.99995
+    488  C39   s         valence  2s        0.95921
+    489  C39   s         Rydberg  3s        0.00130
+    490  C39   py        valence  2p        1.13684
+    491  C39   pz        valence  2p        1.06118
+    492  C39   px        valence  2p        1.02085
+    493  C39   py        Rydberg  3p        0.00520
+    494  C39   pz        Rydberg  3p        0.00345
+    495  C39   px        Rydberg  3p        0.00175
+    496  C39   dxy       Rydberg  3d        0.00068
+    497  C39   dyz       Rydberg  3d        0.00068
+    498  C39   dz2       Rydberg  3d        0.00062
+    499  C39   dxz       Rydberg  3d        0.00069
+    500  C39   dx2y2     Rydberg  3d        0.00056
+
+    501  C40   s         core     1s        1.99995
+    502  C40   s         valence  2s        0.95921
+    503  C40   s         Rydberg  3s        0.00130
+    504  C40   py        valence  2p        1.13684
+    505  C40   pz        valence  2p        1.06118
+    506  C40   px        valence  2p        1.02085
+    507  C40   py        Rydberg  3p        0.00520
+    508  C40   pz        Rydberg  3p        0.00345
+    509  C40   px        Rydberg  3p        0.00175
+    510  C40   dxy       Rydberg  3d        0.00068
+    511  C40   dyz       Rydberg  3d        0.00068
+    512  C40   dz2       Rydberg  3d        0.00062
+    513  C40   dxz       Rydberg  3d        0.00069
+    514  C40   dx2y2     Rydberg  3d        0.00056
+
+    515  H41   s         valence  1s        0.75602
+    516  H41   s         Rydberg  2s        0.00162
+    517  H41   py        Rydberg  2p        0.00083
+    518  H41   pz        Rydberg  2p        0.00033
+    519  H41   px        Rydberg  2p        0.00025
+
+    520  H42   s         valence  1s        0.75602
+    521  H42   s         Rydberg  2s        0.00162
+    522  H42   py        Rydberg  2p        0.00083
+    523  H42   pz        Rydberg  2p        0.00033
+    524  H42   px        Rydberg  2p        0.00025
+
+    525  C43   s         core     1s        1.99996
+    526  C43   s         valence  2s        0.95314
+    527  C43   s         Rydberg  3s        0.00130
+    528  C43   py        valence  2p        1.05665
+    529  C43   pz        valence  2p        1.13645
+    530  C43   px        valence  2p        1.04755
+    531  C43   py        Rydberg  3p        0.00281
+    532  C43   pz        Rydberg  3p        0.00503
+    533  C43   px        Rydberg  3p        0.00257
+    534  C43   dxy       Rydberg  3d        0.00074
+    535  C43   dyz       Rydberg  3d        0.00073
+    536  C43   dz2       Rydberg  3d        0.00063
+    537  C43   dxz       Rydberg  3d        0.00064
+    538  C43   dx2y2     Rydberg  3d        0.00072
+
+    539  C44   s         core     1s        1.99996
+    540  C44   s         valence  2s        0.95314
+    541  C44   s         Rydberg  3s        0.00130
+    542  C44   py        valence  2p        1.05665
+    543  C44   pz        valence  2p        1.13645
+    544  C44   px        valence  2p        1.04755
+    545  C44   py        Rydberg  3p        0.00281
+    546  C44   pz        Rydberg  3p        0.00503
+    547  C44   px        Rydberg  3p        0.00257
+    548  C44   dxy       Rydberg  3d        0.00074
+    549  C44   dyz       Rydberg  3d        0.00073
+    550  C44   dz2       Rydberg  3d        0.00063
+    551  C44   dxz       Rydberg  3d        0.00064
+    552  C44   dx2y2     Rydberg  3d        0.00072
+
+    553  H45   s         valence  1s        0.76549
+    554  H45   s         Rydberg  2s        0.00156
+    555  H45   py        Rydberg  2p        0.00014
+    556  H45   pz        Rydberg  2p        0.00087
+    557  H45   px        Rydberg  2p        0.00042
+
+    558  H46   s         valence  1s        0.76549
+    559  H46   s         Rydberg  2s        0.00156
+    560  H46   py        Rydberg  2p        0.00014
+    561  H46   pz        Rydberg  2p        0.00087
+    562  H46   px        Rydberg  2p        0.00042
+
+    563  C47   s         core     1s        1.99995
+    564  C47   s         valence  2s        0.91442
+    565  C47   s         Rydberg  3s        0.00153
+    566  C47   py        valence  2p        1.13626
+    567  C47   pz        valence  2p        1.08895
+    568  C47   px        valence  2p        1.04139
+    569  C47   py        Rydberg  3p        0.00605
+    570  C47   pz        Rydberg  3p        0.00401
+    571  C47   px        Rydberg  3p        0.00222
+    572  C47   dxy       Rydberg  3d        0.00056
+    573  C47   dyz       Rydberg  3d        0.00072
+    574  C47   dz2       Rydberg  3d        0.00063
+    575  C47   dxz       Rydberg  3d        0.00070
+    576  C47   dx2y2     Rydberg  3d        0.00063
+
+    577  C48   s         core     1s        1.99995
+    578  C48   s         valence  2s        0.91442
+    579  C48   s         Rydberg  3s        0.00153
+    580  C48   py        valence  2p        1.13626
+    581  C48   pz        valence  2p        1.08895
+    582  C48   px        valence  2p        1.04139
+    583  C48   py        Rydberg  3p        0.00605
+    584  C48   pz        Rydberg  3p        0.00401
+    585  C48   px        Rydberg  3p        0.00222
+    586  C48   dxy       Rydberg  3d        0.00056
+    587  C48   dyz       Rydberg  3d        0.00072
+    588  C48   dz2       Rydberg  3d        0.00063
+    589  C48   dxz       Rydberg  3d        0.00070
+    590  C48   dx2y2     Rydberg  3d        0.00063
+
+    591  H49   s         valence  1s        0.80373
+    592  H49   s         Rydberg  2s        0.00209
+    593  H49   py        Rydberg  2p        0.00109
+    594  H49   pz        Rydberg  2p        0.00045
+    595  H49   px        Rydberg  2p        0.00025
+
+    596  H50   s         valence  1s        0.80373
+    597  H50   s         Rydberg  2s        0.00209
+    598  H50   py        Rydberg  2p        0.00109
+    599  H50   pz        Rydberg  2p        0.00045
+    600  H50   px        Rydberg  2p        0.00025
+
+    601  C51   s         core     1s        1.99994
+    602  C51   s         valence  2s        1.13789
+    603  C51   s         Rydberg  3s        0.00713
+    604  C51   py        valence  2p        1.26794
+    605  C51   pz        valence  2p        1.28563
+    606  C51   px        valence  2p        1.28290
+    607  C51   py        Rydberg  3p        0.00536
+    608  C51   pz        Rydberg  3p        0.00492
+    609  C51   px        Rydberg  3p        0.00304
+    610  C51   dxy       Rydberg  3d        0.00123
+    611  C51   dyz       Rydberg  3d        0.00107
+    612  C51   dz2       Rydberg  3d        0.00025
+    613  C51   dxz       Rydberg  3d        0.00101
+    614  C51   dx2y2     Rydberg  3d        0.00028
+
+    615  H52   s         valence  1s        0.72814
+    616  H52   s         Rydberg  2s        0.00213
+    617  H52   py        Rydberg  2p        0.00059
+    618  H52   pz        Rydberg  2p        0.00037
+    619  H52   px        Rydberg  2p        0.00052
+
+    620  H53   s         valence  1s        0.72814
+    621  H53   s         Rydberg  2s        0.00213
+    622  H53   py        Rydberg  2p        0.00059
+    623  H53   pz        Rydberg  2p        0.00037
+    624  H53   px        Rydberg  2p        0.00052
+
+Natural population analysis (total density):
+  atom       charge      core   valence   Rydberg     total
+  Au1       0.26453   7.99988  10.68975   0.04583  18.73547
+  Au2       0.26453   7.99988  10.68975   0.04583  18.73547
+  Br3      -0.54010  27.99998   7.53094   0.00918  35.54010
+  Br4      -0.54010  27.99998   7.53094   0.00918  35.54010
+  P5        0.93293   9.99990   3.98885   0.07832  14.06707
+  P6        0.93293   9.99990   3.98885   0.07832  14.06707
+  C7       -0.36380   1.99995   4.33721   0.02663   6.36380
+  C8       -0.36380   1.99995   4.33721   0.02663   6.36380
+  C9       -0.22074   1.99995   4.20078   0.02001   6.22074
+  C10      -0.22074   1.99995   4.20078   0.02001   6.22074
+  H11       0.25223   0.00000   0.74534   0.00242   0.74777
+  H12       0.25223   0.00000   0.74534   0.00242   0.74777
+  C13      -0.22488   1.99995   4.20893   0.01600   6.22488
+  C14      -0.22488   1.99995   4.20893   0.01600   6.22488
+  H15       0.25358   0.00000   0.74350   0.00292   0.74642
+  H16       0.25358   0.00000   0.74350   0.00292   0.74642
+  C17      -0.36422   1.99996   4.33784   0.02643   6.36422
+  C18      -0.36422   1.99996   4.33784   0.02643   6.36422
+  C19      -0.18584   1.99995   4.16799   0.01790   6.18584
+  C20      -0.18584   1.99995   4.16799   0.01790   6.18584
+  H21       0.23344   0.00000   0.76166   0.00490   0.76656
+  H22       0.23344   0.00000   0.76166   0.00490   0.76656
+  C23      -0.13552   1.99995   4.11784   0.01773   6.13552
+  C24      -0.13552   1.99995   4.11784   0.01773   6.13552
+  H25       0.19946   0.00000   0.79634   0.00420   0.80054
+  H26       0.19946   0.00000   0.79634   0.00420   0.80054
+  C27      -0.19129   1.99996   4.17639   0.01494   6.19129
+  C28      -0.19129   1.99996   4.17639   0.01494   6.19129
+  H29       0.23519   0.00000   0.76176   0.00305   0.76481
+  H30       0.23519   0.00000   0.76176   0.00305   0.76481
+  C31      -0.20815   1.99995   4.19384   0.01436   6.20815
+  C32      -0.20815   1.99995   4.19384   0.01436   6.20815
+  H33       0.20757   0.00000   0.78554   0.00689   0.79243
+  H34       0.20757   0.00000   0.78554   0.00689   0.79243
+  C35      -0.21015   1.99995   4.19371   0.01650   6.21015
+  C36      -0.21015   1.99995   4.19371   0.01650   6.21015
+  H37       0.23184   0.00000   0.76450   0.00366   0.76816
+  H38       0.23184   0.00000   0.76450   0.00366   0.76816
+  C39      -0.19297   1.99995   4.17808   0.01493   6.19297
+  C40      -0.19297   1.99995   4.17808   0.01493   6.19297
+  H41       0.24095   0.00000   0.75602   0.00303   0.75905
+  H42       0.24095   0.00000   0.75602   0.00303   0.75905
+  C43      -0.20891   1.99996   4.19378   0.01517   6.20891
+  C44      -0.20891   1.99996   4.19378   0.01517   6.20891
+  H45       0.23151   0.00000   0.76549   0.00300   0.76849
+  H46       0.23151   0.00000   0.76549   0.00300   0.76849
+  C47      -0.19800   1.99995   4.18101   0.01704   6.19800
+  C48      -0.19800   1.99995   4.18101   0.01704   6.19800
+  H49       0.19239   0.00000   0.80373   0.00388   0.80761
+  H50       0.19239   0.00000   0.80373   0.00388   0.80761
+  C51      -0.99859   1.99994   4.97436   0.02429   6.99859
+  H52       0.26825   0.00000   0.72814   0.00360   0.73175
+  H53       0.26825   0.00000   0.72814   0.00360   0.73175
+  total     0.00000 141.99833 167.19232   0.80934 310.00000
+
+Natural electron configurations (total density, shells above 0.005 e):
+  Au1    [core] 5d 9.72  6s 0.97  6p 0.03
+  Au2    [core] 5d 9.72  6s 0.97  6p 0.03
+  Br3    [core] 4s 1.95  4p 5.58  4d 0.01
+  Br4    [core] 4s 1.95  4p 5.58  4d 0.01
+  P5     [core] 3s 1.18  3p 2.81  3d 0.04  4s 0.01  4p 0.03
+  P6     [core] 3s 1.18  3p 2.81  3d 0.04  4s 0.01  4p 0.03
+  C7     [core] 2s 0.95  2p 3.39  3s 0.01  3p 0.02
+  C8     [core] 2s 0.95  2p 3.39  3s 0.01  3p 0.02
+  C9     [core] 2s 0.98  2p 3.22  3p 0.01
+  C10    [core] 2s 0.98  2p 3.22  3p 0.01
+  H11    1s 0.75
+  H12    1s 0.75
+  C13    [core] 2s 0.97  2p 3.24  3p 0.01
+  C14    [core] 2s 0.97  2p 3.24  3p 0.01
+  H15    1s 0.74
+  H16    1s 0.74
+  C17    [core] 2s 0.95  2p 3.39  3s 0.01  3p 0.02
+  C18    [core] 2s 0.95  2p 3.39  3s 0.01  3p 0.02
+  C19    [core] 2s 0.94  2p 3.23  3p 0.01
+  C20    [core] 2s 0.94  2p 3.23  3p 0.01
+  H21    1s 0.76
+  H22    1s 0.76
+  C23    [core] 2s 0.92  2p 3.20  3p 0.01
+  C24    [core] 2s 0.92  2p 3.20  3p 0.01
+  H25    1s 0.80
+  H26    1s 0.80
+  C27    [core] 2s 0.97  2p 3.21  3p 0.01
+  C28    [core] 2s 0.97  2p 3.21  3p 0.01
+  H29    1s 0.76
+  H30    1s 0.76
+  C31    [core] 2s 0.90  2p 3.30  3p 0.01
+  C32    [core] 2s 0.90  2p 3.30  3p 0.01
+  H33    1s 0.79
+  H34    1s 0.79
+  C35    [core] 2s 0.94  2p 3.25  3p 0.01
+  C36    [core] 2s 0.94  2p 3.25  3p 0.01
+  H37    1s 0.76
+  H38    1s 0.76
+  C39    [core] 2s 0.96  2p 3.22  3p 0.01
+  C40    [core] 2s 0.96  2p 3.22  3p 0.01
+  H41    1s 0.76
+  H42    1s 0.76
+  C43    [core] 2s 0.95  2p 3.24  3p 0.01
+  C44    [core] 2s 0.95  2p 3.24  3p 0.01
+  H45    1s 0.77
+  H46    1s 0.77
+  C47    [core] 2s 0.91  2p 3.27  3p 0.01
+  C48    [core] 2s 0.91  2p 3.27  3p 0.01
+  H49    1s 0.80
+  H50    1s 0.80
+  C51    [core] 2s 1.14  2p 3.84  3s 0.01  3p 0.01
+  H52    1s 0.73
+  H53    1s 0.73
+

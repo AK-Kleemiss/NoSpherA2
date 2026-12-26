@@ -354,7 +354,7 @@ public:
 	/** Write an AIM .wfx file; occupied drops the virtual MOs. */
 	bool write_wfx(const std::filesystem::path& fileName, const bool occupied) const;
 	/** Write current wavefunction to .47 file; nbo_keywords go into the $NBO keylist (e.g. "NRT NRTE2=5"). */
-	bool write_nbo(const std::filesystem::path& fileName, const bool& debug, std::ostream* progress_log = nullptr, const std::string& nbo_keywords = "");
+	bool write_nbo(const std::filesystem::path& fileName, const bool& debug, std::ostream* progress_log = nullptr, const std::string& nbo_keywords = "", const bool lcaomo = true);
 	/** Write atomic geometry to .xyz file. */
 	bool write_xyz(const std::filesystem::path& fileName);
 	/** Set internal path field. */
@@ -603,6 +603,8 @@ public:
 	const void computeValues(const d3& PosGrid, double& Rho, double& normGrad, double* Hess, double& Elf, double& Eli, double& Lap) const;
 	//The one orbital pass behind computeValues: rho, its gradient and Hessian and the kinetic energy density tau
 	void computeValues(const d3& PosGrid, double& Rho, d3& Grad, double* Hess, double& tau) const;
+	//rho, its gradient and Hessian (row-major) from the contracted orbital pass computeELIGrad uses; computeValues' numbers in another summation order
+	double computeHessian(const d3& PosGrid, d3& Grad, double* Hess) const;
 	/** Compute Laplacian, ELI and ELF together. */
 	const void computeLapELIELF(const d3& PosGrid, double& Elf, double& Eli, double& Lap) const;
 	/** Compute ELI and ELF only. */

@@ -339,8 +339,9 @@ NAOResult build_naos(const dMatrix2 &P_in, const dMatrix2 &S_in, const std::vect
 		}
 		if (done.cols() > 0) {
 			B -= done * (done.transpose() * S * B);
-    
-			for (int j = 0; j < B.cols(); ++j)
+			//one S pass per column: the columns are independent
+#pragma omp parallel for schedule(dynamic)
+			for (int j = 0; j < static_cast<int>(B.cols()); ++j)
 			{
 				const double norm2 = B.col(j).dot(S * B.col(j));
     
@@ -466,7 +467,7 @@ NAOResult build_naos(const dMatrix2 &P_in, const dMatrix2 &S_in, const std::vect
 		for (int j = 0; j < ns * nm; j++) C.col(cols[j]) = rot.col(j);
 	}
 
-	const MatrixXd Pfin = C.transpose() * SPS * C;
+	const MatrixXd Pfin = blas_product(blas_product(C, SPS, true), C);
 	for (int i = 0; i < nao; i++) orbitals[i].occupation = Pfin(i, i);
 
 	//Dump the AO -> NAO transform for comparison with NBO 7 unit 33.

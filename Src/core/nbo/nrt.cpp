@@ -835,14 +835,48 @@ namespace
 		return M * c.wt.asDiagonal() * c.X;
 	}
 
+	//Tr(V^T A V), V = orbitals(c, B, n), without forming V: with P = diag(wt) X it is Tr(P^T (M^T A M) P), and the
+	//block-sparse M makes A M cost n sum(b) and M^T (A M) sum(b) k, where A V took n^2 k.  w: per-thread buffers
+	struct TraceWork { MatrixXd AM, H, P, HP; };
+	double trace_vav(const Candidate& c, const Blocks& B, const MatrixXd& A, TraceWork& w)
+	{
+		MatrixXd& AM = w.AM;
+		MatrixXd& H = w.H;
+		const int k = static_cast<int>(c.owner.size()), n = static_cast<int>(A.rows());
+		std::vector<const int*> ix(k);
+		ivec len(k), off(k + 1, 0);
+		for (int j = 0; j < k; j++) {
+			const std::pair<int, int>& o = c.owner[j];
+			if (o.first == -1) { ix[j] = &B.core[j]; len[j] = 1; }
+			else { const ivec& idx = B.idx(o); ix[j] = idx.data(); len[j] = static_cast<int>(idx.size()); }
+			off[j + 1] = off[j] + len[j];
+		}
+		AM.setZero(n, k);
+		H.resize(k, k);
+		for (int j = 0; j < k; j++)
+			for (int t = 0; t < len[j]; t++) AM.col(j) += c.Mp[off[j] + t] * A.col(ix[j][t]);
+		for (int j = 0; j < k; j++)
+			for (int i = 0; i < k; i++) {
+				double s = 0.0;
+				for (int t = 0; t < len[i]; t++) s += c.Mp[off[i] + t] * AM(ix[i][t], j);
+				H(i, j) = s;
+			}
+		w.P.noalias() = c.wt.asDiagonal() * c.X;
+		w.HP.noalias() = H * w.P;
+		return (w.P.array() * w.HP.array()).sum();
+	}
+
 	//Rows [r0, r0 + w) of orbitals(c, B, n).  M is block-sparse, so only the few columns with an NAO in the range
 	//enter: the projector route takes every candidate's V once per NAO block, and the full n x k x k product there
-	//cost more than the overlaps themselves
-	MatrixXd orbital_rows(const Candidate& c, const Blocks& B, const int r0, const int w)
+	//cost more than the overlaps themselves.  M, WX (one per used-column count), used and out are the caller's per-thread
+	//buffers: the Z fill runs this nc times per NAO block, and fresh 100 KB temporaries per call serialised the threads on
+	//the heap lock
+	void orbital_rows(const Candidate& c, const Blocks& B, const int r0, const int w, MatrixXd& M, std::vector<MatrixXd>& WX,
+					  ivec& used, MatrixXd& out)
 	{
 		const int k = static_cast<int>(c.owner.size());
-		MatrixXd M(w, k);
-		ivec used;
+		M.resize(w, k);
+		used.clear();
 		size_t p = 0;
 		for (int j = 0; j < k; j++) {
 			const std::pair<int, int>& o = c.owner[j];
@@ -860,9 +894,11 @@ namespace
 			if (hit) used.push_back(j);
 		}
 		const int u = static_cast<int>(used.size());
-		MatrixXd WX(u, k);
-		for (int t = 0; t < u; t++) WX.row(t) = c.wt(used[t]) * c.X.row(used[t]);
-		return M.leftCols(u) * WX;
+		if (static_cast<int>(WX.size()) <= u) WX.resize(u + 1);
+		MatrixXd& wx = WX[u];
+		wx.resize(u, k);
+		for (int t = 0; t < u; t++) wx.row(t) = c.wt(used[t]) * c.X.row(used[t]);
+		out.noalias() = M.leftCols(u) * wx;
 	}
 
 	//Orbitals of a prescribed topology by the NBO search's steps: greedy fill, self-consistency sweep,
@@ -870,8 +906,12 @@ namespace
 	//biased by later ones and the residual stops distinguishing topologies.  Returns V, empty if infeasible
 	void project_simplex(VectorXd& w);
 
+	//n x n scratch of build_orbitals, kept by the caller across one thread's builds: two fresh n x n matrices per build
+	//were 16 MB of page faults and clears per structure at 1000 NAOs
+	struct BuildWork { MatrixXd sum, R; };
+
 	MatrixXd build_orbitals(Candidate& c, const MatrixXd& G0, const Blocks& B, const int max_sweeps, const bool keep = false,
-							const int stall = 0)
+							const int stall = 0, BuildWork* work = nullptr)
 	{
 		struct Slot { int a, b, mult; double score; };
 		std::vector<Slot> slots;
@@ -910,8 +950,20 @@ namespace
 		std::vector<std::pair<int, int>> owner(k, { -1, -1 });
 		vec occ(k, 0.0);
 
-		//cores: one NAO each, never swept
-		MatrixXd sum = MatrixXd::Zero(n, n);
+		//cores: one NAO each, never swept.  sum is read and written only on the slot blocks and the core diagonal, so a
+		//reused one is cleared there alone
+		BuildWork own;
+		BuildWork& W = work ? *work : own;
+		MatrixXd& sum = W.sum;
+		if (sum.rows() != n || sum.cols() != n) sum = MatrixXd::Zero(n, n);
+		else {
+			for (const Slot& sl : slots) {
+				const ivec& idx = B.idx({ sl.a, sl.b });
+				for (const int q : idx)
+					for (const int p : idx) sum(p, q) = 0.0;
+			}
+			for (const int i : B.core) sum(i, i) = 0.0;
+		}
 		int col = 0;
 		for (const int i : B.core) {
 			v[col] = VectorXd::Zero(n);
@@ -946,14 +998,21 @@ namespace
 			}
 		}
 		c.warm = given > 0 && open.empty();
-		MatrixXd R = G0 - sum;
-		for (const int j : open) {
-			VectorXd x;
-			const double lam = leading_block(R, *blk[j], x);
-			rank1_block(R, *blk[j], -lam, x);
-			v[j] = x;
-			occ[j] = block_quad(G0, *blk[j], x);
-			rank1_block(sum, *blk[j], occ[j], x);
+		if (!open.empty()) {
+			//G0 - sum on the open slots' blocks, the only entries the fill reads
+			MatrixXd& R = W.R;
+			R.resize(n, n);
+			for (const int j : open)
+				for (const int q : *blk[j])
+					for (const int p : *blk[j]) R(p, q) = G0(p, q) - sum(p, q);
+			for (const int j : open) {
+				VectorXd x;
+				const double lam = leading_block(R, *blk[j], x);
+				rank1_block(R, *blk[j], -lam, x);
+				v[j] = x;
+				occ[j] = block_quad(G0, *blk[j], x);
+				rank1_block(sum, *blk[j], occ[j], x);
+			}
 		}
 
 		//Self consistency: each orbital against the density with all others removed, warm-started.
@@ -1048,7 +1107,13 @@ namespace
 			MatrixXd DX(F.size(), h), DF(F.size(), h);
 			for (int i = 0; i < h; i++) { DX.col(i) = dX[i]; DF.col(i) = dF[i]; }
 			const VectorXd xn = F - (DX + DF) * DF.colPivHouseholderQr().solve(f);
-			sum.setZero();
+			//sum is nonzero only on the slot blocks and the core diagonal: clear those, not all n^2
+			for (int o = first_valence; o < k; o++) {
+				if (o > first_valence && blk[o] == blk[o - 1]) continue;
+				for (const int q : *blk[o])
+					for (const int p : *blk[o]) sum(p, q) = 0.0;
+			}
+			for (int j = 0; j < first_valence; j++) sum(B.core[j], B.core[j]) = 0.0;
 			for (int j = 0; j < first_valence; j++) sum(B.core[j], B.core[j]) += occ[j];
 			for (int j = 0; j < nv; j++) {
 				const int o = first_valence + j;
@@ -1280,15 +1345,11 @@ namespace
 		return std::max(0.0, grad.dot(w) - grad.minCoeff());
 	}
 
-	//FISTA on the simplex with adaptive restart, step 1/L, L = 2 lambda_max(G).  status: a progress line
-	//every 500 iterations.  gap_out: the Frank-Wolfe gap of the returned weights.
-	double solve_qp(const MatrixXd& G, const VectorXd& g, const double trg2, VectorXd& w,
-					const int maxit, const vec* rho, const std::string& spin,
-					std::vector<NboQpIteration>* trace, std::ostream* status = nullptr,
-					double* gap_out = nullptr, int* it_out = nullptr, const std::function<double(double)>& nbo = {})
+	//FISTA step constant L = 2 lambda_max(G), 100 power steps: depends on G only, so callers that solve on one G reuse it
+	double qp_lipschitz(const MatrixXd& G)
 	{
 		const int n = static_cast<int>(G.rows());
-		if (!n) return trg2;
+		if (!n) return 1e-12;
 		VectorXd z = VectorXd::Constant(n, 1.0 / std::sqrt(static_cast<double>(n)));
 		double lam = G.diagonal().maxCoeff();
 		for (int it = 0; it < 100; it++) {
@@ -1298,7 +1359,20 @@ namespace
 			lam = nn;
 			z = y / nn;
 		}
-		const double L = std::max(2.0 * lam, 1e-12);
+		return std::max(2.0 * lam, 1e-12);
+	}
+
+	//FISTA on the simplex with adaptive restart, step 1/L, L = 2 lambda_max(G).  status: a progress line
+	//every 500 iterations.  gap_out: the Frank-Wolfe gap of the returned weights.  L_in > 0: qp_lipschitz(G) of the caller
+	double solve_qp(const MatrixXd& G, const VectorXd& g, const double trg2, VectorXd& w,
+					const int maxit, const vec* rho, const std::string& spin,
+					std::vector<NboQpIteration>* trace, std::ostream* status = nullptr,
+					double* gap_out = nullptr, int* it_out = nullptr, const std::function<double(double)>& nbo = {},
+					const double L_in = 0.0)
+	{
+		const int n = static_cast<int>(G.rows());
+		if (!n) return trg2;
+		const double L = L_in > 0.0 ? L_in : qp_lipschitz(G);
 		VectorXd y = w, wp = w;
 		double t = 1.0, f = objective(G, g, trg2, w);
 		//Windowed progress test: a single restart step can stall without convergence
@@ -1372,10 +1446,11 @@ namespace
 		const double f0 = objective(G, g, trg2, w), budget = f0 + delta * std::max(f0, 1e-12);
 		VectorXd best = w;
 		double fbest = f0;
+		const double L = qp_lipschitz(G);
 		//one penalised solve from the best feasible weights; true when it stays within the budget
 		auto run = [&](const double lam) {
 			VectorXd x = best;
-			solve_qp(G, g + 0.5 * lam * c, trg2, x, 200000, nullptr, spin, nullptr);
+			solve_qp(G, g + 0.5 * lam * c, trg2, x, 200000, nullptr, spin, nullptr, nullptr, nullptr, nullptr, {}, L);
 			const double fx = objective(G, g, trg2, x);
 			if (fx > budget) return false;
 			if (c.dot(x) > c.dot(best)) { best = x; fbest = fx; }
@@ -1798,14 +1873,12 @@ void native_nrt(NboNrt& nrt, const NAOResult& nao, const NboLewis& lewis,
 			}
 		}
 	};
-	const auto approximate = [&](Candidate& c, const int sweeps = 3) {
+	const auto approximate = [&](Candidate& c, const int sweeps = 3, BuildWork* work = nullptr) {
 		seed(c);
-		const MatrixXd V = build_orbitals(c, gamma, B, sweeps);
+		build_orbitals(c, gamma, B, sweeps, false, 0, work);
 		if (!c.feasible) return;
-		const MatrixXd GV = gamma * V;
-		double tr = 0.0;
-		for (int y = 0; y < V.cols(); y++) tr += V.col(y).dot(GV.col(y));
-		c.g = scale * tr;
+		TraceWork tw;
+		c.g = scale * trace_vav(c, B, gamma, tw);
 	};
 	//-nrt_ref parent: of the weighted structures, the one nearest the resonance hybrid sum_i w_i T_i (squared distance
 	//over the upper triangle, lone pairs included), ties to the larger weight. The heaviest structure is no parent when
@@ -1833,24 +1906,36 @@ void native_nrt(NboNrt& nrt, const NAOResult& nao, const NboLewis& lewis,
 	};
 	const auto price = [&](const std::vector<Candidate>& set) {
 		const int nd = static_cast<int>(set.size());
-		MatrixXd gw = MatrixXd::Zero(nn, nn);
+		const int nt = nthreads;
+		//Gamma_w in chunks of nt weighted structures: their V built in parallel, then added in index order over fixed
+		//column panels, so the sum does not depend on the thread count
+		ivec on;
 		for (int i = 0; i < nc; i++)
-			if (w(i) > 0.0) {
-				const MatrixXd V = orbitals(cands[i], B, nn);
-				gw.noalias() += (w(i) * scale) * V * V.transpose();
+			if (w(i) > 0.0) on.push_back(i);
+		MatrixXd gw = MatrixXd::Zero(nn, nn);
+		const int panel = 64, np = (nn + panel - 1) / panel;
+		std::vector<MatrixXd> Vw(std::min<size_t>(on.size(), static_cast<size_t>(nt)));
+		for (size_t c0 = 0; c0 < on.size(); c0 += Vw.size()) {
+			const int m = static_cast<int>(std::min(Vw.size(), on.size() - c0));
+#pragma omp parallel for schedule(dynamic) num_threads(nt)
+			for (int q = 0; q < m; q++) Vw[q] = orbitals(cands[on[c0 + q]], B, nn);
+#pragma omp parallel for schedule(dynamic) num_threads(nt)
+			for (int p = 0; p < np; p++) {
+				const int p0 = p * panel, wp = std::min(panel, nn - p0);
+				for (int q = 0; q < m; q++)
+					gw.middleCols(p0, wp).noalias() += (w(on[c0 + q]) * scale) * Vw[q] * Vw[q].middleRows(p0, wp).transpose();
 			}
+		}
+		Vw.clear();
 		VectorXd Gw;
 		gather_mv(G, w, Gw);
 		const double level = w.dot(Gw) - g.dot(w);
-		const int nt = nthreads;
 		vec r(nd);
-#pragma omp parallel for schedule(dynamic) num_threads(nt)
-		for (int j = 0; j < nd; j++) {
-			const MatrixXd V = orbitals(set[j], B, nn);
-			const MatrixXd GV = gw * V;
-			double tr = 0.0;
-			for (int y = 0; y < V.cols(); y++) tr += V.col(y).dot(GV.col(y));
-			r[j] = 2.0 * (scale * tr - set[j].g) - 2.0 * level;
+#pragma omp parallel num_threads(nt)
+		{
+			TraceWork tw;
+#pragma omp for schedule(dynamic)
+			for (int j = 0; j < nd; j++) r[j] = 2.0 * (scale * trace_vav(set[j], B, gw, tw) - set[j].g) - 2.0 * level;
 		}
 		return r;
 	};
@@ -1979,17 +2064,21 @@ void native_nrt(NboNrt& nrt, const NAOResult& nao, const NboLewis& lewis,
 			const int nb = static_cast<int>(list.size());
 			if (show && nb >= 500)
 				pb.emplace(static_cast<unsigned long long>(nb), 50, "=", " ", "NRT: orbitals of " + std::to_string(nb) + " structures", log);
-#pragma omp parallel for schedule(dynamic) num_threads(nthreads)
-			for (int x = 0; x < nb; x++) {
-				if (pb) pb->update();
-				Candidate& c = cands[list[x]];
-				const MatrixXd V = build_orbitals(c, gamma, B, 200, keep[list[x]], options.nrt_stall);
-				if (!c.feasible) continue;
-				const MatrixXd GV = gamma * V;
-				double tr = 0.0;
-				for (int y = 0; y < V.cols(); y++) tr += V.col(y).dot(GV.col(y));
-				c.g = scale * tr;
-				c.rho_nl = electrons - tr;
+#pragma omp parallel num_threads(nthreads)
+			{
+				BuildWork work;
+#pragma omp for schedule(dynamic)
+				for (int x = 0; x < nb; x++) {
+					if (pb) pb->update();
+					Candidate& c = cands[list[x]];
+					const MatrixXd V = build_orbitals(c, gamma, B, 200, keep[list[x]], options.nrt_stall, &work);
+					if (!c.feasible) continue;
+					const MatrixXd GV = gamma * V;
+					double tr = 0.0;
+					for (int y = 0; y < V.cols(); y++) tr += V.col(y).dot(GV.col(y));
+					c.g = scale * tr;
+					c.rho_nl = electrons - tr;
+				}
 			}
 			pb.reset();
 			for (const int i : list)
@@ -2077,12 +2166,21 @@ void native_nrt(NboNrt& nrt, const NAOResult& nao, const NboLewis& lewis,
 				const int r0 = blk.first * nbs, c0 = blk.second * nbs;
 				const int wr = std::min(nbs, nn - r0), wc = std::min(nbs, nn - c0);
 				const size_t rows = static_cast<size_t>(wr) * wc;
-#pragma omp parallel for schedule(static) num_threads(nthreads)
-				for (int a = 0; a < nc; a++) {
-					const MatrixXd Vr = orbital_rows(cands[a], B, r0, wr);
-					Eigen::Map<MatrixXd> Y(Zbuf.data() + static_cast<size_t>(a) * rows, wr, wc);
-					if (c0 == r0) Y.noalias() = Vr * Vr.transpose();
-					else Y.noalias() = Vr * orbital_rows(cands[a], B, c0, wc).transpose();
+#pragma omp parallel num_threads(nthreads)
+				{
+					MatrixXd Mb, Vr, Vc;
+					std::vector<MatrixXd> WXb;
+					ivec used;
+#pragma omp for schedule(static)
+					for (int a = 0; a < nc; a++) {
+						orbital_rows(cands[a], B, r0, wr, Mb, WXb, used, Vr);
+						Eigen::Map<MatrixXd> Y(Zbuf.data() + static_cast<size_t>(a) * rows, wr, wc);
+						if (c0 == r0) Y.noalias() = Vr * Vr.transpose();
+						else {
+							orbital_rows(cands[a], B, c0, wc, Mb, WXb, used, Vc);
+							Y.noalias() = Vr * Vc.transpose();
+						}
+					}
 				}
 				const Eigen::Map<const MatrixXd> Z(Zbuf.data(), static_cast<Eigen::Index>(rows), nc);
 				const bool diag = blk.first == blk.second;
@@ -2111,10 +2209,18 @@ void native_nrt(NboNrt& nrt, const NAOResult& nao, const NboLewis& lewis,
 			const size_t stride = std::max<size_t>(1, ncc / probes);
 			double worst = 0.0, scale_ref = 1e-300;
 			int bad_i = -1, bad_j = -1;
+			const int np = static_cast<int>((ncc + stride - 1) / stride);
+			vec direct_p(np, 0.0);
+#pragma omp parallel for schedule(dynamic) num_threads(nthreads)
+			for (int q = 0; q < np; q++) {
+				const size_t p = static_cast<size_t>(q) * stride;
+				const int i = static_cast<int>(p / nc), j = static_cast<int>(p % nc);
+				if (j >= i) direct_p[q] = s2 * (orbitals(cands[i], B, nn).transpose() * orbitals(cands[j], B, nn)).squaredNorm();
+			}
 			for (size_t p = 0; p < ncc; p += stride) {
 				const int i = static_cast<int>(p / nc), j = static_cast<int>(p % nc);
 				if (j < i) continue;
-				const double direct = s2 * (orbitals(cands[i], B, nn).transpose() * orbitals(cands[j], B, nn)).squaredNorm();
+				const double direct = direct_p[p / stride];
 				const double d = std::abs(direct - G(i, j));
 				scale_ref = std::max(scale_ref, std::abs(direct));
 				if (d > worst) { worst = d; bad_i = i; bad_j = j; }
@@ -2238,16 +2344,20 @@ void native_nrt(NboNrt& nrt, const NAOResult& nao, const NboLewis& lewis,
 					std::vector<Candidate> exact;
 					std::vector<Candidate> pristine;
 					if (options.debug) { exact.assign(cands.begin() + before, cands.end()); pristine = exact; }
-#pragma omp parallel for schedule(dynamic) num_threads(nthreads)
-					for (int x = 0; x < nw; x++) {
-						approximate(cands[before + x]);
-						if (options.debug) {
-							const MatrixXd V = build_orbitals(exact[x], gamma, B, 200, false, options.nrt_stall);
-							if (exact[x].feasible) {
-								const MatrixXd GV = gamma * V;
-								double tr = 0.0;
-								for (int y = 0; y < V.cols(); y++) tr += V.col(y).dot(GV.col(y));
-								exact[x].g = scale * tr;
+#pragma omp parallel num_threads(nthreads)
+					{
+						BuildWork work;
+#pragma omp for schedule(dynamic)
+						for (int x = 0; x < nw; x++) {
+							approximate(cands[before + x], 3, &work);
+							if (options.debug) {
+								const MatrixXd V = build_orbitals(exact[x], gamma, B, 200, false, options.nrt_stall);
+								if (exact[x].feasible) {
+									const MatrixXd GV = gamma * V;
+									double tr = 0.0;
+									for (int y = 0; y < V.cols(); y++) tr += V.col(y).dot(GV.col(y));
+									exact[x].g = scale * tr;
+								}
 							}
 						}
 					}
@@ -2340,8 +2450,12 @@ void native_nrt(NboNrt& nrt, const NAOResult& nao, const NboLewis& lewis,
 			if (cands.size() == before) stop = "the weighted structures generate no new structure";
 			else if (options.nrt_screen >= 0.0 && cands.size() - before >= static_cast<size_t>(options.nrt_screen_min)) {
 				const int nw = static_cast<int>(cands.size() - before);
-#pragma omp parallel for schedule(dynamic) num_threads(nthreads)
-				for (int x = 0; x < nw; x++) approximate(cands[before + x]);
+#pragma omp parallel num_threads(nthreads)
+				{
+					BuildWork work;
+#pragma omp for schedule(dynamic)
+					for (int x = 0; x < nw; x++) approximate(cands[before + x], 3, &work);
+				}
 				for (size_t i = before; i < cands.size(); i++)
 					if (cands[i].feasible) deferred.push_back(std::move(cands[i]));
 				cands.resize(before);
@@ -2630,12 +2744,9 @@ void native_nrt(NboNrt& nrt, const NAOResult& nao, const NboLewis& lewis,
 		wn(i) = w(nearw[i]);
 		for (int j = 0; j < nr; j++) Gn(i, j) = G(nearw[i], nearw[j]);
 	}
-	std::map<std::pair<int, int>, std::pair<double, double>> ranges;
+	const double L_n = qp_lipschitz(Gn);
+	//one bisection per pair orbit of the symmetry maps, on the orbit's first bonded pair; independent, so in parallel
 	const auto bond_range = [&](const int a, const int b) {
-		//one bisection per pair orbit of the symmetry maps
-		const std::set<std::pair<int, int>> orbit = pair_orbit(a, b);
-		const auto known = ranges.find(*orbit.begin());
-		if (known != ranges.end()) return known->second;
 		VectorXd t(nr);
 		for (int i = 0; i < nr; i++) {
 			t(i) = unit * cands[nearw[i]].topo.at(a, b);
@@ -2646,7 +2757,7 @@ void native_nrt(NboNrt& nrt, const NAOResult& nao, const NboLewis& lewis,
 		for (int s = 0; s < 2; s++) {
 			VectorXd x = wn, best = wn;
 			const auto feasible = [&](const double mu) {
-				solve_qp(Gn, gn - (s ? -0.5 : 0.5) * mu * t, trg2, x, 3000, nullptr, spin, nullptr);
+				solve_qp(Gn, gn - (s ? -0.5 : 0.5) * mu * t, trg2, x, 3000, nullptr, spin, nullptr, nullptr, nullptr, nullptr, {}, L_n);
 				return objective(Gn, gn, trg2, x) <= f + eps;
 			};
 			double lo = 0.0, hi = 1e-3;
@@ -2658,8 +2769,18 @@ void native_nrt(NboNrt& nrt, const NAOResult& nao, const NboLewis& lewis,
 			}
 			ext[s] = t.dot(best);
 		}
-		return ranges[*orbit.begin()] = { ext[0], ext[1] };
+		return std::make_pair(ext[0], ext[1]);
 	};
+	std::map<std::pair<int, int>, int> orbit_of;
+	std::vector<std::pair<int, int>> first;
+	for (int a = 0; a < na; a++)
+		for (int b = a + 1; b < na; b++)
+			if (!(bo[a][b] <= 0.0) && orbit_of.emplace(*pair_orbit(a, b).begin(), static_cast<int>(first.size())).second)
+				first.push_back({ a, b });
+	const int nq = static_cast<int>(first.size());
+	std::vector<std::pair<double, double>> ranges(nq);
+#pragma omp parallel for schedule(dynamic) num_threads(nthreads)
+	for (int q = 0; q < nq; q++) ranges[q] = bond_range(first[q].first, first[q].second);
 
 	//Ionic share of a bond order is |i| b per structure, i = c_A^2 - c_B^2: linear in |i|, not i^2 (NBO 7 convention);
 	//Ni(CO)4's donor and back-donor Ni-C orbitals have opposite i and must not cancel
@@ -2676,7 +2797,7 @@ void native_nrt(NboNrt& nrt, const NAOResult& nao, const NboLewis& lewis,
 			o.total = t;
 			o.ionic = ion * t;
 			o.covalent = t - o.ionic;
-			const std::pair<double, double> range = bond_range(a, b);
+			const std::pair<double, double> range = ranges[orbit_of.at(*pair_orbit(a, b).begin())];
 			o.range_lo = range.first;
 			o.range_hi = range.second;
 			nrt.bond_orders.push_back(o);

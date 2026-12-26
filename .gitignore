@@ -139,3 +139,6 @@ pgo-profiles/*.profraw
 *.profdata
 *.idb
 *.recipe
+# -pda and native -nbo write these next to the wavefunction
+*.pda.json
+*.native.nbo.json

@@ -5,6 +5,7 @@
 #include <vector>
 #include <ostream>
 #include <filesystem>
+#include <functional>
 
 class WFN;
 class cell;
@@ -168,6 +169,16 @@ void Calc_MO(
 	double radius,
 	std::ostream &file,
 	bool wrap);
+// Calc_MO + write_file(true) for every MO in mos, the values of up to 16 computed in one grid pass; label(i) runs before
+// cube i is filled and written (log line, path, comments). wrap falls back to one Calc_MO per orbital
+void Calc_MOs(
+	cube &CubeMO,
+	const std::vector<int> &mos,
+	const WFN &wavy,
+	double radius,
+	std::ostream &file,
+	bool wrap,
+	const std::function<void(const int)> &label);
 // HOMO = highest-energy occupied MO, LUMO = lowest-energy virtual (-1 if none); with all orbital energies zero
 // it falls back to MO order. Unrestricted: one pair across both spins, a simplification flagged by unrestricted.
 // Returns true if both exist
