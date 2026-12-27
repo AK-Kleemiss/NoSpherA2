@@ -15,6 +15,7 @@
 #include <dusk/tddft.hpp>
 #include <bite/drivers.hpp>
 #include <bite/grid.hpp>
+#include <bite/stored_jk.hpp>
 #include <limits>
 
 XCW_wrapper::XCW_wrapper(options& opt_in) : opt(&opt_in), sf(opt_in) {
@@ -568,6 +569,7 @@ bite::Basis XCW_wrapper::setup_system() {
 	//writes it, in bite's format
 	const std::filesystem::path& eri = xs.eri_save_path.empty() ? xs.eri_read_path : xs.eri_save_path;
 	if (!eri.empty()) o.eri_file = eri.string() + ".dusk";
+	else o.spill = dusk::Spill::Never; //reading the integrals back is no faster than recomputing them
 	//NOSPHERA2_DUSK_WARM_TRAH: a warm-started lambda goes straight to the second-order solver; unset keeps dusk's
 	//default (on), =0 starts it under DIIS
 	if (const char* e = tuning("NOSPHERA2_DUSK_WARM_TRAH")) o.warm_start_second_order = std::string(e) != "0";
@@ -578,11 +580,23 @@ bite::Basis XCW_wrapper::setup_system() {
 		in.aux_basis = dusk_basis(*fitting_set(xs.df_basis_name, Z, pos, *sf.orbital_basis), Z);
 		o.jk = dusk::JKMethod::RI;
 	}
-	if (!xs.hessian_df_basis_name.empty()) in.hessian_aux_basis = dusk_basis(*fitting_set(xs.hessian_df_basis_name, Z, pos, *sf.orbital_basis), Z);
+	const bite::Basis ao = dusk_bite_basis(in);
+	std::string hessian_df = xs.hessian_df_basis_name;
+	if (hessian_df.empty() && xs.df_basis_name.empty() && eri.empty()) {
+		bite::ExecOptions e;
+		e.screening.threshold = o.integral_threshold;
+		const double store = bite::StoredJK::bytes_needed(ao, e) / 1048576.0;
+		if (store > o.memory_mb) {
+			hessian_df = "def2-universal-jkfit";
+			o.hessian_threshold = 100.0 * o.integral_threshold;
+			writer.log << "Two-electron integrals (" << static_cast<long long>(store) << " MB) exceed the budget of " << static_cast<long long>(o.memory_mb) <<
+				" MB: recomputed every build; second-order products fitted with " << hessian_df << " if that fits, else screened at " << o.hessian_threshold << std::endl;
+		}
+	}
+	if (!hessian_df.empty() && hessian_df != "none") in.hessian_aux_basis = dusk_basis(*fitting_set(hessian_df, Z, pos, *sf.orbital_basis), Z);
 	writer.log << "XCW SCF backend: dusk";
 	if (!eri.empty()) writer.log << "; integral file " << o.eri_file << (xs.df_basis_name.empty() ? "" : " (unused: df_basis fits them)");
 	writer.log << std::endl;
-	const bite::Basis ao = dusk_bite_basis(in);
 	dusk_ = std::make_unique<dusk_solver>(std::move(in), writer, static_cast<SCF_coupling&>(*this));
 	//GPU: J and K from the integrals the device holds when there is one; -tune NOSPHERA2_XCW_GPU_JK=0 keeps dusk's builder
 	const char* gpu_jk = tuning("NOSPHERA2_XCW_GPU_JK");

@@ -2494,7 +2494,6 @@ void options::loadXCWsettings() {
 		handlers["hessian_df_basis"] = [&](std::istream& is) {
 			if (!(is >> hessian_df_basis_name))
 				throw std::runtime_error("Expected a fitting basis name after 'hessian_df_basis'");
-			if (hessian_df_basis_name == "none") hessian_df_basis_name.clear();
 			};
 		handlers["guess_basis"] = [&](std::istream& is) {
 			if (!(is >> guess_basis_name))
