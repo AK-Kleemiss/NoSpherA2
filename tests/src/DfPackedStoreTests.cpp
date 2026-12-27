@@ -59,6 +59,10 @@ namespace
 		std::cout << what << ": |J| " << max_abs(Jd) << " max |dJ| " << max_abs(J - Jd) << ", |K| " << max_abs(Kd) << " max |dK| " << max_abs(K - Kd) << std::endl;
 		EXPECT_LT(max_abs(J - Jd), 1e-10);
 		EXPECT_LT(max_abs(K - Kd), 1e-10);
+		//J and K in one direct pass, the build of the SCF: its half-transformed integrals are sized per spin
+		const occ::qm::JKPair jk = direct->coulomb_and_exchange(c.mo);
+		EXPECT_LT(max_abs(jk.J - Jd), 1e-10);
+		EXPECT_LT(max_abs(jk.K - Kd), 1e-10);
 		//a second build reuses the store (and, after the first exchange, its folded form)
 		EXPECT_LT(max_abs(df.coulomb(c.mo) - Jd), 1e-10);
 	}
