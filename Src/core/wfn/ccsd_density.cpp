@@ -311,6 +311,12 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 			extra += ", cosx grid " + std::to_string(cosx_grid) + (in.options.cosx_overlap_fit ? "" : " without overlap fit") + (in.options.jk == dusk::JKMethod::RI ? ", RI-J with " + df : "");
 			in.options.jk = dusk::JKMethod::COSX;
 		}
+		//early iterations with K in single precision and Vxc on the coarsest grid; the last ones, and so the density, are those of the full settings
+		if (task == "energy" && !corr && !ci && !td) {
+			in.options.ri_mixed_precision = true;
+			in.options.xc_coarse_level = 1;
+			in.options.xc_grid_final = 1e-5;
+		}
 		//parameters of the functional (DUSK knows the D3 and D4 sets of HF too); an unknown one stops here, before the SCF
 		dusk::D3Parameters d3p;
 		dusk::D4Parameters d4p;
