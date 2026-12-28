@@ -102,7 +102,8 @@ public:
 		std::ostream& file);
 
 	//void get_asym_atoms(std::vector<asym_atom>& asym_atoms, svec& labels, ivec& atom_type_list, ivec& asym_atom_to_type_list, ivec& asym_atom_list);
-	void grow_asym_atoms(std::vector<asym_atom>& asym_atoms, std::vector<asym_atom>& xyz_atoms);
+	// Appends the xyz atoms asym_atoms does not hold; returns how many it holds in another cell only, which are not appended
+	int grow_asym_atoms(std::vector<asym_atom>& asym_atoms, std::vector<asym_atom>& xyz_atoms);
 	void resolve_internal_symmetry(std::vector<asym_atom>& asym_atoms);
 	ivec confirm_applied_symmetry(const std::vector<asym_atom>& asym_atoms);
 	// sym_fact of a grown model: every position the kept operations reach is counted exactly once

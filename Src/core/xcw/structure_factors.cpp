@@ -86,11 +86,14 @@ structure_factors::structure_factors(options& opt_in) {
 			// Read xyz file and grow the asymmetric unit
 			const std::filesystem::path xyz_path = opt_in.xyz_file;
 			WFN dummy_wave(xyz_path, opt_in.debug);
-			dummy_wave.read_xyz(xyz_path, std::cout, opt_in.debug);
 			xyz_atoms = dummy_wave.extract_xyz("bohr");
 			// Second step of the symmetry resolution: Grow the asymmetric unit (this will now grow from the complete xyz file since we hope that we can deal with improperly grown structures)
 			// No check for symmetry equivalency is done here anymore
-			unit_cell.grow_asym_atoms(asym_atoms, xyz_atoms);
+			const size_t n_asym_cif = asym_atoms.size();
+			const int in_other_cell = unit_cell.grow_asym_atoms(asym_atoms, xyz_atoms);
+			//the asymmetric unit alone may lie in another cell: nothing is left out then
+			err_checkf(in_other_cell == 0 || (xyz_atoms.size() <= n_asym_cif && asym_atoms.size() == n_asym_cif), std::to_string(in_other_cell) + " atom(s) of " + xyz_path.string() + " are pure lattice translations of atoms of the CIF or of the xyz file. "
+				"XCW holds an atom in one cell only and would leave them out: move the xyz so that the asymmetric unit is where the CIF has it and drop the translated copies", std::cout);
 			// Third step of the symmetry resolution: Modify the symmetry factors for the grown atoms, leave ungrown atoms untouched, set the symmetry operation that generated the grown atom from its asymmetric parent (grown_by and grown_from)
 			unit_cell.resolve_internal_symmetry(asym_atoms);
 		}
@@ -423,26 +426,13 @@ void structure_factors::set_phases() {
 			phase_facts[at][r] = std::exp(exponent);
 		}
 	}
-	const double angstrom2bohr = constants::ang2bohr(1);
-	const double bohr2angstrom = constants::bohr2ang(1);
-	vec2 trans = unit_cell.get_trans();
-	vec2 cm = { { unit_cell.get_cm(0,0), unit_cell.get_cm(0,1), unit_cell.get_cm(0,2)},
-								  { unit_cell.get_cm(1,0), unit_cell.get_cm(1,1), unit_cell.get_cm(1,2)},
-								  { unit_cell.get_cm(2,0), unit_cell.get_cm(2,1), unit_cell.get_cm(2,2)} };
-	std::transform(cm.begin(), cm.end(), cm.begin(), [bohr2angstrom](std::vector<double>& vec) {
-		std::transform(vec.begin(), vec.end(), vec.begin(), [bohr2angstrom](double x) { return x * bohr2angstrom; });
-		return vec; });
-	const ivec2 lookup = unit_cell.generate_asym_lookup(scatter_data.hkl, scatter_data.hkl_enlarged);
+	const vec2 trans = unit_cell.get_trans();
+	ensure_hkl_ordered();
+	//exp(2 pi i h.t) with the measured h, whichever operation the CIF lists first
 	for (int r = 0; r < model_data.nr; r++) {
-		const ivec& asym_list = lookup[r];
-		vec q_temp = { k_pt[0][asym_list[0]], k_pt[1][asym_list[0]], k_pt[2][asym_list[0]] };
-		std::transform(q_temp.begin(), q_temp.end(), q_temp.begin(), [angstrom2bohr](double x) { return x * angstrom2bohr; });
-		for (int sym_op = 0; sym_op < trans[0].size(); sym_op++) {
-			vec trans_temp = { trans[0][sym_op], trans[1][sym_op], trans[2][sym_op] };
-			trans_temp = dot(cm, trans_temp, true);
-			cdouble exponent(0, dot_BLAS(q_temp, trans_temp, false));
-			translation_phase_facts[r][sym_op] = std::exp(exponent);
-		}
+		const i3& h = hkl_ordered_[r];
+		for (int sym_op = 0; sym_op < trans[0].size(); sym_op++)
+			translation_phase_facts[r][sym_op] = std::exp(cdouble(0, constants::TWO_PI * (h[0] * trans[0][sym_op] + h[1] * trans[1][sym_op] + h[2] * trans[2][sym_op])));
 	}
 	phases_set_ = true;
 	// closing function
