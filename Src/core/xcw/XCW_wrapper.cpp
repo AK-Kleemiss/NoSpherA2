@@ -549,13 +549,16 @@ void XCW_wrapper::density_fitting(occ::qm::HartreeFock& target, const std::strin
 	aux->write_occ_json(file, elements);
 	target.set_density_fitting_basis(file);
 	//OCC keeps the three-index integrals only under a 512 MB limit and otherwise recomputes
-	//them every iteration, which costs twice a direct build here. Held whenever they fit in
-	//half of what the process can have; they are computed once for the whole lambda scan.
+	//them every iteration, which costs twice a direct build here. Held whenever they fit next to
+	//the exchange buffers of the threads and 1 GB for the rest; computed once for the whole lambda scan.
 	const size_t naux = aux->to_AOBasis(basis.atoms()).nbf();
 	const size_t nbf = basis.nbf();
-	//OCC holds the full square nbf x nbf per auxiliary function, not the triangle
-	const size_t store = naux * nbf * nbf * sizeof(double);
-	const bool stored = avail == 0 || store < avail / 2;
+	//OCC holds each shell pair once, the diagonal ones as full blocks
+	size_t pairs = nbf * nbf;
+	for (size_t s = 0; s < basis.size(); s++) pairs += basis[s].size() * basis[s].size();
+	const size_t store = pairs / 2 * naux * sizeof(double);
+	const size_t reserve = 4 * nbf * nbf * sizeof(double) * occ::parallel::get_num_threads() + std::min(avail / 5, size_t(1) << 30);
+	const bool stored = avail == 0 || store + reserve < avail;
 	if (stored) sf.df_reserved_ += store;
 	target.set_density_fitting_policy(stored ? occ::qm::IntegralEngineDF::Policy::Stored : occ::qm::IntegralEngineDF::Policy::Direct);
 	if (opt->xcw_int_precision > 0.0) target.set_precision(opt->xcw_int_precision);
@@ -721,7 +724,7 @@ void XCW_wrapper::setup_scf_integrals(const occ::qm::HartreeFock& hf) {
 		hdf_name = "def2-universal-jkfit";
 	if (!hdf_name.empty()) {
 		occ::qm::HartreeFock hf_df(hf.aobasis());
-		density_fitting(hf_df, hdf_name, "of the Hessian products", scf_solver.has_eri() ? avail / 5 : avail);
+		density_fitting(hf_df, hdf_name, "of the Hessian products", sf.free_memory());
 		scf_solver.set_hessian_df(std::move(hf_df));
 	}
 }
