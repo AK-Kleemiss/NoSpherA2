@@ -1,6 +1,7 @@
 #include "pch.h"
 
 #include "core/base/convenience.h"
+#include "core/base/npy.h"
 #include "core/NoSpherA2.h"
 
 //What the command line tells a user who typed it wrong; a valid line must print exactly what it did before
@@ -98,6 +99,16 @@ TEST(CliUsability, MissingPrerequisiteNamesTheOptionThatNeedsIt)
 	EXPECT_EXIT(die_on({"-RI_CUBE", "c.npy"}), code, "BEFORE -RI_CUBE");
 	EXPECT_EXIT(die_on({"-SALTED_Training"}), code, "BEFORE -SALTED_Training");
 	EXPECT_EXIT(die_on({"-lukas_test"}), code, "BEFORE -lukas_test");
+}
+
+//a file for another auxiliary basis was read past its end or cut, and gave a cube with exit 0
+TEST(CliUsability, RiCubeRefusesACoefficientFileOfTheWrongLength)
+{
+	const std::string file = (std::filesystem::temp_directory_path() / "nos_ri_cube_short.npy").string();
+	npy::write_npy(file, npy::npy_data<double>{ vec(521, 0.1), { 521 }, false });
+	EXPECT_EXIT(die_on({"-wfn", fixture("epoxide_gbw/epoxide.gbw"), "-ri_fit", "combo_basis_fit", "-ri_cube", file}),
+				::testing::ExitedWithCode(ERROR_CHECK_EXIT_CODE), "holds 521 coefficients, the -ri_fit basis needs 522");
+	std::filesystem::remove(file);
 }
 
 TEST(CliUsability, UnknownOptionReachesTheConsoleAndTheLog)

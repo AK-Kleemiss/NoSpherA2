@@ -1904,7 +1904,8 @@ bool options::digest_ri_options(const std::string &temp, int &i)
 			}
 		}
 
-		std::cout << coefs.size() << " vs. " << nr_coefs << " ceofficients" << std::endl;
+		err_checkf((int)coefs.size() == nr_coefs, "-ri_cube: " + coef_file + " holds " + std::to_string(coefs.size()) +
+			" coefficients, the -ri_fit basis needs " + std::to_string(nr_coefs), std::cout);
 
 		// First name of coef_file, second name of xyz file
 		cube_from_coef_npy(coefs, wavy_aux);
