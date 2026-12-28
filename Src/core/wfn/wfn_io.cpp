@@ -2262,12 +2262,8 @@ bool WFN::read_ptb(const std::filesystem::path &filename, std::ostream &file, co
 
 	for (int i = 0; i < nmomax; i++)
 	{
-		if (i < alpha_els)
-			err_checkf(push_back_MO(MO(i, occ[i], eval[i], 0)), "Error adding MO to WFN!", file);
-		else {
-			err_checkf(push_back_MO(MO(i, occ[i], eval[i], 1)), "Error adding MO to WFN!", file);
-			is_unrestricted = true;
-		}
+		//one set of orbitals for both spins, the empty ones included
+		err_checkf(push_back_MO(MO(i, occ[i], eval[i], 0)), "Error adding MO to WFN!", file);
 	}
 	err_checkf(nmo == nmomax, "Error adding MOs to WFN!", file);
 

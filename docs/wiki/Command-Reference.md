@@ -237,6 +237,12 @@ sets how far past the outermost atom it extends and every point further than
 that from *any* atom is set to zero; `-resolution` is the spacing. Each property
 is a separate flag and several can be written in one run.
 
+With `-cif` the grid is the unit cell and lattice-translated copies of the
+molecule within `-radius` count too: their densities, gradients and kinetic
+energy densities are summed first, and ELF, ELI-D and RDG are formed once
+from the sums. Symmetry-related molecules are only there if the wavefunction
+holds them.
+
 | Flag | Arguments | Default | Meaning |
 | --- | --- | --- | --- |
 | `-resolution <d>` | 1 | `0.1` | Grid spacing. |
@@ -245,14 +251,14 @@ is a separate flag and several can be written in one run.
 | `-lap [wfn]` | 0-1 | off | Laplacian of the density. |
 | `-eli [wfn]` | 0-1 | off | ELI-D cube. |
 | `-eli_spin [wfn]` | 0-1 | off | Spin-resolved ELI-D cubes from one pass: `<stem>_eli_aa.cube`, `_eli_bb.cube`, `_eli_triplet.cube` (aa only for a closed shell, which equals `-eli`); 0 where a spin channel has no density. `scripts/vmd/eli_spin.py` turns them into a VMD scene. |
-| `-elf [wfn]` | 0-1 | off | Electron localisation function. |
+| `-elf [wfn]` | 0-1 | off | Electron localisation function of Becke and Edgecombe, 1 / (1 + chi^2), `<stem>_elf.cube`; 0.5 is the uniform electron gas. Closed shell: chi = D / D0 with D = G - \|grad rho\|^2 / (8 rho) and D0 = 3/10 (3 pi^2)^(2/3) rho^(5/3). Open shell: chi = (D_a + D_b) / (D0_a + D0_b) with D_s = G_s - \|grad rho_s\|^2 / (8 rho_s) and D0_s = 3/10 (6 pi^2)^(2/3) rho_s^(5/3), which is the closed-shell form where rho_a = rho_b. Fractional occupations (natural orbitals) carry no spins and take the closed-shell form. |
 | `-esp [wfn]` | 0-1 | off | Electrostatic potential. |
 | `-rdg [wfn]` | 0-1 | off | Reduced density gradient (NCI). |
 | `-def [wfn]` | 0-1 | off | Static deformation density. Also `-DEF`. |
 | `-HDEF [wfn]` | 0-1 | off | Hirshfeld deformation density. Also `-hdef`. |
 | `-MO <n>\|all` | 1 | | One molecular orbital, or every one. Repeat for several. |
 | `-ibo_cube <list>` | 1 | | Runs `-ibo` and writes `<wfn>_IBO_<n>.cube` for the IBOs in `<list>`: the numbers `-ibo` prints, `all`, or `C2:C3` (every bond-like IBO between atoms 2 and 3, labels 1-based, element optional), comma-separated, e.g. `6,C2:C3`. Same grid as `-MO`. |
-| `-s_rho [wfn]` | 0-1 | off | Spin density. |
+| `-s_rho [wfn]` | 0-1 | off | Spin density rho_a - rho_b, `<stem>_s_rho.cube`. A singly occupied orbital of a restricted open shell counts as alpha, a doubly occupied one cancels, so a closed shell gives 0. Natural orbitals with fractional occupations carry no spins: the cube is 0 and the log says so. |
 | `-fukui [wfn]` | 0-1 | off | Fukui function. Also `-Fukui`. Needs the virtual orbitals. |
 | `-esp_isosurface [v]` | 0-1 | `0.002` when bare, else off | ESP mapped onto a density isosurface at value `v`. |
 | `-esp_farfield <r>` | 1 | `0` (exact) | ESP of a fitted density (`-SALTED`/`-ri_fit`), on the `-esp` cube and the `-esp_isosurface` faces: exact shells within `r` bohr of each point, every farther atom as its net point charge. Makes both affordable for macromolecules; the error is the excluded atoms' dipole tails. |

@@ -486,7 +486,7 @@ void properties_calculation(options &opt)
 		if (opt.properties.def)
 		{
 			log2 << "Calculating static deformation density...";
-			Calc_Static_Def(cubes, wavy, opt.properties.radius, log2, opt.cif != "");
+			Calc_Static_Def(cubes, log2);
 			log2 << " ...done!" << endl;
 		}
 
@@ -515,13 +515,28 @@ void properties_calculation(options &opt)
 		else Calc_Prop(cubes, wavy, opt.properties.radius, log2, opt.no_date, opt.cif != "");
 	}
 
+	if (opt.properties.s_rho && eli_family::spin_split(wavy) == eli_family::SpinSplit::halves)
+		log2 << "Spin density: every orbital holds as many alpha as beta electrons, so the cube is zero (natural orbitals of an open shell do not carry the spins)" << endl;
 	if (opt.properties.s_rho)
-		Calc_S_Rho(cubes[cube_type::Spin_Density], wavy, log2, opt.no_date);
+		Calc_S_Rho(cubes[cube_type::Spin_Density], wavy, opt.properties.radius, log2, opt.no_date, opt.cif != "");
 	if (opt.properties.eli_spin) {
 		if (!cubes[cube_type::Eli_bb].get_loaded())
-			log2 << "Spin-resolved ELI-D: the wavefunction carries no spin polarisation, so ELI-D(bb) = ELI-D(aa) and the triplet member is a constant multiple of it; writing aa only" << endl;
+		{
+			const eli_family::SpinSplit how = eli_family::spin_split(wavy);
+			double n_beta = 0.0;
+			for (int mo = 0; mo < wavy.get_nmo(); mo++)
+			{
+				double n[2];
+				eli_family::mo_spin_occupations(wavy.get_MO_occ(mo), wavy.get_MO_op(mo), how, n);
+				n_beta += n[1];
+			}
+			if (n_beta > 1e-8)
+				log2 << "Spin-resolved ELI-D: the wavefunction carries no spin polarisation, so ELI-D(bb) = ELI-D(aa) and the triplet member is a constant multiple of it; writing aa only" << endl;
+			else
+				log2 << "Spin-resolved ELI-D: the wavefunction has no beta electrons, so ELI-D(bb) is zero everywhere; writing aa only" << endl;
+		}
 		log2 << "Calculating spin-resolved ELI-D..." << endl;
-		Calc_Eli_Spin(cubes, wavy, log2, opt.no_date);
+		Calc_Eli_Spin(cubes, wavy, opt.properties.radius, log2, opt.no_date, opt.cif != "");
 		cubes[cube_type::Eli_aa].write_file(true);
 		if (cubes[cube_type::Eli_bb].get_loaded()) cubes[cube_type::Eli_bb].write_file(true);
 		if (cubes[cube_type::Eli_triplet].get_loaded()) cubes[cube_type::Eli_triplet].write_file(true);

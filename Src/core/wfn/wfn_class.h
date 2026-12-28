@@ -365,6 +365,7 @@ public:
 	};
 	/** Get whether this is an unrestricted calculation */
 	bool get_is_unrestricted() const { return is_unrestricted; };
+	void set_is_unrestricted(const bool in) { is_unrestricted = in; };
 	const vec& get_natural_rotation() const { return natural_rotation; };
 	/** Print primitive information to stdout. */
 	void print_primitive(const int& nr) const;
