@@ -34,7 +34,7 @@ void properties_calculation(options &opt)
 	log2.flush();
 
 	err_checkf(opt.wfn != "", "Error, no wfn file specified!", log2);
-	WFN wavy(opt.wfn);
+	WFN wavy(opt.wfn, opt.charge, opt.mult);
 	//Without MOs (xyz input) rho, ESP, Laplacian and ELI come from the SALTED prediction; with -ri_fit <basis> from the RI fit of the orbitals
 	std::unique_ptr<Gaussian_Molecule> ml;
 	if (Gaussian_Molecule::requested(wavy, opt)) {

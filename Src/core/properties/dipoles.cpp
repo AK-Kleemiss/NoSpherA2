@@ -151,7 +151,7 @@ void dipole_moments(options &opt, std::ostream &log2)
 	using namespace std;
 	//no header here: run_app_impl has written it to the log before the options were read
 	err_checkf(opt.wfn != "", "Error, no wfn file specified!", log2);
-	WFN wavy(opt.wfn);
+	WFN wavy(opt.wfn, opt.charge, opt.mult);
 	if (opt.debug)
 		log2 << "Starting calculation of dipole moment" << endl;
 

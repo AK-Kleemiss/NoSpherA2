@@ -213,7 +213,7 @@ void WFN::read_known_wavefunction_format(const std::filesystem::path &fileName, 
 
 //An ECP wavefunction describes fewer electrons than its nuclei carry and no format above says so, so every analysis
 //filling orbitals from Z would use electrons the basis lacks. The core is declared only when the shortfall matches the
-//def2 core counts exactly (the -ECP table); any other shortfall leaves the wavefunction alone.
+//def2 core counts exactly (the -ECP table); any other shortfall leaves the wavefunction alone, with a warning when most of the core is missing.
 void WFN::declare_ECPs_if_core_electrons_are_missing(std::ostream &file)
 {
 	if (has_ECPs || nmo <= 0 || ncen <= 0)
@@ -228,7 +228,14 @@ void WFN::declare_ECPs_if_core_electrons_are_missing(std::ostream &file)
 		return;
 	const long long missing = static_cast<long long>(get_nr_electrons()) - std::llround(occupied);
 	if (missing != table_core)
+	{
+		//a cation of an all-electron basis lacks a few electrons, an ECP most of the core
+		if (2 * missing > table_core)
+			file << "\nWARNING: the orbitals hold " << std::llround(occupied) << " electrons, " << missing << " fewer than the nuclei carry at charge " << charge
+				<< ", but the def2 ECP core of these atoms is " << table_core << ": no ECP core is declared from the file.\n"
+				<< "If these are ECP atoms, their core counts only with the right -charge or with -ECP 1 (for a part of -mtc only -mtc_ECP 1); cubes, -esp among them, take only -charge.\n";
 		return;
+	}
 	//Newline first: this runs between the caller's "Reading: x" and its " done!"
 	file << "\nThe orbitals hold " << std::llround(occupied) << " electrons, " << missing
 		<< " fewer than the nuclei carry, and that is exactly the def2 ECP core of these atoms: "

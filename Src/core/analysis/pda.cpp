@@ -822,7 +822,7 @@ namespace pda
 	int run(options& opt, std::ostream& file)
 	{
 		using namespace std;
-		WFN w(opt.wfn);
+		WFN w(opt.wfn, opt.charge, opt.mult);
 		CiDets ci;
 		bool fractional = false;
 		bool open = false, beta = false;

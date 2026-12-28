@@ -37,7 +37,7 @@ static int run_fba(options& opt, const char*, std::ostream& log)
 {
 	using namespace std;
 	const auto read_wfn = [&opt]() {
-		WFN w(opt.wfn);
+		WFN w(opt.wfn, opt.charge, opt.mult);
 		if (opt.ECP) w.set_has_ECPs(true, true, opt.ECP_mode);
 		return w;
 	};
@@ -132,7 +132,7 @@ static int run_partition(options& opt, const char*, std::ostream&)
 	using namespace std;
 	err_checkf(opt.partition_type != PartitionType::RI, "-partition takes a grid partition: -Becke, -TFVC, -mbis, -embis or the Hirshfeld default", cout);
 	err_checkf(opt.pbc == 0, "-partition divides the isolated molecule: remove -pbc", cout);
-	WFN w(opt.wfn);
+	WFN w(opt.wfn, opt.charge, opt.mult);
 	if (opt.ECP) w.set_has_ECPs(true, true, opt.ECP_mode);
 	w.delete_unoccupied_MOs();
 	GridConfiguration config;
@@ -209,7 +209,7 @@ static int run_partition(options& opt, const char*, std::ostream&)
 //Basin analysis; the tables stay in the log, which is what the golden test reads
 static int run_basins(options& opt, const char*, std::ostream&)
 {
-	WFN basins(opt.wfn);
+	WFN basins(opt.wfn, opt.charge, opt.mult);
 	if (opt.ECP) basins.set_has_ECPs(true, true, opt.ECP_mode);
 	const section_log::section qtaim_file(opt.wfn, "qtaim", "QTAIM: critical points, atomic basins and delocalization indices",
 		{ citations::Method::QTAIM, citations::Method::LIDI }, opt.no_date);

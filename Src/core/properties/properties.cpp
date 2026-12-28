@@ -1261,7 +1261,7 @@ void fukui_analysis(options &opt, std::ostream &log2)
 		log2 << build_date;
 
 	err_checkf(opt.wfn != "", "Error, no wfn file specified! Use -fukui_analysis <wfn> or -wfn <wfn>.", log2);
-	WFN wavy(opt.wfn);
+	WFN wavy(opt.wfn, opt.charge, opt.mult);
 	log2 << "\nConceptual-DFT reactivity analysis of " << opt.wfn.string() << endl;
 	citations::cite(citations::Method::Fukui, log2);
 	for (const citations::Method m : { citations::Method::Hirshfeld, citations::Method::TFVC, citations::Method::MBIS, citations::Method::EMBIS })

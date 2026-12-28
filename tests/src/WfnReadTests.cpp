@@ -1,6 +1,7 @@
 #include "pch.h"
 
 #include "core/base/convenience.h"
+#include "core/analysis/analyses.h"
 #include "core/base/constants.h"
 #include "core/wfn/atoms.h"
 #include "core/xcw/cell.h"
@@ -857,6 +858,66 @@ namespace
 		EXPECT_NEAR(occ_sum, 14.0, 1e-12);
 		EXPECT_GT(w.compute_dens(d3{ mid, 0.0, 0.0 }), 0.0);
 		expect_orthonormal(w, 1e-8);
+	}
+
+	//Rb+ with the def2 ECP: 8 electrons are 29 fewer than Z, so without its charge the core is not declared but named
+	TEST(WfnReadIoTests, ChargedEcpWavefunctionWarnsWithoutItsCharge)
+	{
+		WFN w(e_origin::wfn);
+		w.push_back_atom("Rb", 0.0, 0.0, 0.0, 37);
+		for (int m = 0; m < 4; m++) w.push_back_MO(m + 1, 2.0, -1.0);
+		std::ostringstream log, charged;
+		w.declare_ECPs_if_core_electrons_are_missing(log);
+		EXPECT_FALSE(w.get_has_ECPs());
+		EXPECT_NE(log.str().find("29 fewer than the nuclei carry at charge 0"), std::string::npos) << log.str();
+		EXPECT_NE(log.str().find("no ECP core is declared from the file"), std::string::npos) << log.str();
+		w.set_charge(1);
+		w.declare_ECPs_if_core_electrons_are_missing(charged);
+		EXPECT_TRUE(w.get_has_ECPs());
+		EXPECT_EQ(w.get_nr_ECP_electrons(), 28u);
+		//an all-electron cation is not short of a core
+		WFN full(e_origin::wfn);
+		full.push_back_atom("Rb", 0.0, 0.0, 0.0, 37);
+		for (int m = 0; m < 18; m++) full.push_back_MO(m + 1, 2.0, -1.0);
+		std::ostringstream none;
+		full.declare_ECPs_if_core_electrons_are_missing(none);
+		EXPECT_TRUE(none.str().empty()) << none.str();
+	}
+
+	//-partition read the wavefunction without -charge, so Rb+ kept its missing core and a charge of about +29
+	TEST(WfnReadIoTests, PartitionTakesTheChargeOfAnEcpWavefunction)
+	{
+		const auto dir = tmp_path("partition_charge");
+		std::filesystem::create_directories(dir);
+		{
+			WFN w(e_origin::wfn);
+			w.push_back_atom("Rb", 0.0, 0.0, 0.0, 37);
+			for (int m = 0; m < 4; m++) w.push_back_MO(m + 1, 2.0, -1.0);
+			for (int t = 0; t < 4; t++) {
+				double c[4] = { 0.0, 0.0, 0.0, 0.0 };
+				c[t] = constants::axial_prim_norm(t > 0, 1.0);
+				w.add_primitive(1, t + 1, 1.0, c);
+			}
+			ASSERT_TRUE(w.write_wfn(dir / "rb.wfn", false, false));
+		}
+		options opt;
+		opt.wfn = dir / "rb.wfn";
+		opt.charge = 1;
+		opt.partition_run = true;
+		for (const analysis& a : analyses())
+			if (a.asked(opt)) {
+				EXPECT_EQ(a.run(opt, "", std::cout), 0);
+			}
+		std::ifstream in(dir / "rb.xyzq");
+		std::string label;
+		double x, y, z, q = 0.0;
+		for (std::string line; std::getline(in, line);) {
+			std::istringstream s(line);
+			if (s >> label >> x >> y >> z >> q && label.starts_with("Rb")) break;
+		}
+		EXPECT_NEAR(q, 1.0, 0.01);
+		in.close();
+		std::filesystem::remove_all(dir);
 	}
 
 	//the spherical F molden against the wfn written from it: the same density at every probe point to the
