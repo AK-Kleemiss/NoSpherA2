@@ -24,6 +24,7 @@ Calcualting Hirshfeld density for atom: 5
 ..done!
 Calcualting Hirshfeld density for atom: 6
 ..done!
+Hirshfeld moments of the electrons, +rho_A * (r - R_A), in e*bohr. The electric dipole has the opposite sign.
  atom   |  dipole moment x,        y,         z
 ======================================
   0 (O) |   9.095873e-02,  -6.979635e-02,  -1.453471e-01

@@ -273,7 +273,7 @@ holds them.
 | `-spherical_aver_hirsh <...>` | | | Radial Hirshfeld-weight profile. |
 | `-rho_at_points <points>` | 1 | | Density at explicit points; the file holds a count then `x y z` per line **in bohr**, output goes to `<points>.rho`. Needs `-wfn` first. One-shot. |
 | `-calc_dens_1D [a1] [a2] [n] [pad]` | 0-4 | `0 1 1000 2.0` | Density along the line between two atoms. Needs `-wfn` and `-ri_fit` first. One-shot. |
-| `-dipole_moments` | 0 | | Dipole moments of the wavefunction. One-shot, output goes to the log. |
+| `-dipole_moments` | 0 | | Hirshfeld moment of the electrons of each atom, the integral of `+rho_A * (r - R_A)`, in `e*bohr`. The electric dipole has the opposite sign, and there is no molecular total. One-shot, output goes to the log. |
 | `-polarizabilities <7 wfn files>` | 7 | | Polarisability from seven finite-field wavefunctions. |
 | `-e_field <F>` | 1 | `0.005` | Field strength used by the finite-field jobs. |
 | `-laplacian_bonds [wfn]` | 0-1 | | Laplacian profiles along each bond of `<wfn>` or `-wfn`. One-shot. |

@@ -463,6 +463,8 @@ TEST(PropertiesCoverageDipoleTests, DipoleMomentsDebugTableOfH2)
 		EXPECT_NE(text.find("Starting calculation of dipole moment"), std::string::npos);
 		EXPECT_NE(text.find("Origins etc are set up"), std::string::npos);
 		EXPECT_NE(text.find("Calcualting Hirshfeld density for atom: 1"), std::string::npos);
+		EXPECT_NE(text.find("moments of the electrons"), std::string::npos);
+		EXPECT_NE(text.find("in e*bohr"), std::string::npos);
 		const size_t table = text.find(" atom   |  dipole moment");
 		ASSERT_NE(table, std::string::npos);
 		const vec row0 = row_after_bars(text.substr(table), "  0 (H) |", 1);
