@@ -150,6 +150,40 @@ static bool hkl_text_line(const std::string& line)
 	return std::strpbrk(line.c_str(), "abcdefghijklmnopqrstuvwxyz()ABCDEFGHIJKLMNOPQRSTUVW") != nullptr;
 }
 
+//the whole of s, apart from the blanks around it, is one number
+static bool is_number(const std::string& s)
+{
+	const size_t first = s.find_first_not_of(' ');
+	if (first == std::string::npos) return false;
+	const std::string t = s.substr(first, s.find_last_not_of(' ') - first + 1);
+	char* end = nullptr;
+	std::strtod(t.c_str(), &end);
+	return *end == '\0';
+}
+
+//F2 and sigma from what follows h k l: the 2F8 columns, whose fields may touch each other and the batch number (I4), unless
+//they cut through a number; then two numbers that stand apart, in fields of any width; then F2 with two decimals and sigma
+//right behind it. The number of decimals is free in the first two
+static bool split_F2_sigma(const std::string& s, std::string& F2, std::string& sigma)
+{
+	std::string a, b;
+	std::istringstream(s) >> a >> b;
+	const std::string c = s + std::string(20, ' ');
+	const bool cut = (c[7] != ' ' && c[8] != ' ' && std::count(a.begin(), a.end(), '.') < 2)
+		|| (c[16] != ' ' && c.substr(16, 4).find_first_not_of("-0123456789") != std::string::npos);
+	F2 = c.substr(0, 8);
+	sigma = c.substr(8, 8);
+	if (!cut && is_number(F2) && is_number(sigma)) return true;
+	F2 = a;
+	sigma = b;
+	if (is_number(F2) && is_number(sigma)) return true;
+	const size_t end = std::min(s.find('.') + 3, s.size());
+	F2 = s.substr(0, end);
+	sigma.clear();
+	std::istringstream(s.substr(end)) >> sigma;
+	return is_number(F2) && is_number(sigma);
+}
+
 /**
  * Reads the hkl data from the specified file and populates the hkl_list with the data.
  *
@@ -174,12 +208,9 @@ void read_hkl(const std::filesystem::path& hkl_filename,
 	std::ifstream hkl_input(hkl_filename, std::ios::in);
 	hkl_input.seekg(0, hkl_input.beg);
 	std::string line, temp;
-	while (!hkl_input.eof())
+	while (getline_universal(hkl_input, line))
 	{
-		getline_universal(hkl_input, line);
-		if (hkl_input.eof())
-			break;
-		if (line.size() < 2)
+		if (line.size() < 2 || line.find_first_not_of(' ') == std::string::npos)
 			continue;
 		if (hkl_text_line(line))
 			continue;
@@ -269,12 +300,10 @@ hkl_list read_hkl_full(const std::filesystem::path& hkl_filename,
 	//hkl is a set, so it hands the reflections back in (h,k,l) order whatever the file order;
 	//obs has to follow that order, or F_calc[i] meets the wrong observation
 	std::map<i3, scattering_data> obs_by_hkl;
-	while (!hkl_input.eof())
+	int n_repeated = 0;
+	while (getline_universal(hkl_input, line))
 	{
-		getline_universal(hkl_input, line);
-		if (hkl_input.eof())
-			break;
-		if (line.size() < 2)
+		if (line.size() < 2 || line.find_first_not_of(' ') == std::string::npos)
 			continue;
 		if (hkl_text_line(line))
 			continue;
@@ -287,16 +316,15 @@ hkl_list read_hkl_full(const std::filesystem::path& hkl_filename,
 			hkl_[i] = stoi(temp);
 			// if (debug) file << setw(4) << temp;
 		}
-		//F2 runs up to two digits past its decimal point, sigma is the rest: this also reads
-		//files whose F2 field is wider than the 3I4,2F8.2 eight characters
+		if (hkl_ == i3{ 0, 0, 0 }) {
+			hkl.emplace(hkl_);
+			continue;
+		}
 		temp = line.substr(12);
-		const size_t dot = temp.find_first_of('.');
-		err_checkf(dot != std::string::npos, "hkl line without an F2 value: '" + line + "'", file);
-		std::string temp_F = temp.substr(0, dot + 3);
-		std::string temp_sigma = temp.substr(std::min(dot + 3, temp.size()));
-		temp_sigma.erase(remove_if(temp_sigma.begin(), temp_sigma.end(), ::isspace), temp_sigma.end());
+		err_checkf(temp.find('.') != std::string::npos, "hkl line without an F2 value: '" + line + "'", file);
+		std::string temp_F, temp_sigma;
+		err_checkf(split_F2_sigma(temp, temp_F, temp_sigma), "F2 and sigma cannot be read from the hkl line: '" + line + "'", file);
 		sigma2_ = stof(temp_sigma);
-		temp_F.erase(remove_if(temp_F.begin(), temp_F.end(), ::isspace), temp_F.end());
 		F_ = stof(temp_F);
 		//the two branches differ only in sign; they are NOT std::abs/copysign, which would turn a -0.00 F2 into +0.0 and flip sigma's infinity
 		if (F_ < 0) {
@@ -313,7 +341,8 @@ hkl_list read_hkl_full(const std::filesystem::path& hkl_filename,
 		}
 		// if (debug) file << endl;
 		hkl.emplace(hkl_);
-		obs_by_hkl.try_emplace(hkl_, scattering_data{ F_, abs_F_, F2_, sigma_, sigma2_ });
+		if (!obs_by_hkl.try_emplace(hkl_, scattering_data{ F_, abs_F_, F2_, sigma_, sigma2_ }).second)
+			n_repeated++;
 	}
 	hkl_list_it found = hkl.find(i3{ 0, 0, 0 });
 	if (found != hkl.end())
@@ -339,6 +368,8 @@ hkl_list read_hkl_full(const std::filesystem::path& hkl_filename,
 		obs.sigma_obs2.push_back(temp.sigma_obs2);
 	}
 	file << " done!\nNr of reflections read from file: " << hkl.size() << std::endl;
+	if (n_repeated > 0)
+		file << "WARNING: " << n_repeated << " line(s) repeat an h k l and were dropped: the first line of each is used, nothing is merged" << std::endl;
 
 	//The fit stays on the measured reflections (hkl, in step with obs); the twin images R h only join the set
 	//the written table covers, so a twinned refinement finds every twin mate it asks for
@@ -426,12 +457,9 @@ void read_mask(const std::filesystem::path& mask_filename,
 	//hkl is a set, so it hands the reflections back in (h,k,l) order whatever the file order;
 	//the mask has to follow that order, or F_calc[i] meets the wrong observation
 	std::map<i3, scattering_data> mask_by_hkl;
-	while (!mask_input.eof())
+	while (getline_universal(mask_input, line))
 	{
-		getline_universal(mask_input, line);
-		if (mask_input.eof())
-			break;
-		if (line.size() < 2)
+		if (line.size() < 2 || line.find_first_not_of(' ') == std::string::npos)
 			continue;
 		if (hkl_text_line(line))
 			continue;

@@ -279,7 +279,10 @@ TEST(ScatteringCoverageHklTests, ReadHklFullDerivesFAndSigma)
 		out << "CELL 0.71073 4 4 4 90 90 90\n"
 			<< "x\n"
 			<< "   1   0   0  100.00   10.00\n"
-			<< "   0   0   1  400.00   20.00\n";
+			<< "   0   0   1  400.00   20.00\n"
+			<< "   1   0   0  900.00   10.00\n"
+			<< "   0   0   0    0.00    0.00\n"
+			<< "   0   0   0    0.00    0.00\n";
 	}
 	cell c(kA, kA, kA, 90.0, 90.0, 90.0);
 	hkl_list hkl;
@@ -289,6 +292,8 @@ TEST(ScatteringCoverageHklTests, ReadHklFullDerivesFAndSigma)
 	fs::remove(path);
 	EXPECT_EQ(hkl, (hkl_list{ i3{ 0, 0, 1 }, i3{ 1, 0, 0 } }));
 	EXPECT_EQ(enlarged, hkl);
+	//the second 1 0 0 is dropped and counted, 0 0 0 is no reflection
+	EXPECT_EQ(parse_after(log.str(), "WARNING: "), 1);
 	//obs follows the (h,k,l) order of the set, not the file: (0,0,1) comes first
 	ASSERT_EQ(obs.F_obs.size(), 2u);
 	EXPECT_DOUBLE_EQ(obs.F_obs2[1], 100.0);
@@ -301,6 +306,51 @@ TEST(ScatteringCoverageHklTests, ReadHklFullDerivesFAndSigma)
 	EXPECT_EQ(parse_after(log.str(), "Nr of reflections read from file: "), 2);
 	EXPECT_EQ(parse_after(log.str(), "Number of symmetry operations: "), 1);
 	EXPECT_EQ(parse_after(log.str(), "Nr of reflections to be used: "), 2);
+}
+
+//F2 and sigma with any number of decimals, touching, in wide fields, with a batch number, without a point; the last line has no newline
+TEST(ScatteringCoverageHklTests, ReadHklFullTellsF2FromSigma)
+{
+	struct row { const char* rest; double F2, sigma; };
+	const std::vector<row> rows{
+		{ "  100.00   10.00", 100.0, 10.0 },
+		{ "  200.09   24.56   2", 200.09, 24.56 },
+		{ " 200.098  24.561", 200.098, 24.561 },
+		{ "  200.098   24.561", 200.098, 24.561 },
+		{ "-9.52332 47.2411   3", -9.52332, 47.2411 },
+		{ "377108.011461.00", 377108.0, 11461.0 },
+		{ "99999.9999999.999999", 99999.99, 99999.99 },
+		{ "-9999.99-9999.99-999", -9999.99, -9999.99 },
+		{ "999999.9      4.1234", 999999.9, 4.0 },
+		{ " 123456.     12.", 123456.0, 12.0 },
+		{ "   199.36   24.47", 199.36, 24.47 },
+		{ "     44.75      8.97      0.00", 44.75, 8.97 },
+		{ "123456.7812345.67", 123456.78, 12345.67 },
+		{ "  44.034       9   1", 44.034, 9.0 },
+		{ "       2   1.146   1", 2.0, 1.146 },
+		{ "  12.345     0.5", 12.345, 0.5 } };
+	const fs::path path = tmp("fields.hkl");
+	{
+		std::ofstream out(path);
+		out << "   0   0   0\n";
+		for (size_t i = 0; i < rows.size(); i++)
+			out << (i ? "\n" : "") << std::setw(4) << i + 1 << "   0   0" << rows[i].rest;
+	}
+	cell c(kA, kA, kA, 90.0, 90.0, 90.0);
+	hkl_list hkl;
+	scatter_data obs;
+	std::ostringstream log;
+	read_hkl_full(path, hkl, {}, c, log, obs, false);
+	ASSERT_EQ(obs.F_obs2.size(), rows.size());
+	for (size_t i = 0; i < rows.size(); i++) {
+		EXPECT_FLOAT_EQ(static_cast<float>(obs.F_obs[i] < 0 ? -obs.F_obs2[i] : obs.F_obs2[i]), static_cast<float>(rows[i].F2)) << rows[i].rest;
+		EXPECT_FLOAT_EQ(static_cast<float>(obs.sigma_obs2[i]), static_cast<float>(rows[i].sigma)) << rows[i].rest;
+	}
+	for (const char* bad : { "  100.00", "  100.00   1-.00", "   1.2.3   10.00" }) {
+		std::ofstream(path) << "   1   0   0" << bad << "\n";
+		EXPECT_EXIT({ read_hkl_full(path, hkl, {}, c, std::cerr, obs, false); }, ::testing::ExitedWithCode(ERROR_CHECK_EXIT_CODE), "F2 and sigma") << bad;
+	}
+	fs::remove(path);
 }
 
 //-twin: the fit set and obs stay the measured reflections, the table set gains R h of every measured h
