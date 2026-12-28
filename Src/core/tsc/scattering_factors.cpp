@@ -326,6 +326,33 @@ std::vector<Thakkar> make_spherical_evaluators(const ivec& atom_type_list)
 	return spheres;
 }
 
+//the CIF atoms in the parts of a -mtc/-cmtc run that no part supplied; have is the scatterers of all parts, IDs or labels
+static void warn_atoms_in_no_part(const options& opt, const svec& have, std::ostream& file)
+{
+	const std::set<std::string> known(have.begin(), have.end());
+	std::set<std::string> seen;
+	std::string names;
+	for (int i = 0; i < opt.combined_tsc_calc_files.size(); i++)
+	{
+		const auto keys = cif_scatterer_keys({ opt.cif_based_combined_tsc_calc ? opt.combined_tsc_calc_cifs[i] : opt.cif });
+		//without a disorder column every atom has part 0 and read_atoms_from_CIF filters none
+		const bool parts = std::any_of(keys.begin(), keys.end(), [](const auto& k) { return k.second.data() != 0; });
+		for (const auto& [label, id] : keys)
+		{
+			if (parts && std::find(opt.groups[i].begin(), opt.groups[i].end(), id.data()) == opt.groups[i].end())
+				continue;
+			const std::string hex = id.to_hex_string();
+			if (!known.count(hex) && !known.count(label) && seen.insert(hex).second)
+				names += " " + label;
+		}
+	}
+	if (seen.empty())
+		return;
+	const std::string warning = "WARNING: " + std::to_string(seen.size()) + " CIF atom(s) have no matching atom at their position in the wavefunction of any part and are left out of the table:" + names;
+	file << "\n" << warning << std::endl;
+	std::cerr << warning << std::endl;
+}
+
 //the file list a spherical fill runs over, and the index into it; nr also selects opt.groups[nr] and the part's cif,
 //so it must be the whole file list: a one-element vector takes part 0's atoms whatever part is filled, or reads tempy[1] if nr is passed;
 //only tempy[nr] is read, the other parts stay empty
@@ -861,6 +888,11 @@ tsc_block_type calculate_scattering_factors(
 	if (opt.debug)
 		file << "Reading atoms!!!!" << endl;
 
+	//a -mtc part whose new atoms the model all dropped (a lone metal or isolated ion in its own PART) predicts
+	//nothing; it gets only its spherical rows or records (COD 2018514)
+	const bool allow_empty = opt.allow_empty_asym || (opt.needs_Thakkar_fill && std::is_same_v<calculator_type, SALTEDPredictor&>);
+	const int n_parts = (int)opt.combined_tsc_calc_files.size();
+	//a later part may supply what this one lacks, so a -mtc run warns once, after its last part
 	auto labels = read_atoms_from_CIF(cif_input,
 		opt.groups[nr],
 		unit_cell,
@@ -872,9 +904,15 @@ tsc_block_type calculate_scattering_factors(
 		needs_grid,
 		file,
 		opt.debug,
-		//a -mtc part whose new atoms the model all dropped (a lone metal or isolated ion in its own PART) predicts
-		//nothing; it gets only its spherical rows or records (COD 2018514)
-		opt.allow_empty_asym || (opt.needs_Thakkar_fill && std::is_same_v<calculator_type, SALTEDPredictor&>));
+		allow_empty || n_parts > 0);
+	err_checkf(allow_empty || asym_atom_list.size() != 0, "0 asym atoms is imposible! something is wrong with reading the CIF!", file);
+	if (!allow_empty && n_parts > 0 && nr == n_parts - 1)
+	{
+		svec have(known_atoms);
+		for (int i = 0; i < asym_atom_list.size(); i++)
+			have.push_back(wavy->get_id_for_atom(asym_atom_list[i]).to_hex_string());
+		warn_atoms_in_no_part(opt, have, file);
+	}
 
 	cif_input.close();
 

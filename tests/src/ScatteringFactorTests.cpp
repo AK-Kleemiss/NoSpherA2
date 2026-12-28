@@ -805,6 +805,8 @@ TEST(ScatteringFactorCifTests, ReadAtomsReportsUnmatchedRow)
 	fs::remove(cif);
 	EXPECT_EQ(labels, (svec{ "C1" }));
 	EXPECT_NE(log.str().find("I did not find this atom! Tolerances were:"), std::string::npos);
+	EXPECT_NE(log.str().find("WARNING: 1 CIF atom(s)"), std::string::npos);
+	EXPECT_NE(log.str().find("left out of its table: N1\n"), std::string::npos);
 	EXPECT_EQ(types, (ivec{ 6 }));
 }
 

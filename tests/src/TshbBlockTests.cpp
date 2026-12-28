@@ -917,6 +917,22 @@ TEST(TshbJointTests, AnOrbitalLessPartGoesInAsSphericalRecords)
 	EXPECT_EQ(bytes(run.dir / "combined.tshb"), bytes(run.dir / "joint.tshb"));
 }
 
+//each part covers half of the CIF atoms: a -mtc run names only those that no part has, once
+TEST(MtcMissingAtomsTests, OnlyAtomsThatNoPartSuppliesAreNamed)
+{
+	const std::string cif = fixture("Hybrid/ZP2.cif"), one = fixture("Hybrid/ZP2_part1.gbw"), two = fixture("Hybrid/ZP2_part2.xyz");
+	app_dir run("mtc_missing");
+	ASSERT_EQ(run.run({ "-cif", cif, "-dmin", "3", "-no_date", "-IAM", "-mtc", one, "0.1.2", two, "0.1.2",
+		"-mtc_mult", "1", "1", "-mtc_charge", "0", "0", "-mtc_ECP", "0", "0" }), 0);
+	EXPECT_EQ(run.log().find("CIF atom(s)"), std::string::npos) << run.log();
+	ASSERT_EQ(run.run({ "-cif", cif, "-dmin", "3", "-no_date", "-IAM", "-mtc", one, "0.1.2", "-mtc_mult", "1", "-mtc_charge", "0", "-mtc_ECP", "0" }), 0);
+	const std::string log = run.log();
+	const size_t at = log.find("WARNING: 25 CIF atom(s)");
+	ASSERT_NE(at, std::string::npos) << log;
+	EXPECT_NE(log.find("left out of the table: F21 F22 O21", at), std::string::npos) << log;
+	EXPECT_EQ(log.find("CIF atom(s)", at + 24), std::string::npos) << log;
+}
+
 //XCW with -tshb: every lambda step writes the RI fit of its converged density (AutoAux without -ri_fit) as NA2_<lambda>.tshb
 //instead of the table, complete and keyed as the table's scatterers
 TEST(TshbJointTests, XcwStepsWriteTheirTshb)

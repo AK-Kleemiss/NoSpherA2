@@ -496,6 +496,8 @@ TEST(ScatteringCoverageCifTests, ReadAtomsRejectsRowByLabelAndType)
 		EXPECT_TRUE(asym.empty()) << debug;
 		EXPECT_EQ(types, (ivec{ 6 })) << debug;
 		EXPECT_NE(log.str().find("CIF row Q1 has type N but the wavefunction atom at its position is C, skipping!"), std::string::npos) << debug;
+		//allow_empty: a SALTED pass whose missing atoms the spherical fill adds stays quiet
+		EXPECT_EQ(log.str().find("WARNING"), std::string::npos) << debug;
 		if (debug)
 			EXPECT_NE(log.str().find("I did not find this atom! Tolerances were: "), std::string::npos);
 	}
