@@ -826,6 +826,22 @@ namespace
 		}
 	}
 
+	//the unit after [Atoms] counts in any case
+	TEST(WfnReadIoTests, MoldenAngstromInCapitals)
+	{
+		for (const std::string unit : { "Angs", "ANGS", "(ANGS)", "AU" })
+		{
+			const std::filesystem::path p = tmp_path("unit.molden");
+			write_text(p, "[Molden Format]\n[Title]\n H\n[Atoms] " + unit + "\nH 1 1 0.0 0.0 1.0\n[GTO]\n  1 0\n s    1 1.00\n     1.2 1.0\n\n"
+				"[MO]\n Sym= A\n Ene= -0.50\n Spin= Alpha\n Occup= 1.0\n   1   1.0\n");
+			WFN w(e_origin::molden);
+			std::ostringstream log;
+			ASSERT_TRUE(w.read_molden(p, log, false));
+			std::filesystem::remove(p);
+			EXPECT_NEAR(w.get_atom_coordinate(0, 2), unit == "AU" ? 1.0 : constants::ang2bohr(1.0), 1e-12) << unit;
+		}
+	}
+
 	//the F2 molden without spherical flags takes the cartesian shell path: 2 x (4 s + 4 p x 3) = 32 primitives, 8
 	//restricted MOs of a valence-only (7 electrons per F) basis and a density that is mirror symmetric about the bond
 	//midpoint; the file's contraction coefficients carry the primitive norms (both contractions integrate to one by

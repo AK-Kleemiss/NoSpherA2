@@ -345,7 +345,7 @@ bool WFN::read_molden(const std::filesystem::path &filename, std::ostream &file,
 	while (read_line_or_fail(rf, line, "[Atoms]", file), line.find("[Atoms]") == string::npos)
 		if (line.find("[") == string::npos)
 			comment += trim(line);
-	const bool angstrom = line.find("ngs") != string::npos;
+	const bool angstrom = to_lower(line).find("angs") != string::npos;
 	//----------------------------- Atoms: label index charge x y z ------------------------------
 	while (read_line_or_fail(rf, line, "the atoms", file), line.find("[") == string::npos)
 	{
