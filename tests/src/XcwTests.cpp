@@ -1141,6 +1141,20 @@ namespace
 		EXPECT_EQ(parse_error("basis_set sto-3g read"), "Unknown keyword 'read'");
 	}
 
+	// `free_set <percent> [seed]`: off by default, the seed optional before a keyword and at the end of the file
+	TEST(XcwSettingsTests, FreeSetPercentAndSeed)
+	{
+		EXPECT_EQ(parsed("basis_set sto-3g").free_percent, 0.0);
+		const options::XCW_settings s = parsed("free_set 5 basis_set sto-3g i_sigma 3");
+		EXPECT_DOUBLE_EQ(s.free_percent, 5.0);
+		EXPECT_EQ(s.free_seed, 0);
+		EXPECT_DOUBLE_EQ(s.i_sigma_cutoff, 3.0);
+		EXPECT_DOUBLE_EQ(parsed("basis_set sto-3g free_set 7.5").free_percent, 7.5);
+		EXPECT_EQ(parsed("basis_set sto-3g free_set 7.5 12").free_seed, 12);
+		for (const char* bad : { "basis_set sto-3g free_set", "basis_set sto-3g free_set 0", "basis_set sto-3g free_set 51", "basis_set sto-3g free_set f" })
+			EXPECT_EQ(parse_error(bad), "Expected a percentage above 0 and at most 50 after 'free_set'") << bad;
+	}
+
 	//cell::remove_inv_vectors keeps the first of every inversion related pair in hkl_enlarged's order and
 	//links it to its partner. (-1, -2, 3) and (1, 2, -3) are a pair without either being the inverse
 	//image of (1, 2, 3), which is what images of two different operations look like.

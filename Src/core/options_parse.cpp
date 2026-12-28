@@ -2455,6 +2455,14 @@ void options::loadXCWsettings() {
 				throw std::runtime_error("Expected value after 'i_sigma'");
 			};
 
+		//the seed is optional: no keyword starts with a digit
+		handlers["free_set"] = [&](std::istream& is) {
+			if (!(is >> xcw_settings.free_percent) || !(xcw_settings.free_percent > 0 && xcw_settings.free_percent <= 50))
+				throw std::runtime_error("Expected a percentage above 0 and at most 50 after 'free_set'");
+			if (is >> std::ws, std::isdigit(is.peek()) && !(is >> xcw_settings.free_seed))
+				throw std::runtime_error("Could not read the seed after 'free_set'");
+			};
+
 		handlers["weighted"] = [&](std::istream&) {
 			xcw_settings.XWR_type = 2;
 			};

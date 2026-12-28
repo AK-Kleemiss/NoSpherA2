@@ -159,6 +159,9 @@ struct options
 		// Tonto. Under the reader's sigma(F) = sigma(I)/2F that is F/sigma(F) >= 2x, so the
 		// default 2 is SHELX's I > 2 sigma(I) and F > 4 sigma(F) at once
 		double i_sigma_cutoff = 2;
+		// `free_set <percent> [seed]`: that share of the symmetry and Friedel groups stays out of everything the fit uses; 0 is off
+		double free_percent = 0;
+		int free_seed = 0;
 		std::string basis_set_name;
 		//`basis_overrides <file>`: per-element replacements of the orbital basis from a BSE JSON file
 		std::filesystem::path basis_overrides;
