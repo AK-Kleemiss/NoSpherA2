@@ -611,7 +611,10 @@ bool options::digest_run_options(const std::string &temp, int &i)
 		constants::hide_gpu_notes = false;
 	}
 	else if (temp == "-pbc")
+	{
 		pbc = stoi(arguments[i + 1]);
+		err_checkf(pbc >= 0, "-pbc takes the number of shells of neighbouring cells, 0 or more, not " + arguments[i + 1], std::cout);
+	}
 	else if (temp == "-profiling" || temp == "-profile")
 	{
 		profiling = true;

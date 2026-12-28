@@ -131,6 +131,7 @@ static int run_partition(options& opt, const char*, std::ostream&)
 {
 	using namespace std;
 	err_checkf(opt.partition_type != PartitionType::RI, "-partition takes a grid partition: -Becke, -TFVC, -mbis, -embis or the Hirshfeld default", cout);
+	err_checkf(opt.pbc == 0, "-partition divides the isolated molecule: remove -pbc", cout);
 	WFN w(opt.wfn);
 	if (opt.ECP) w.set_has_ECPs(true, true, opt.ECP_mode);
 	w.delete_unoccupied_MOs();

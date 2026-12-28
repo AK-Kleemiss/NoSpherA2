@@ -227,6 +227,9 @@ GridManager::GridManager(const GridConfiguration &config)
 
 void GridManager::setup3DGridsForMolecule(const WFN &wave, const ivec &atom_list,
 	const bvec &needs_grid, const cell &unit_cell, const bool get_g, std::ostream& file) {
+	//chi covers the home-cell pairs only, and the MBIS and EMBIS fits know no images
+	err_checkf(config_.pbc == 0 || (config_.partition_type != PartitionType::TFVC && config_.partition_type != PartitionType::MBIS && config_.partition_type != PartitionType::EMBIS),
+		"-pbc is not implemented for " + config_.getPartitionName() + " partitioning, only for Hirshfeld and Becke!", file);
 	if (config_.debug) {
 		std::cout << "GridManager: Setting up grids for " << atom_list.size()
 			<< " atoms with " << config_.getPartitionName() << " partitioning" << std::endl;
@@ -272,6 +275,9 @@ void GridManager::setup3DGridsForMolecule(const WFN &wave, const ivec &atom_list
 	// would be meaningless and calculating it would force an invalid density
 	// evaluation, so treat debug/all_charges as inactive in that case.
 	const bool want_every_scheme = (config_.debug || config_.all_charges) && !config_.no_density_eval;
+	const bool want_density_schemes = want_every_scheme && config_.pbc == 0;
+	if (want_every_scheme && config_.pbc != 0)
+		file << "GridManager: TFVC, MBIS and EMBIS are left out of the comparison, they are not implemented with -pbc." << std::endl;
 
 	if (config_.partition_type == PartitionType::EMBIS || config_.partition_type == PartitionType::MBIS || want_every_scheme)
 		needs_helper_grids_ = true;
@@ -292,12 +298,12 @@ void GridManager::setup3DGridsForMolecule(const WFN &wave, const ivec &atom_list
 
 	std::vector<std::pair<vec, vec>> sig_pop; // Dummy vector for now, will be used for MBIS if needed
 
-	if (config_.partition_type == PartitionType::MBIS || want_every_scheme) {
+	if (config_.partition_type == PartitionType::MBIS || want_density_schemes) {
 		sig_pop = calculateMBISWeights(wave, unit_cell, atom_list, ng_local, file);
 		addTimingPoint("MBIS Weights");
 	}
 
-	if (config_.partition_type == PartitionType::EMBIS || want_every_scheme) {
+	if (config_.partition_type == PartitionType::EMBIS || want_density_schemes) {
 		if (sig_pop.empty()) {
 			sig_pop = calculateMBISWeights(wave, unit_cell, atom_list, ng_local, file, false);
 			addTimingPoint("MBIS start");
@@ -595,15 +601,15 @@ void GridManager::generateIntegrationGrids(const WFN &wave, const cell &unit_cel
 						charges[i + j * wave.get_ncen()] = wave.get_atom_charge(i);
 						x_coords[i + j * wave.get_ncen()] = wave.get_atom_coordinate(i, 0) +
 							pbc_x * unit_cell.get_cm(0, 0) +
-							pbc_y * unit_cell.get_cm(0, 1) +
-							pbc_z * unit_cell.get_cm(0, 2);
+							pbc_y * unit_cell.get_cm(1, 0) +
+							pbc_z * unit_cell.get_cm(2, 0);
 						y_coords[i + j * wave.get_ncen()] = wave.get_atom_coordinate(i, 1) +
-							pbc_x * unit_cell.get_cm(1, 0) +
+							pbc_x * unit_cell.get_cm(0, 1) +
 							pbc_y * unit_cell.get_cm(1, 1) +
-							pbc_z * unit_cell.get_cm(1, 2);
+							pbc_z * unit_cell.get_cm(2, 1);
 						z_coords[i + j * wave.get_ncen()] = wave.get_atom_coordinate(i, 2) +
-							pbc_x * unit_cell.get_cm(2, 0) +
-							pbc_y * unit_cell.get_cm(2, 1) +
+							pbc_x * unit_cell.get_cm(0, 2) +
+							pbc_y * unit_cell.get_cm(1, 2) +
 							pbc_z * unit_cell.get_cm(2, 2);
 					}
 
@@ -633,7 +639,7 @@ void GridManager::generateIntegrationGrids(const WFN &wave, const cell &unit_cel
 	//The TFVC weights are only read for that partitioning and for the every-scheme
 	//output, and chi is a line-density extremum search over every atom pair
 	vec chi_matrix;
-	if (total_atoms > 1 && (config_.partition_type == PartitionType::TFVC || config_.debug || config_.all_charges))
+	if (total_atoms > 1 && pbc == 0 && (config_.partition_type == PartitionType::TFVC || config_.debug || config_.all_charges))
 		chi_matrix = make_chi(wave, 40, true, config_.debug, density_);
 	//The Becke and TFVC weights are read by those partitions, by RI (partitionWeightIndex's default) and by the
 	//every-scheme output; Hirshfeld integrates with WEIGHT * single / combined alone. There the CPU skips the pair loop:
@@ -1156,11 +1162,12 @@ ivec GridManager::identifyAtomTypes(const WFN &wave) {
 void GridManager::printChargeTable(const svec &labels, const WFN &wave, const ivec atom_list, std::ostream &file, const PartitionResults &results) const {
 	file << "Table of Charges in electrons\n"
 		<< std::setw(10) << "Atom";
+	const bool density_schemes = (config_.all_charges || config_.debug) && config_.pbc == 0;
 	if (config_.partition_type == PartitionType::Becke || config_.all_charges || config_.debug) file << std::setw(10) << "Becke";
 	if (config_.partition_type == PartitionType::Hirshfeld || config_.all_charges || config_.debug) file << std::setw(10) << "Hirshfeld";
-	if (config_.partition_type == PartitionType::TFVC || config_.all_charges || config_.debug) file << std::setw(10) << "TFVC";
-	if (config_.partition_type == PartitionType::MBIS || config_.all_charges || config_.debug) file << std::setw(10) << "MBIS";
-	if (config_.partition_type == PartitionType::EMBIS || config_.all_charges || config_.debug) file << std::setw(10) << "EMBIS";
+	if (config_.partition_type == PartitionType::TFVC || density_schemes) file << std::setw(10) << "TFVC";
+	if (config_.partition_type == PartitionType::MBIS || density_schemes) file << std::setw(10) << "MBIS";
+	if (config_.partition_type == PartitionType::EMBIS || density_schemes) file << std::setw(10) << "EMBIS";
 	file << "\n";
 
 	for (int i = 0; i < atom_list.size(); i++) {
@@ -1173,11 +1180,11 @@ void GridManager::printChargeTable(const svec &labels, const WFN &wave, const iv
 			file << std::fixed << std::setw(10) << std::setprecision(3) << wave.get_atom_charge(atom_idx) - results.atom_charges[0][r];  // Becke
 		if (config_.partition_type == PartitionType::Hirshfeld || config_.all_charges || config_.debug)
 			file << std::fixed << std::setw(10) << std::setprecision(3) << wave.get_atom_charge(atom_idx) - results.atom_charges[2][r];  // Hirshfeld
-		if (config_.partition_type == PartitionType::TFVC || config_.all_charges || config_.debug)
+		if (config_.partition_type == PartitionType::TFVC || density_schemes)
 			file << std::fixed << std::setw(10) << std::setprecision(3) << wave.get_atom_charge(atom_idx) - results.atom_charges[1][r];  // TFVC
-		if (config_.partition_type == PartitionType::MBIS || config_.all_charges || config_.debug)
+		if (config_.partition_type == PartitionType::MBIS || density_schemes)
 			file << std::fixed << std::setw(10) << std::setprecision(3) << wave.get_atom_charge(atom_idx) - results.atom_charges[3][r];  // MBIS
-		if (config_.partition_type == PartitionType::EMBIS || config_.all_charges || config_.debug)
+		if (config_.partition_type == PartitionType::EMBIS || density_schemes)
 			file << std::fixed << std::setw(10) << std::setprecision(3) << wave.get_atom_charge(atom_idx) - results.atom_charges[4][r];  // EMBIS
 		file << "\n";
 	}
@@ -1187,11 +1194,11 @@ void GridManager::printChargeTable(const svec &labels, const WFN &wave, const iv
 		file << " Becke:     " << std::fixed << std::setw(10) << std::setprecision(6) << results.overall_charges[0] << "\n";
 	if (config_.partition_type == PartitionType::Hirshfeld || config_.all_charges || config_.debug)
 		file << " Hirshfeld: " << std::fixed << std::setw(10) << std::setprecision(6) << results.overall_charges[2] << "\n";
-	if (config_.partition_type == PartitionType::TFVC || config_.all_charges || config_.debug)
+	if (config_.partition_type == PartitionType::TFVC || density_schemes)
 		file << " TVFC:      " << std::fixed << std::setw(10) << std::setprecision(6) << results.overall_charges[1] << "\n";
-	if (config_.partition_type == PartitionType::MBIS || config_.all_charges || config_.debug)
+	if (config_.partition_type == PartitionType::MBIS || density_schemes)
 		file << " MBIS:      " << std::fixed << std::setw(10) << std::setprecision(6) << results.overall_charges[3] << "\n";
-	if (config_.partition_type == PartitionType::EMBIS || config_.all_charges || config_.debug)
+	if (config_.partition_type == PartitionType::EMBIS || density_schemes)
 		file << " EMBIS:     " << std::fixed << std::setw(10) << std::setprecision(6) << results.overall_charges[4] << std::endl;
 }
 
@@ -1310,40 +1317,32 @@ void GridManager::calculateSphericalDensities(
 
 					// For each atom in the original unit cell
 					for (int atom_idx = 0; atom_idx < wave.get_ncen(); atom_idx++) {
-						// Find the type index for this atom
-						int type_idx = -1;
-						for (int j = 0; j < complete_type_list.size(); j++) {
-							if (wave.get_atom_charge(atom_idx) == complete_type_list[j]) {
-								type_idx = j;
-								break;
-							}
-						}
-
+						const int type_idx = atom_type[atom_idx];
 						if (type_idx == -1) continue;
 
 						// Calculate PBC image coordinates
 						const d3 a = { wave.get_atom_coordinate(atom_idx, 0) +
 							pbc_x * unit_cell.get_cm(0, 0) +
-							pbc_y * unit_cell.get_cm(0, 1) +
-							pbc_z * unit_cell.get_cm(0, 2),
+							pbc_y * unit_cell.get_cm(1, 0) +
+							pbc_z * unit_cell.get_cm(2, 0),
 						  wave.get_atom_coordinate(atom_idx, 1) +
-							pbc_x * unit_cell.get_cm(1, 0) +
+							pbc_x * unit_cell.get_cm(0, 1) +
 							pbc_y * unit_cell.get_cm(1, 1) +
-							pbc_z * unit_cell.get_cm(1, 2),
+							pbc_z * unit_cell.get_cm(2, 1),
 						  wave.get_atom_coordinate(atom_idx, 2) +
-							pbc_x * unit_cell.get_cm(2, 0) +
-							pbc_y * unit_cell.get_cm(2, 1) +
+							pbc_x * unit_cell.get_cm(0, 2) +
+							pbc_y * unit_cell.get_cm(1, 2) +
 							pbc_z * unit_cell.get_cm(2, 2) };
 
 						// Add contributions to all grids
-						for (int g = 0; g < grid_data_.atomic_grids.size(); g++) {
-							const int num_points = grid_data_.num_points_per_atom[g];
+						for (int g = 0; g < ngrids; g++) {
+							const int num_points = needs_helper_grids_ ? grid_data_.helper_num_points_per_atom[g] : grid_data_.num_points_per_atom[g];
 
 #pragma omp parallel for
 							for (int p = 0; p < num_points; p++) {
-								const d3 g_pos = { grid_data_.atomic_grids[g][0][p],
-								 grid_data_.atomic_grids[g][1][p],
-								 grid_data_.atomic_grids[g][2][p] };
+								const d3 g_pos = { (*grid)[g][0][p],
+								 (*grid)[g][1][p],
+								 (*grid)[g][2][p] };
 
 								const double dist = array_length(g_pos, a);
 

@@ -798,6 +798,83 @@ TEST(GridManagerTests, PbcLargeCellMatchesNoPbc)
 	EXPECT_NEAR(a.overall_charges[PartitionResults::S_HIRSH], h2_electrons(), 5e-3);
 }
 
+//the images of a 2 A cell take a share of the Hirshfeld weight, the same one on the helper grids of
+//-all_charges, whose table leaves out the schemes without images
+TEST(GridManagerTests, PbcImagesReachTheHelperGrids)
+{
+	const WFN w = make_h2();
+	GridConfiguration cfg;
+	cfg.accuracy = 1;
+	GridManager plain(cfg);
+	cfg.pbc = 1;
+	GridManager quiet(cfg);
+	cfg.all_charges = true;
+	GridManager every(cfg);
+	std::ostringstream log, table;
+	const cell tight(2.0, 2.0, 2.0, 90.0, 90.0, 90.0);
+	plain.setup3DGridsForMolecule(w, { 0, 1 }, {}, tight, false, log);
+	quiet.setup3DGridsForMolecule(w, { 0, 1 }, {}, tight, false, log);
+	every.setup3DGridsForMolecule(w, { 0, 1 }, {}, tight, false, log);
+	const PartitionResults a = plain.calculatePartitionedCharges(w), b = quiet.calculatePartitionedCharges(w), c = every.calculatePartitionedCharges(w);
+	for (int i = 0; i < 2; i++) {
+		EXPECT_LT(b.atom_charges[PartitionResults::S_HIRSH][i], a.atom_charges[PartitionResults::S_HIRSH][i] - 1e-3);
+		EXPECT_NEAR(b.atom_charges[PartitionResults::S_HIRSH][i], c.atom_charges[PartitionResults::S_HIRSH][i], 1e-7);
+	}
+	every.printChargeTable({ "H1", "H2" }, w, { 0, 1 }, table, c);
+	EXPECT_NE(table.str().find("Becke"), std::string::npos);
+	EXPECT_NE(table.str().find("Hirshfeld"), std::string::npos);
+	EXPECT_EQ(table.str().find("TFVC"), std::string::npos);
+	EXPECT_EQ(table.str().find("MBIS"), std::string::npos);
+}
+
+//-pbc 1 in a skewed cell gives the charges of a cluster that lists the 26 neighbouring cells by hand, placed with
+//get_coords_cartesian; H2 keeps the only orbital, so the density is the same in both
+TEST(GridManagerTests, PbcImagesSitOnTheSkewedLattice)
+{
+	const WFN w = make_h2();
+	const cell skewed(2.0, 3.0, 2.5, 80.0, 95.0, 110.0);
+	WFN cluster = make_h2();
+	for (int x = -1; x <= 1; x++)
+		for (int y = -1; y <= 1; y++)
+			for (int z = -1; z <= 1; z++) {
+				if (x == 0 && y == 0 && z == 0) continue;
+				const vec t = skewed.get_coords_cartesian(x, y, z, true);
+				cluster.push_back_atom("H1", t[0], t[1], t[2] - kH2Half, 1);
+				cluster.push_back_atom("H2", t[0], t[1], t[2] + kH2Half, 1);
+			}
+	const PartitionType types[2] = { PartitionType::Hirshfeld, PartitionType::Becke };
+	const int column[2] = { PartitionResults::S_HIRSH, PartitionResults::S_BECKE };
+	for (int s = 0; s < 2; s++) {
+		GridConfiguration cfg;
+		cfg.accuracy = 1;
+		cfg.partition_type = types[s];
+		GridManager explicit_images(cfg);
+		cfg.pbc = 1;
+		GridManager periodic(cfg);
+		std::ostringstream log;
+		explicit_images.setup3DGridsForMolecule(cluster, { 0, 1 }, {}, cell(), false, log);
+		periodic.setup3DGridsForMolecule(w, { 0, 1 }, {}, skewed, false, log);
+		const PartitionResults a = explicit_images.calculatePartitionedCharges(cluster), b = periodic.calculatePartitionedCharges(w);
+		for (int i = 0; i < 2; i++)
+			EXPECT_NEAR(b.atom_charges[column[s]][i], a.atom_charges[column[s]][i], 1e-8) << "scheme " << s << " atom " << i;
+	}
+}
+
+TEST(GridManagerDeathTest, PbcRefusesPartitionsWithoutImages)
+{
+	const WFN w = make_h2();
+	GridConfiguration cfg;
+	cfg.accuracy = 1;
+	cfg.pbc = 1;
+	const PartitionType types[3] = { PartitionType::TFVC, PartitionType::MBIS, PartitionType::EMBIS };
+	for (int i = 0; i < 3; i++) {
+		cfg.partition_type = types[i];
+		GridManager gm(cfg);
+		EXPECT_EXIT(gm.setup3DGridsForMolecule(w, { 0, 1 }, {}, cell(5.0, 5.0, 5.0, 90.0, 90.0, 90.0), false, std::cerr),
+			::testing::ExitedWithCode(ERROR_CHECK_EXIT_CODE), "-pbc is not implemented for");
+	}
+}
+
 //print_interaction_energy lists the energy terms, the per-pair table with row sums and
 //the per-rank table; the KS variant drops the kinetic and exchange rows
 TEST(GridIntegratorTests, PrintInteractionEnergyListsPairsAndRanks)

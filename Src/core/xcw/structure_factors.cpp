@@ -1101,6 +1101,7 @@ void structure_factors::setup_grid(const occ::gto::AOBasis& aobasis) {
 	//TFVC, MBIS and EMBIS shares need rho: their grid is Hirshfeld's, with plain atom weights and pruned on the
 	//promolecule, and setup_grid_weights takes it from there
 	const bool share = opt->partition_type == PartitionType::TFVC || opt->partition_type == PartitionType::MBIS || opt->partition_type == PartitionType::EMBIS;
+	err_checkf(!share || opt->pbc == 0, "-pbc is not implemented for TFVC, MBIS and EMBIS partitioning, only for Hirshfeld and Becke!", std::cout);
 	GridConfiguration config;
 	config.accuracy = opt->accuracy;
 	config.partition_type = share ? PartitionType::Hirshfeld : opt->partition_type;

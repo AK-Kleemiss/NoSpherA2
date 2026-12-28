@@ -102,7 +102,7 @@ you are memory-constrained.
 | `-IAM` | 0 | off | Write spherical (independent-atom-model) form factors — the reference case. |
 | `-ED` | 0 | off | Electron-diffraction scattering factors. Changes `-dmin` to `dmin/2 - 0.001` and ignores the index box. |
 | `-twin <9 numbers>` | 9 | | A twin law as a 3x3 matrix, row-major. Repeat the flag for several laws. |
-| `-pbc <n>` | 1 | `0` | Number of periodic images included in the density. |
+| `-pbc <n>` | 1 | `0` | Number (0 or more) of shells of neighbouring cells whose atoms (translated copies of those in the wavefunction) share in the Hirshfeld and Becke weights of the form-factor tables and XCW (`-partition` refuses it, property cubes ignore it); the molecular density itself gets no images. TFVC, MBIS and EMBIS stop with an error, and `-v`/`-all_charges` leave them out of the comparison. |
 | `-group <n> [n ...]` | 1+ | | Atom group for the current fragment; `+n` marks a negated index. Olex2 emits this. |
 | `-all_charges` | 0 | off | Print every atomic charge, not just a summary. |
 | `-Anion <"Z Z ...">` | 1+ | | Elements to treat as anions when picking spherical references. |

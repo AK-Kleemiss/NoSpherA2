@@ -58,7 +58,7 @@ std::vector<help_item>& help_items()
 	{T_partitioning, "", "-ri_metric", "coulomb|overlap", "Metric of the RI fit, default coulomb."},
 	{T_partitioning, "", "-cpus", "<n>", "Maximum worker threads [all available]."},
 	{T_partitioning, "", "-mem", "<MB>", "Memory budget for everything sliceable\n" "[unset]. When given, the tsc block size\n" "and XCW's stored integrals are chosen\n" "to fit it, and anything that fits whole\n" "is held whole, that being the fastest\n" "arrangement. An explicit -tsc_block\n" "overrides it."},
-	{T_partitioning, "", "-pbc", "<n>", "Periodic-boundary setting."},
+	{T_partitioning, "", "-pbc", "<n>", "Shells of neighbouring cells whose atoms\n" "share in the Hirshfeld or Becke weights\n" "of form-factor tables and XCW [0].\n" "Not for TFVC, MBIS and EMBIS."},
 	{T_partitioning, "", "", "", ""},
 	{T_gpu, "", "", "", "GPU ACCELERATION\n" "  A CUDA or ROCm device is found and used on its own; nothing needs to be\n" "  installed alongside this binary and no BLAS library is required. Every path\n" "  falls back to the CPU when no usable device is present, so these flags are\n" "  safe to leave on a machine that has none. If a GPU is present but this build\n" "  carries no code for it, that is reported rather than silently ignored."},
 	{T_gpu, "", "", "", ""},
