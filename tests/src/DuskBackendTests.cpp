@@ -256,6 +256,43 @@ TEST(DuskBackendTests, SettingsFileReachesDusk)
 	EXPECT_NE(log.find("EXPERIMENTAL"), std::string::npos);
 }
 
+//the size the table names is bite's, the way it names for the run follows memory_mb, and -no_date leaves it out
+TEST(DuskBackendTests, IntegralCostTableNamesTheRouteOfTheRun)
+{
+	dusk::Input in = input(water, "def2-SVP");
+	const std::shared_ptr<BasisSet> orbital = BasisSetLibrary::get_basis_set("def2-SVP");
+	const bool keep = constants::hide_timings;
+	const auto table = [&](const std::string& df = "") {
+		std::ostringstream s;
+		integral_cost_table(in, df, *orbital, true, s);
+		return s.str();
+	};
+	constants::hide_timings = false;
+	in.options.memory_mb = 100;
+	const std::string stored = table();
+	in.options.memory_mb = 0.01;
+	in.options.spill = dusk::Spill::Never;
+	const std::string direct = table();
+	in.options.spill = dusk::Spill::Auto;
+	const std::string scratch = table();
+	in.options.eri_file = "water.dusk";
+	const std::string file = table();
+	in.options.memory_mb = 100;
+	in.options.jk = dusk::JKMethod::RI;
+	in.aux_basis = dusk_basis(*BasisSetLibrary::get_basis_set("def2-universal-jkfit"), in.atomic_numbers);
+	const std::string fitted = table("def2-universal-jkfit");
+	constants::hide_timings = true;
+	const std::string hidden = table();
+	constants::hide_timings = keep;
+	EXPECT_NE(stored.find("integrals of 24 basis functions"), std::string::npos) << stored;
+	EXPECT_NE(stored.find("This run: in memory."), std::string::npos) << stored;
+	EXPECT_NE(direct.find("This run: recomputed."), std::string::npos) << direct;
+	EXPECT_NE(scratch.find("This run: in a scratch file"), std::string::npos) << scratch;
+	EXPECT_NE(file.find("This run: in the file water.dusk"), std::string::npos) << file;
+	EXPECT_NE(fitted.find("This run: fitted, in memory."), std::string::npos) << fitted;
+	EXPECT_TRUE(hidden.empty()) << hidden;
+}
+
 //A lambda scan through dusk_solver: the criterion evaluated incrementally in DIIS iterations and in full in second-order
 //steps and the confirmation; the criterion falls as lambda grows
 TEST(DuskBackendTests, LambdaScanThroughTheXcwTerm)

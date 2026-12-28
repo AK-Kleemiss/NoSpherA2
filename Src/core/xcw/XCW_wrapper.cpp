@@ -521,26 +521,6 @@ void XCW_wrapper::write_step_results(const dusk::Wavefunction& wfn, const double
 	}
 }
 
-//The fitting set `name` for the atoms Z at pos: a copy, since the library's set is shared and AutoAux adds the elements it lacks (U in def2-universal-jkfit)
-static std::shared_ptr<BasisSet> fitting_set(const std::string& name, const ivec& Z, const std::vector<d3>& pos, const BasisSet& orbital) {
-	std::shared_ptr<BasisSet> aux = std::make_shared<BasisSet>(*BasisSetLibrary::get_basis_set(name));
-	if (!std::all_of(Z.begin(), Z.end(), [&](const int z) { return aux->has_element(z); })) {
-		//gen_auto_aux reads the WFN-file convention, types from 1; the library stores l
-		WFN atoms_wfn(e_origin::NOT_YET_DEFINED);
-		for (int i = 0; i < static_cast<int>(Z.size()); i++) {
-			atoms_wfn.push_back_atom(constants::atnr2letter(Z[i]), pos[i][0], pos[i][1], pos[i][2], Z[i]);
-			const std::span<const SimplePrimitive> p = orbital[Z[i] - 1];
-			for (int k = 0; k < static_cast<int>(p.size()); k++)
-				atoms_wfn.push_back_atom_basis_set(i, p[k].exp, p[k].coefficient, p[k].type + 1, p[k].shell);
-		}
-		gen_missing_basis_auto_aux(atoms_wfn, aux);
-	}
-	if (aux->get_name().find("jkfit") == std::string::npos)
-		std::cout << "WARNING: " << aux->get_name() << " is not a JK-fitting basis; Hartree-Fock exchange is fitted with it all the same. "
-			"def2-universal-jkfit serves the def2 family, cc-pvXz-jkfit the cc-pVXZ family." << std::endl;
-	return aux;
-}
-
 //The atoms (bohr), the orbital basis (and the density fitting basis when one is set) and dusk's SCF
 bite::Basis XCW_wrapper::setup_system() {
 	const options::XCW_settings& xs = opt->xcw_settings;
@@ -594,6 +574,7 @@ bite::Basis XCW_wrapper::setup_system() {
 		}
 	}
 	if (!hessian_df.empty() && hessian_df != "none") in.hessian_aux_basis = dusk_basis(*fitting_set(hessian_df, Z, pos, *sf.orbital_basis), Z);
+	integral_cost_table(in, xs.df_basis_name, *sf.orbital_basis, true, writer.log);
 	writer.log << "XCW SCF backend: dusk";
 	if (!eri.empty()) writer.log << "; integral file " << o.eri_file << (xs.df_basis_name.empty() ? "" : " (unused: df_basis fits them)");
 	writer.log << std::endl;
