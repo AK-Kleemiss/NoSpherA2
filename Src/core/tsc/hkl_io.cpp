@@ -836,28 +836,38 @@ void generate_fractional_hkl(const double& dmin,
 	file << "Generating hkl indices up to d=: " << fixed << setw(17) << setprecision(2) << dmin << flush;
 	d3 hkl_;
 	string line, temp;
-	const int extreme = 201;
 	double dmin_l = 0.9 * dmin;
-	const int lim = static_cast<int>(extreme / stepsize[0]);
-	const int lim_k = static_cast<int>(extreme / stepsize[1]);
+	//a step of 0 asks for the plane with that index 0
+	const int lim = stepsize[0] == 0.0 ? 0 : static_cast<int>(unit_cell.get_a() / (dmin_l * stepsize[0])) + 1;
+	const int lim_k = stepsize[1] == 0.0 ? 0 : static_cast<int>(unit_cell.get_b() / (dmin_l * stepsize[1])) + 1;
+	const array<double, 6> G = unit_cell.get_reciprocal_metric();
 #pragma omp parallel for private(hkl_)
-	for (int h = -lim; h < lim; h++)
+	for (int h = -lim; h <= lim; h++)
 	{
 		const double _h = h * stepsize[0];
 		//k as index * step like h and l: a running sum drifts off the grid the symmetry images land on
-		for (int k = -lim_k; k < lim_k; k++)
+		for (int k = -lim_k; k <= lim_k; k++)
 		{
-			// only need 0 to extreme, since we have no DISP signal
-			for (int l = 0; l < lim; l++)
+			const double _k = k * stepsize[1];
+			//d*^2 = A l^2 + B l + C as in generate_hkl: in an oblique cell a row may enter the sphere only at l > 0
+			const double A = G[2];
+			const double B = 2.0 * (_h * G[4] + _k * G[5]);
+			const double C = _h * _h * G[0] + _k * _k * G[1] + 2.0 * _h * _k * G[3] - 1.0 / (dmin_l * dmin_l);
+			const double disc = B * B - 4.0 * A * C;
+			if (disc < 0.0)
+				continue;
+			const double root = sqrt(disc);
+			// only need l >= 0, since we have no DISP signal
+			const int l_lo = stepsize[2] == 0.0 ? 0 : max(int(floor((-B - root) / (2.0 * A * stepsize[2]))), 0);
+			const int l_hi = stepsize[2] == 0.0 ? 0 : int(ceil((-B + root) / (2.0 * A * stepsize[2])));
+			for (int l = l_lo; l <= l_hi; l++)
 			{
-				hkl_ = { _h, k * stepsize[1], l * stepsize[2] };
+				hkl_ = { _h, _k, l * stepsize[2] };
 				if (unit_cell.get_d_of_hkl(hkl_) >= dmin_l)
 				{
 #pragma omp critical
 					hkl.emplace(hkl_);
 				}
-				else
-					break;
 			}
 		}
 	}
@@ -921,7 +931,7 @@ void generate_fractional_hkl(const double& dmin,
 			for (int j = 0; j < 3; j++)
 			{
 				const double n = std::round(tempv[j] / stepsize[j]);
-				if (std::abs(tempv[j] / stepsize[j] - n) < 1e-6)
+				if (stepsize[j] != 0.0 && std::abs(tempv[j] / stepsize[j] - n) < 1e-6)
 					tempv[j] = n * stepsize[j];
 			}
 			hkl_enlarged.emplace(tempv);

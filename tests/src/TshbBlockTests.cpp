@@ -463,6 +463,56 @@ TEST(EcpCoreTests, StreamedRiTableTakesTheReadersEcpMode)
 	EXPECT_LT(worst, 1e-8) << "max |df| between the detected and the explicit ECP mode";
 }
 
+//-sfac_diffuse at integer steps is the normal table, core included, as X-ray and as electron factors
+TEST(EcpCoreTests, DiffuseTableMatchesTheNormalOne)
+{
+	const std::string wfn = fixture("TFVC/Rh.gbw"), cif = fixture("TFVC/Rh.cif");
+	app_dir run("ecp_diffuse");
+	auto table = [&](const std::vector<std::string>& args) {
+		EXPECT_EQ(run.run(args), 0);
+		std::map<std::array<int, 3>, vec> rows;
+		std::ifstream in(run.dir / "experimental.tsc");
+		std::string line;
+		while (std::getline(in, line) && line.find("DATA:") != 0);
+		while (std::getline(in, line))
+		{
+			std::replace(line.begin(), line.end(), ',', ' ');
+			std::istringstream row(line);
+			double h, k, l, v;
+			if (!(row >> h >> k >> l)) continue;
+			vec& values = rows[{ int(std::lround(h)), int(std::lround(k)), int(std::lround(l)) }];
+			while (row >> v) values.push_back(v);
+		}
+		in.close();
+		fs::remove(run.dir / "experimental.tsc");
+		return rows;
+	};
+	for (const bool ED : { false, true })
+	{
+		//-ED takes the normal table to dmin / 2; both lists are |hkl|^2 <= 2 in the 10 A cube
+		std::vector<std::string> normal = { "-no_gpu", "-acc", "1", "-cif", cif, "-wfn", wfn, "-dmin", ED ? "14" : "7", "-old_tsc" };
+		std::vector<std::string> diffuse = { "-no_gpu", "-acc", "1", "-sfac_diffuse", "1", "1", "1", cif, wfn, "7.8" };
+		if (ED)
+			for (std::vector<std::string>* args : { &normal, &diffuse })
+				args->insert(args->begin(), "-ED");
+		const auto reference = table(normal), rows = table(diffuse);
+		ASSERT_EQ(reference.size(), 9u) << ED;
+		ASSERT_EQ(rows.size(), 9u) << ED;
+		for (const auto& [h, f] : rows)
+		{
+			const bool mate = reference.count(h) == 0;
+			const auto it = reference.find(mate ? std::array<int, 3>{ -h[0], -h[1], -h[2] } : h);
+			ASSERT_TRUE(it != reference.end()) << h[0] << " " << h[1] << " " << h[2];
+			ASSERT_EQ(f.size(), 30u);
+			ASSERT_EQ(it->second.size(), f.size());
+			for (size_t i = 0; i < f.size(); i++)
+				EXPECT_NEAR(f[i], (mate && i % 2 ? -1.0 : 1.0) * it->second[i], 1e-5) << ED << " " << h[0] << " " << h[1] << " " << h[2] << " column " << i;
+			if (!ED)
+				EXPECT_GT(f[0], 43.0); //Rh with its 28 core electrons, 15.3 to 16.1 without
+		}
+	}
+}
+
 //The def2 ECP valence density plus the def2 core against an all-electron X2C wavefunction of the same HgI2 (Hg 60, I 28
 //core electrons), Hirshfeld, s = 0.18-0.71 A^-1: they agree to 0.062 e. The mode-0 core was 11 e off on Hg, 1.2 e on I
 TEST(EcpCoreTests, Def2CoreMatchesAllElectronX2c)

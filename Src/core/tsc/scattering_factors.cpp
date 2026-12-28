@@ -1610,9 +1610,12 @@ template itsc_block calculate_scattering_factors(options& opt,
 void calc_sfac_diffuse(const options& opt, std::ostream& log_file)
 {
 	using namespace std;
+	err_checkf(opt.sfac_diffuse[0] >= 0.0 && opt.sfac_diffuse[1] >= 0.0 && opt.sfac_diffuse[2] >= 0.0, "-sfac_diffuse: the steps in h, k and l must not be negative", std::cout);
 	std::vector<WFN> wavy;
 	wavy.emplace_back(e_origin::wfn);
 	wavy[0].read_known_wavefunction_format(opt.wfn, std::cout, opt.debug);
+	if (opt.ECP)
+		wavy[0].set_has_ECPs(true, true, opt.ECP_mode);
 	// set number of threads
 #ifdef _OPENMP
 	if (opt.threads > 0)
@@ -1663,6 +1666,7 @@ void calc_sfac_diffuse(const options& opt, std::ostream& log_file)
 
 	hkl_list_d hkl;
 	generate_fractional_hkl(opt.dmin, hkl, opt.twin_law, unit_cell, log_file, opt.sfac_diffuse, opt.debug);
+	err_checkf(!hkl.empty(), "-sfac_diffuse: no reflection within dmin " + std::to_string(opt.dmin) + " at these steps; use a smaller step or dmin", std::cout);
 
 	const long long int size = static_cast<long long int>(hkl.size());
 	//k_pt, sf and the tsc_block's copies of sf and the indices are alive together when the block is built
@@ -1752,6 +1756,15 @@ void calc_sfac_diffuse(const options& opt, std::ostream& log_file)
 		}
 	}
 	delete (progress);
+	vec stl;
+	stl.reserve(smax);
+	for (const d3& hkl_ : hkl)
+		stl.push_back(unit_cell.get_stl_of_hkl(hkl_));
+	//the core before Mott-Bethe, which wants all electrons
+	if (wavy[0].get_has_ECPs())
+		add_ECP_contribution(asym_atom_list, wavy[0], sf, stl, log_file, wavy[0].get_ECP_mode(), opt.debug);
+	if (opt.electron_diffraction)
+		convert_to_ED(asym_atom_list, wavy[0], sf, stl);
 	tsc_block<double, cdouble> result(sf, labels, hkl);
 	result.write_tsc_file_non_integer(opt.cif);
 }

@@ -195,7 +195,7 @@ what the NoSpherA2 paper describes.
 | `-mbis` | 0 | Minimal-basis iterative stockholder. Also `-MBIS`. |
 | `-embis` | 0 | Extended MBIS. Also `-EMBIS`. MBIS and EMBIS take their exponentials four at a time (`exp_kernel`, within 1 ulp of the CRT; sucrose charges and tsc identical to print precision); `-tune NOS_EXP_CRT` uses the CRT `exp` instead. |
 | `-ri_fit <basis...>` | 1+ | RI partitioning: fit the density in an auxiliary basis and partition the fit. See [section 8](#8-ri-density-fitting-salted-and-interaction-energies). Also `-RI_FIT`. |
-| `-sfac_diffuse <a> <b> <c> <cif> <wfn> <dmin>` | 6 | Diffuse-scattering form factors. One-shot. |
+| `-sfac_diffuse <a> <b> <c> <cif> <wfn> <dmin>` | 6 | Diffuse-scattering form factors at steps of `a`, `b`, `c` in h, k, l (0 generates only the plane with that index 0, e.g. hk0; its symmetry and twin images are written too), with the ECP core and, under `-ED`, as electron form factors. `dmin` is taken as given (`-ED` does not halve it here); the list reaches to `0.9 dmin`. A negative step or an empty list stops the run. One-shot: `-ED`, `-ECP`, `-acc`, `-cpus` and `-twin` must stand before it. |
 | `-atom_sfac <wfn1> <wfn2>` | 2 | Compare the form factors of one atom between two wavefunctions. |
 | `-spherical_atoms` | 0 | Write the tabulated spherical atomic densities. One-shot. |
 

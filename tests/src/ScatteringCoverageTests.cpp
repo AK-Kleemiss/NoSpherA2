@@ -268,6 +268,58 @@ TEST(ScatteringCoverageHklTests, FractionalHklHexagonalImagesStayOnGrid)
 	EXPECT_EQ(p6.get_sym()[0][0].size(), 6u);
 	EXPECT_GT(hkl1.size(), 100u);
 	EXPECT_EQ(hkl6, hkl1);
+	hkl6.clear(), hkl1.clear();
+	generate_fractional_hkl(6.0, hkl6, {}, p6, log, d3{ 0.1, 0.1, 0.0 }, false);
+	generate_fractional_hkl(6.0, hkl1, {}, p1, log, d3{ 0.1, 0.1, 0.0 }, false);
+	EXPECT_GT(hkl1.size(), 50u);
+	EXPECT_EQ(hkl6, hkl1);
+}
+
+//beta = 125: rows that enter the sphere only at l > 0 used to be dropped whole. Every index with d >= dmin or its Friedel mate is listed
+TEST(ScatteringCoverageHklTests, FractionalHklObliqueCellIsComplete)
+{
+	cell c(10.0, 10.0, 10.0, 90.0, 125.0, 90.0);
+	const double dmin = 1.5;
+	hkl_list_d hkl;
+	std::ostringstream log;
+	generate_fractional_hkl(dmin, hkl, {}, c, log, d3{ 1.0, 1.0, 0.5 }, false);
+	int wanted = 0, missing = 0;
+	for (int h = -10; h <= 10; h++)
+		for (int k = -10; k <= 10; k++)
+			for (int l = 0; l <= 20; l++)
+			{
+				const d3 v{ double(h), double(k), 0.5 * l };
+				if ((h == 0 && k == 0 && l == 0) || c.get_d_of_hkl(v) < dmin)
+					continue;
+				wanted++;
+				if (hkl.count(v) + hkl.count(d3{ -v[0], -v[1], -v[2] }) == 0)
+					missing++;
+			}
+	EXPECT_GT(wanted, 900);
+	EXPECT_EQ(missing, 0);
+	for (const d3& v : hkl)
+		EXPECT_GE(c.get_d_of_hkl(v), 0.9 * dmin);
+}
+
+//a step of 0 gives the plane with that index 0, the same rows the full list has there
+TEST(ScatteringCoverageHklTests, FractionalHklZeroStepIsAPlane)
+{
+	cell c(10.0, 10.0, 10.0, 90.0, 125.0, 90.0);
+	hkl_list_d full;
+	std::ostringstream log;
+	generate_fractional_hkl(3.0, full, {}, c, log, d3{ 0.5, 0.5, 0.5 }, false);
+	for (int i = 0; i < 3; i++)
+	{
+		d3 step{ 0.5, 0.5, 0.5 };
+		step[i] = 0.0;
+		hkl_list_d plane, expected;
+		generate_fractional_hkl(3.0, plane, {}, c, log, step, false);
+		for (const d3& v : full)
+			if (v[i] == 0.0)
+				expected.emplace(v);
+		EXPECT_GT(expected.size(), 50u) << i;
+		EXPECT_EQ(plane, expected) << i;
+	}
 }
 
 //read_hkl_full: text and one-character lines are skipped, F and sigma(F) follow from F^2 and sigma(F^2)
@@ -932,6 +984,30 @@ TEST(ScatteringCoverageTransformTests, CalcSfRecurrenceMatchesDirectSumAndThread
 		EXPECT_LT(err / norm, 1e-12) << (k_pt == &k_sorted ? "sorted" : "shuffled");
 		std::cout << (k_pt == &k_sorted ? "sorted" : "shuffled") << " hkl: max |F - F_direct| / F(000) = " << err / norm << std::endl;
 	}
+}
+
+//a negative step, and steps and dmin that leave no reflection, stop instead of writing an empty table
+TEST(ScatteringCoverageDiffuseDeathTests, NegativeStepAndEmptyListStop)
+{
+	//no scoped_cwd: the child of a death test runs this again and cannot recreate the parent's working directory
+	options opt;
+	opt.wfn = fs::temp_directory_path() / "nos_diffuse_refuse.wfn";
+	opt.cif = fs::temp_directory_path() / "nos_diffuse_refuse.cif";
+	write_gaussian_h_wfn(opt.wfn);
+	write_p1_cif(opt.cif, "H1 H 0.0 0.0 0.0\n");
+	opt.partition_type = PartitionType::Becke;
+	opt.use_gpu = false;
+	opt.no_date = true;
+	auto refuse = [&](const d3& step, const double dmin) {
+		std::cout.rdbuf(std::cerr.rdbuf());
+		opt.sfac_diffuse = step;
+		opt.dmin = dmin;
+		calc_sfac_diffuse(opt, std::cout);
+	};
+	EXPECT_EXIT(refuse(d3{ 0.5, -0.5, 0.5 }, 4.0), ::testing::ExitedWithCode(ERROR_CHECK_EXIT_CODE), "must not be negative");
+	EXPECT_EXIT(refuse(d3{ 1.0, 1.0, 1.0 }, 100.0), ::testing::ExitedWithCode(ERROR_CHECK_EXIT_CODE), "no reflection within dmin");
+	fs::remove(opt.wfn);
+	fs::remove(opt.cif);
 }
 
 //calc_sfac_diffuse: a normalised Gaussian on one hydrogen at the origin gives F = exp(-k^2/4), real,
