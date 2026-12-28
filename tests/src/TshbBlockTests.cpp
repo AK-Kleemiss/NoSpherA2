@@ -883,6 +883,8 @@ TEST(TshbJointTests, AnOrbitalLessPartGoesInAsSphericalRecords)
 	};
 	std::vector<std::vector<std::string>> runs{ parts({ "ZP2_part1.gbw", "ZP2_part2.xyz" }), parts({ "ZP2_part1.gbw" }), parts({ "ZP2_part2.xyz" }) };
 	const std::string names[3] = { "joint.tshb", "p1.tshb", "p2.tshb" };
+	//the .xyz part first: the .gbw part after it keeps its orbitals, in the table as in the .tshb
+	joint_against_table("orbitalless_first", parts({ "ZP2_part2.xyz", "ZP2_part1.gbw" }), cif);
 	app_dir run("orbitalless");
 	ASSERT_EQ(run.run(runs[0]), 0);
 	const itsc_block table(run.dir / "experimental.tscb");
