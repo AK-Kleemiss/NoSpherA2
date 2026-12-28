@@ -1327,7 +1327,7 @@ TEST(FittingIoCoverageFchkTests, FullLastLineKeepsTheNextHeading)
 		"Shell types" + pad + "I   N=           6\n           0           1           2           3           4           5\n"
 		"Shell coord" + pad + "R   N=           5\n  1.00000000E+00  2.00000000E+00  3.00000000E+00  4.00000000E+00  5.00000000E+00\n"
 		"Shell atoms" + pad + "I   N=           1\n           7\n");
-	std::ifstream in(s.dir / "full.fchk");
+	std::ifstream in(s.dir / "full.fchk", std::ios::binary);
 	ivec types, atoms;
 	vec coord;
 	ASSERT_TRUE(read_fchk_integer_block(in, "Shell types", types, false));

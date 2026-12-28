@@ -7,6 +7,7 @@
 #include "core/xcw/cell.h"
 #include "core/wfn/wfn_class.h"
 #include "core/wfn/mo_class.h"
+#include "core/wfn/fchk.h"
 #include <occ/qm/hf.h>
 #include <occ/qm/scf.h>
 #include <spdlog/spdlog.h>
@@ -1233,6 +1234,32 @@ namespace
 	}
 
 	//------------------------------------------------------------ death tests ------------------------------------------------------------
+
+	//a block with the layout of a .fchk to the character is parsed in one go, any other one line by line; the file may end without
+	//a newline, but not inside a number
+	TEST(WfnReadIoTests, FchkBlocksInAnyLayout)
+	{
+		const std::filesystem::path p = tmp_path("blocks.fchk");
+		const std::string head = "X                                          R   N=           7\n";
+		const std::string rows = "  1.00000000E+00 -2.50000000E-01  3.00000000E+00  4.00000000E+00  5.00000000E+00\n  6.00000000E+00  7.00000000E-10";
+		const vec expected{ 1.0, -0.25, 3.0, 4.0, 5.0, 6.0, 7e-10 };
+		std::string crlf = head + rows + "\n";
+		for (size_t i = 0; (i = crlf.find('\n', i)) != std::string::npos; i += 2) crlf.insert(i, "\r");
+		for (const std::string& text : { head + rows + "\n", head + rows, crlf })
+		{
+			std::ofstream(p, std::ios::binary) << text;
+			std::ifstream in(p, std::ios::binary);
+			vec v;
+			ASSERT_TRUE(read_fchk_double_block(in, "X ", v)) << text;
+			EXPECT_EQ(v, expected);
+		}
+		std::ofstream(p, std::ios::binary) << head + rows.substr(0, rows.size() - 3);
+		std::ifstream in(p, std::ios::binary);
+		vec v;
+		EXPECT_FALSE(read_fchk_double_block(in, "X ", v));
+		in.close();
+		std::filesystem::remove(p);
+	}
 
 	//a wfn header without counts, an unknown extension and a tonto name without a recognised extension all end in
 	//err_checkf's exit(-1)

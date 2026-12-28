@@ -1787,7 +1787,7 @@ const vec WFN::get_norm_const(std::ostream &file, bool debug) const
 bool WFN::read_fchk(const std::filesystem::path &filename, std::ostream &log, const bool debug)
 {
 	int r_u_ro_switch = 0;
-	std::ifstream fchk(filename, std::ios::in);
+	std::ifstream fchk(filename, std::ios::binary);
 	if (!fchk.is_open())
 	{
 		log << "ERROR while opening .fchk file!" << std::endl;
