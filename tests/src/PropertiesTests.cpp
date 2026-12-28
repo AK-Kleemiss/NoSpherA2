@@ -1696,6 +1696,34 @@ TEST(PropertiesBasinTests, LegacyB2cWritesLogAndSelectedBasinCube)
 	std::filesystem::remove_all(dir);
 }
 
+// -rdg replaces the Rho cube by sign(lambda2) rho; _rho.cube still holds the density, with -def in the same run and without
+TEST(PropertiesDriverTests, RdgWithDefKeepsTheDensityCube)
+{
+	const std::filesystem::path dir = temp_dir("rdg_def");
+	H2Model m(1.0, 1.0);
+	ASSERT_TRUE(m.wavy.write_wfn(dir / "h2.wfn", false, true));
+	for (const bool def : { true, false })
+	{
+	options opt;
+	opt.wfn = (dir / "h2.wfn").string();
+	opt.properties.rdg = true;
+	opt.properties.def = def;
+	opt.properties.resolution = 0.3;
+	opt.properties.radius = 1.5;
+	const std::filesystem::path old_cwd = std::filesystem::current_path();
+	std::filesystem::current_path(dir);
+	properties_calculation(opt);
+	std::filesystem::current_path(old_cwd);
+	std::ostringstream log;
+	const cube rho(dir / "h2_rho.cube", true, m.wavy, log);
+	const cube signed_rho(dir / "h2_signed_rho.cube", true, m.wavy, log);
+	EXPECT_LT(signed_rho.min_value(), -0.1);
+	EXPECT_GE(rho.min_value(), 0.0);
+	EXPECT_NEAR(rho.max_value(), -signed_rho.min_value(), 1e-5);
+	}
+	std::filesystem::remove_all(dir);
+}
+
 // -def on its own goes through properties_calculation: the spherical density must be computed
 // for it too, otherwise the "deformation" cube is a copy of rho (it was, until 20 Sep 2026)
 TEST(PropertiesDriverTests, StaticDeformationAloneSubtractsTheSphericalAtoms)

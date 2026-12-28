@@ -263,8 +263,6 @@ void properties_calculation(options &opt)
 	if (p.rho || p.lap || p.eli || p.elf || p.rdg || p.esp || p.def || p.hdef || p.hirsh || p.integral_accuracy != -1 || (p.esp_isosurface > 0 && opt.cif == "")) {
 		if (ml && opt.cif == "" && (ml->n_atoms() >= macromol::CELL_THRESHOLD || tuning("NOS_MACROMOL_CELLS"))) macromol::Calc_Rho_cells(cubes[cube_type::Rho], *ml, opt.properties.radius, log2);
 		else if (ml) Calc_Rho(cubes[cube_type::Rho], *ml, opt.properties.radius, log2, opt.cif != "");
-		//Calc_Prop overwrites Rho with sign(lambda2) rho under -rdg; the time line keeps the log's shape
-		else if (p.rdg && !p.def && !p.hdef && !p.hirsh && p.integral_accuracy == -1) { _time_point t = get_time(); print_time(t, t, log2); }
 		else Calc_Rho(cubes[cube_type::Rho], wavy, opt.properties.radius, log2, opt.cif != "");
 	}
 
@@ -510,6 +508,10 @@ void properties_calculation(options &opt)
 		}
 	}
 
+	//-rdg turns the Rho cube into sign(lambda2)*rho; the density itself goes back in once that is written
+	cube rho;
+	if (opt.properties.rdg)
+		rho = cubes[cube_type::Rho];
 	if (opt.properties.lap || opt.properties.eli || opt.properties.elf || opt.properties.rdg || opt.properties.esp) {
 		if (ml) Calc_Prop(cubes, *ml, opt.properties.radius, log2, opt.no_date, opt.cif != "");
 		else Calc_Prop(cubes, wavy, opt.properties.radius, log2, opt.no_date, opt.cif != "");
@@ -547,10 +549,9 @@ void properties_calculation(options &opt)
 	{
 		cubes[cube_type::Rho].set_path((wavy.get_path().parent_path() / wavy.get_path().stem()).string() + "_signed_rho.cube");
 		cubes[cube_type::Rho].write_file(true);
-		cubes[cube_type::Rho].set_path((wavy.get_path().parent_path() / wavy.get_path().stem()).string() + "_rho.cube");
-		cubes[cube_type::Rho].write_file(true, true);
+		cubes[cube_type::Rho] = rho;
 	}
-	else if (opt.properties.rho || opt.properties.lap || opt.properties.eli || opt.properties.elf || opt.properties.esp)
+	if (opt.properties.rdg || opt.properties.rho || opt.properties.lap || opt.properties.eli || opt.properties.elf || opt.properties.esp || opt.properties.def)
 		cubes[cube_type::Rho].write_file(true);
 	if (opt.properties.rdg)
 		cubes[cube_type::RDG].write_file(true);
@@ -563,10 +564,7 @@ void properties_calculation(options &opt)
 	if (opt.properties.s_rho)
 		cubes[cube_type::Spin_Density].write_file(true);
 	if (opt.properties.def)
-	{
 		cubes[cube_type::DEF].write_file(true);
-		cubes[cube_type::Rho].write_file(true);
-	}
 	if (opt.properties.hirsh)
 		cubes[cube_type::Hirsh].write_file(true);
 
