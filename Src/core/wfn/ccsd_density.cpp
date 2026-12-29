@@ -314,6 +314,7 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 		//early iterations with K in single precision and Vxc on the coarsest grid; the last ones, and so the density, are those of the full settings
 		if (task == "energy" && !corr && !ci && !td) {
 			in.options.ri_mixed_precision = true;
+			in.options.ri_occ_k_from = 1000;
 			in.options.xc_coarse_level = 1;
 			in.options.xc_grid_final = 1e-5;
 		}
