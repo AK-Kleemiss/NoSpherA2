@@ -47,7 +47,8 @@ static std::map<std::string, std::string> read_toml(const std::filesystem::path&
 		const size_t eq = line.find('=');
 		err_checkf(eq != std::string::npos, "-occ: " + file.string() + ": no 'key = value' in the line '" + line + "'", log);
 		std::string value = trim(line.substr(eq + 1));
-		if (value.size() > 1 && value.front() == '[' && value.back() == ']') value = trim(value.substr(1, value.size() - 2));  //Olex2 writes output = ["fchk"]
+		//a one-element array is its element: Olex2 writes output = ["fchk"], the only form occ reads
+		if (value.size() > 1 && value.front() == '[' && value.back() == ']') value = trim(value.substr(1, value.size() - 2));
 		if (value.size() > 1 && value.front() == '"' && value.back() == '"') value = value.substr(1, value.size() - 2);
 		keys[table + trim(line.substr(0, eq))] = value;
 	}
@@ -394,7 +395,9 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 		//start the SCF instead of the SAD guess. Correlated, CI and TD outputs hold natural orbitals: not used.
 		//DIIS alone converges from orbitals this close; DUSK's default, TRAH at once, costs a DFT response per step
 		dusk::Result r;
-		const std::filesystem::path previous = stem.string() + ".owf.fchk";
+		//next to the toml, else in the cwd, where Olex2 keeps it once it has moved Wfn_job to a backup
+		std::filesystem::path previous = stem.string() + ".owf.fchk";
+		if (!std::filesystem::exists(previous)) previous = toml.stem().string() + ".owf.fchk";
 		const int nel = scf.molecule().nelectrons(), nalpha = (nel + mult - 1) / 2, nbeta = nel - nalpha;  //ECP cores taken out
 		if (!corr && !ci && !td && !optimise && guess != "sad" && fchk_fits_guess(previous, dusk_bite_basis(in), nalpha, nbeta, ivec(in.atomic_numbers.begin(), in.atomic_numbers.end()))) {
 			const dusk::Wavefunction w = dusk_guess_from_fchk(previous, dusk_bite_basis(in));
