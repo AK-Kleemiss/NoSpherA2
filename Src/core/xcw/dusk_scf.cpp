@@ -179,6 +179,7 @@ bool dusk_solver::run(const double lambda, dusk::Wavefunction& wfn, const bool u
 	writer_->log << "dusk: E " << std::fixed << std::setprecision(10) << E << " Eh, lambda criterion " << r.components.at("perturbation")
 		<< ", criterion " << xcw->fit.criterion << ", " << xcw->evaluations - evaluations << " perturbation evaluations, "
 		<< r.fock_builds << " Fock builds, " << r.response_builds << " response builds";
+	if (r.response_builds_df) writer_->log << " (" << r.response_builds_df << " density-fitted)";
 	if (!std::isnan(r.lowest_hessian_eigenvalue)) writer_->log << ", lowest Hessian eigenvalue " << std::scientific << r.lowest_hessian_eigenvalue;
 	writer_->log << std::defaultfloat << std::endl;
 	if (r.noise_floor_limited)

@@ -768,7 +768,7 @@ bool free_fchk(std::ostream &file, const std::filesystem::path &fchk_name, const
 		elcount -= wave.get_charge();
 		for (int i = 0; i < wave.get_ncen(); i++)
 		{
-				elcount += wave.get_atom_charge(i);
+				elcount += wave.get_atom_charge(i) - wave.get_atom_ECP_electrons(i);
 		}
 		int alpha_els = 0, beta_els = 0, temp_els = elcount;
 		while (temp_els > 1)
@@ -779,6 +779,8 @@ bool free_fchk(std::ostream &file, const std::filesystem::path &fchk_name, const
 		}
 		alpha_els += temp_els;
 		int diff = wave.get_multi() - 1;
+		err_checkf(diff >= 0 && diff <= elcount && (elcount - diff) % 2 == 0, "A multiplicity of " + std::to_string(wave.get_multi()) + " does not go with "
+			+ std::to_string(elcount) + " electrons (without ECP cores); check -mult and -charge", file);
 		while (alpha_els - beta_els != diff)
 		{
 				alpha_els++;
@@ -814,6 +816,9 @@ bool free_fchk(std::ostream &file, const std::filesystem::path &fchk_name, const
 		{
 				err_checkf(false, "# of loaded > # atoms\nSorry, this should not happen... aborting!!!", file);
 		}
+		for (int a = 0; a < wave.get_ncen(); a++)
+				for (int s = 0; s < wave.get_atom_shell_count(a); s++)
+						err_checkf(wave.get_shell_type(a, s) <= 5, "-fchk writes shells up to g only, and atom " + std::to_string(a + 1) + " has an h or higher one", file);
 		// wave.set_modified();
 		vec CMO;
 		vec CMO_beta;
@@ -1014,14 +1019,9 @@ bool free_fchk(std::ostream &file, const std::filesystem::path &fchk_name, const
 																 << " Contraction coefficient after:  " << factor * wave.get_atom_basis_set_coefficient(a, i) << "\n";
 												}
 												basis_coefficients[a][i] *= factor;
-												for (int l = 0; l < 3; l++)
-														norm_const.emplace_back(basis_coefficients[a][i]);
-												for (int l = 0; l < 6; l++)
-														norm_const.emplace_back(sqrt(7) * basis_coefficients[a][i]);
-												for (int l = 0; l < 3; l++)
-														norm_const.emplace_back(sqrt(35) * basis_coefficients[a][i]);
-												for (int l = 0; l < 3; l++)
-														norm_const.emplace_back(sqrt(105) * basis_coefficients[a][i]);
+												//zzzz yzzz yyzz yyyz yyyy xzzz xyzz xyyz xyyy xxzz xxyz xxyy xxxz xxxy xxxx
+												for (const double n : { 1.0, 7.0, 35.0 / 3, 7.0, 1.0, 7.0, 35.0, 35.0, 7.0, 35.0 / 3, 35.0, 35.0 / 3, 7.0, 7.0, 1.0 })
+														norm_const.emplace_back(sqrt(n) * basis_coefficients[a][i]);
 										}
 										break;
 								}
@@ -1378,7 +1378,7 @@ bool free_fchk(std::ostream &file, const std::filesystem::path &fchk_name, const
 				fchk << "Nuclear charges                            R   N=" << setw(12) << wave.get_ncen() << "\n";
 				for (int i = 0; i < wave.get_ncen(); i++)
 				{
-						fchk << uppercase << scientific << setw(16) << setprecision(8) << static_cast<double>(wave.get_atom_charge(i));
+						fchk << uppercase << scientific << setw(16) << setprecision(8) << static_cast<double>(wave.get_atom_charge(i) - wave.get_atom_ECP_electrons(i));
 						if (((i + 1) % 5 == 0 && i != 0) || i == wave.get_ncen() - 1)
 								fchk << "\n";
 				}
@@ -1407,6 +1407,17 @@ bool free_fchk(std::ostream &file, const std::filesystem::path &fchk_name, const
 						fchk << uppercase << scientific << setw(16) << setprecision(8) << wave.get_atom_real_mass(i);
 						if (((i + 1) % 5 == 0 && i != 0) || i == wave.get_ncen() - 1)
 								fchk << "\n";
+				}
+				//the core electrons of each ECP, which "Nuclear charges" leaves out, as in Gaussian's files
+				if (wave.get_nr_ECP_electrons() > 0)
+				{
+						fchk << "ECP-RNFroz                                 R   N=" << setw(12) << wave.get_ncen() << "\n";
+						for (int i = 0; i < wave.get_ncen(); i++)
+						{
+								fchk << uppercase << scientific << setw(16) << setprecision(8) << static_cast<double>(wave.get_atom_ECP_electrons(i));
+								if (((i + 1) % 5 == 0 && i != 0) || i == wave.get_ncen() - 1)
+										fchk << "\n";
+						}
 				}
 
 				unsigned int n_contracted_shells = 0;

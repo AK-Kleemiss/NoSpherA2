@@ -16,6 +16,12 @@ dusk::BasisInput dusk_orbital_basis(const std::string& name, const ivec& Z, std:
 dusk::Input dusk_input(const ivec& Z, const std::vector<d3>& pos, const int charge, const int mult, const BasisSet& orbital);
 //The basis dusk runs on for in: spherical, Normalization::Unit, atom by atom, m = -l..l, p as y z x
 bite::Basis dusk_bite_basis(const dusk::Input& in);
+//The fitting set `name` for the atoms Z at pos: a copy, since the library's set is shared and AutoAux adds the elements it lacks (U in def2-universal-jkfit)
+std::shared_ptr<BasisSet> fitting_set(const std::string& name, const ivec& Z, const std::vector<d3>& pos, const BasisSet& orbital);
+//What the two-electron integrals of in need in memory or on disk, the -mem that takes and the rough time of a Fock build for every way
+//to keep them, then the way this run takes. df: the name of in's aux_basis, empty without one. The times come from a short pilot
+//build on this machine, so constants::hide_timings (-no_date) leaves the table out
+void integral_cost_table(const dusk::Input& in, const std::string& df, const BasisSet& orbital, const bool xcw, std::ostream& log);
 //The orbitals of r on the atoms and basis of in as a WFN of origin XCW_fit: primitives, MOs (occupied and virtual), DM,
 //the spherical coefficients (MO_sph) and the energy without the perturbation; occupations per spin and MO replace the aufbau
 //ones (natural orbitals of a correlated density)

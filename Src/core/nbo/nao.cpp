@@ -161,6 +161,10 @@ static_assert(ecp_removed_shells(65, 54, 0) == 4 && ecp_removed_shells(65, 54, 1
 
 std::vector<NAOBasisFunction> spherical_ao_map(const WFN &wavy)
 {
+	err_checkf(wavy.get_nr_basis_set_loaded() == wavy.get_ncen(),
+			   "NAO/NPA needs the contracted basis set; a primitive-only source (.wfn/.wfx) does not carry one. "
+			   "Use the .gbw, .fchk or .molden of the same calculation.",
+			   std::cout);
 	err_checkf(!wavy.get_d_f_switch(),
 			   "NAO/NPA needs a spherical basis; this wavefunction carries Cartesian d/f shells. "
 			   "Convert through a spherical .gbw/.molden of the same calculation.",
@@ -581,7 +585,7 @@ NPAResult natural_population_analysis(const WFN &wavy)
 	const dMatrix2 P = wavy.get_dm();
 	err_checkf(P.extent(0) == ao.size(),
 			   "NAO/NPA: this wavefunction carries no density matrix over the contracted basis "
-			   "(a .wfn/.wfx holds primitives only) - use the .gbw, .fchk or .molden of the same run.",
+			   "- use the .gbw, .fchk or .molden of the same run.",
 			   std::cout);
 
 	NPAResult res;

@@ -810,7 +810,7 @@ namespace
 		EXPECT_EQ(cart.get_ncen(), 1);
 		EXPECT_EQ(cart.get_nex(), 2);
 		EXPECT_EQ(cart.get_nmo(), 1);
-		EXPECT_TRUE(cart.get_d_f_switch());
+		EXPECT_FALSE(cart.get_d_f_switch()) << "s shells are spherical without the flags too";
 		EXPECT_FALSE(sph.get_d_f_switch());
 		EXPECT_FALSE(cart.get_is_unrestricted());
 		EXPECT_NEAR(cart.get_MO_coef(0, 0), 0.6, 1e-12);
@@ -823,7 +823,7 @@ namespace
 		}
 	}
 
-	//the F2 molden without spherical flags takes the cartesian shell path: 2 x (4 s + 4 p x 3) = 32 primitives, 8
+	//the F2 molden without spherical flags is as spherical as one with them, holding s and p only: 2 x (4 s + 4 p x 3) = 32 primitives, 8
 	//restricted MOs of a valence-only (7 electrons per F) basis and a density that is mirror symmetric about the bond
 	//midpoint; the file's contraction coefficients carry the primitive norms (both contractions integrate to one by
 	//hand), so the eight MOs must be orthonormal under the analytic primitive overlap, which a consistent sign flip
@@ -840,7 +840,7 @@ namespace
 		EXPECT_EQ(w.get_nex(), 32);
 		EXPECT_EQ(w.get_nmo(), 8);
 		EXPECT_FALSE(w.get_is_unrestricted());
-		EXPECT_TRUE(w.get_d_f_switch());
+		EXPECT_FALSE(w.get_d_f_switch());
 		EXPECT_NEAR(w.get_atom_coordinate(1, 0), 2.8345891869307, 1e-9);
 		const double mid = 0.5 * w.get_atom_coordinate(1, 0);
 		for (const double d : { 0.3, 0.9, 1.6 })
