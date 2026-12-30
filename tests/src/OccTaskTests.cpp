@@ -281,6 +281,17 @@ TEST(OccTaskTests, SolventFrequenciesGoByDifferences)
 	std::filesystem::remove_all(tmp_dir());
 }
 
+//the form Olex2 writes: output as a list, and the wavefunction beside the input, not in the working directory
+TEST(OccTaskTests, OutputListAndPlace)
+{
+	const run r = occ(toml("listed", "hf", "sto-3g", "output = [\"fchk\"]\n"));
+	const std::filesystem::path f = tmp_dir() / "listed.owf.fchk";
+	ASSERT_TRUE(std::filesystem::exists(f)) << r.log;
+	EXPECT_FALSE(std::filesystem::exists("listed.owf.fchk"));
+	EXPECT_NEAR(WFN(f).get_total_energy(), r.wfn.get_total_energy(), 1e-6);
+	std::filesystem::remove_all(tmp_dir());
+}
+
 //with a df-basis the exchange is COSX unless jk says otherwise; "ri" and "exact" give their own energies
 TEST(OccTaskTests, CosxIsTheDefaultWithAFittingBasis)
 {
