@@ -17,6 +17,7 @@ namespace
 	constexpr double MAX_STEP = 0.1;     //bohr per electron and iteration: a maximisation stays in its basin
 	constexpr double AT_NUCLEUS = 0.15;  //bohr
 	constexpr double SAME = 0.05, SAME_PHI = 0.01; //one maximum reached twice
+	constexpr double ROUNDING = 1e-3; //of a maximum, in bond lengths
 
 	double dist(const double* a, const double* b)
 	{
@@ -632,7 +633,8 @@ namespace pda
 				if (i < core) { out[e].kind = site::core; continue; }
 				//hydrogen has no lone pair; any other electron is in the bond with the shortest detour, if it lies between
 				//the planes through both nuclei: bent bonds do, a lone pair looks away
-				double best = 1e300;
+				//as close to a second bond as to the best one (the unpaired electron of planar CH3) it is in neither
+				double best = 1e300, second = 1e300;
 				for (int b = 0; b < (int)bonds.size(); b++)
 				{
 					const d3 A = at(bonds[b][0]), B = at(bonds[b][1]);
@@ -644,8 +646,11 @@ namespace pda
 					}
 					const double ra = dist(R + 3 * e, A.data()), rb = dist(R + 3 * e, B.data());
 					const double along = (ra * ra - rb * rb + l * l) / (2.0 * l * l), detour = (ra + rb) / l;
-					if (along > 0.0 && along < 1.0 && detour < 1.5 && detour < best) { best = detour; out[e] = { site::shared, bonds[b][ra <= rb ? 0 : 1], b }; }
+					if (along <= ROUNDING || along >= 1.0 - ROUNDING || detour >= 1.5) continue;
+					second = std::min(second, std::max(best, detour));
+					if (detour < best) { best = detour; out[e] = { site::shared, bonds[b][ra <= rb ? 0 : 1], b }; }
 				}
+				if (second < 1e300 && second - best < ROUNDING) out[e] = { site::lone, a };
 			}
 		}
 		return out;
