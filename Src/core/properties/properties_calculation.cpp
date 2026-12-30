@@ -617,6 +617,8 @@ void properties_calculation(options &opt)
 		else colour_by_ESP(triangles, wavy, log2);
 		_time_point t3 = get_time();
 		writeColourObj(esp_stem + ".obj", triangles);
+		std::error_code ec; // a reader may still hold the flag open
+		std::filesystem::remove(esp_stem + "_shape.obj.stage1", ec);
 		_time_point t4 = get_time();
 		log2 << "shape mesh " << get_msec(t1, t2) << " ms, ESP on the faces " << get_msec(t2, t3)
 			 << " ms, coloured mesh " << get_msec(t3, t4) << " ms" << endl;

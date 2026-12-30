@@ -266,7 +266,7 @@ std::vector<help_item>& help_items()
 	{T_experimental, "", "-test_RI", "-RI_WFN_DIFF", "RI fitting diagnostics (after -wfn and\n" "-ri_fit)."},
 	{T_experimental, "", "-wfn_cif", "", "Write a CIF from the wavefunction."},
 	{T_experimental, "", "-lukas_test", "", "SALTED density diagnostic."},
-	{T_experimental, "", "-calc_dens_1D", "[atom1 atom2 points padding]", "\n" "One-dimensional density between atoms."},
+	{T_experimental, "", "-calc_dens_1D", "[atom1 atom2 points padding]", "\n" "One-dimensional density between atoms.\n" "The line goes on past each atom by\n" "padding, in bohr (default 2.0)."},
 	{T_experimental, "", "-spherical_harmonic", "-spherical_atoms", "\n" "Internal spherical-atom diagnostics."},
 	{T_experimental, "", "-test", "", "Enable test mode."},
 	{T_experimental, "", "", "", ""},

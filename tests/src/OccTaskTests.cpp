@@ -14,6 +14,7 @@
 #include <dusk/scf.hpp>
 #undef I
 
+#include <atomic>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -21,6 +22,7 @@
 #include <iostream>
 #include <sstream>
 #include <string>
+#include <thread>
 
 namespace
 {
@@ -397,4 +399,21 @@ TEST(OccTaskDeathTest, RefusedCombinations)
 	refused(toml("cosx_opt", "hf", "sto-3g", "task = \"opt\"\njk = \"cosx\"\ncosx_grid = 1\n"), "needs cosx_grid >= 2");
 	refused(toml("cosx_hess", "hf", "sto-3g", "task = \"freq\"\njk = \"cosx\"\nfreq_method = \"analytic\"\n"), "has no analytic Hessian");
 	std::filesystem::remove_all(tmp_dir());
+}
+
+//The SCF log can be followed: an iteration is in the file before the last one is done
+TEST(OccTaskTests, IterationsReachTheLogWhileTheScfRuns)
+{
+	const std::filesystem::path f = toml("follow", "pbe0", "def2-tzvp", ""), s = tmp_dir() / "follow_scf.log";
+	std::filesystem::remove(s);
+	std::atomic<bool> done = false;
+	std::thread scf([&] { std::ostringstream log; wavefunction_from_toml(f, 0, s, log); done = true; });
+	bool seen = false;
+	while (!done && !seen) {
+		const std::string text = read_text(s);
+		seen = text.find("\n   2 ") != std::string::npos && text.find("converged") == std::string::npos;
+		std::this_thread::sleep_for(std::chrono::milliseconds(2));
+	}
+	scf.join();
+	EXPECT_TRUE(seen) << read_text(s);
 }

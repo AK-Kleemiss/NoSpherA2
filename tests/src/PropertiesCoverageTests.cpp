@@ -616,6 +616,7 @@ TEST(PropertiesCoverageDriverTests, PropertiesCalculationSpinMosFukuiAndIsosurfa
 								  "h2u_fukui_plus.cube", "h2u_fukui_minus.cube", "h2u_fukui_zero.cube", "h2u_dual_descriptor.cube",
 								  "h2u_fukui.dat", "h2u_rho_esp.obj" })
 			EXPECT_TRUE(std::filesystem::exists(dir / name)) << name;
+		EXPECT_FALSE(std::filesystem::exists(dir / "h2u_rho_esp_shape.obj.stage1"));
 		std::ostringstream sink;
 		WFN dummy(e_origin::NOT_YET_DEFINED);
 		const cube spin(dir / "h2u_s_rho.cube", true, dummy, sink);
@@ -1244,6 +1245,79 @@ TEST(PropertiesCoverageAppTests, DensityDifferenceOfAWavefunctionWithItself)
 					checked++;
 				}
 		EXPECT_GT(checked, 50);
+	}
+	std::filesystem::remove_all(dir);
+}
+
+//two wavefunctions of one file name keep both densities: the second cube is <stem>_2_rho.cube
+TEST(PropertiesCoverageAppTests, DensityDifferenceOfEqualFileNamesKeepsBothCubes)
+{
+	ScopedGlobals guard;
+	const std::filesystem::path dir = temp_dir("app_density_difference_names");
+	{
+		ScopedCwd cwd(dir);
+		const H2Model one(1.0, 1.0), two(1.6, 1.0);
+		std::filesystem::create_directories(dir / "A");
+		std::filesystem::create_directories(dir / "B");
+		one.wavy.write_wfn(dir / "A" / "h2.wfn", false, false);
+		two.wavy.write_wfn(dir / "B" / "h2.wfn", false, false);
+		testing::internal::CaptureStdout();
+		const int rc = run_nos({ "-wfn", "A/h2.wfn", "-density_difference", "B/h2.wfn", "-no_date", "-resolution", "0.3", "-radius", "1.5", "-out", "h2.log" });
+		capture_end();
+		EXPECT_EQ(rc, 0);
+		std::ostringstream sink;
+		WFN a(e_origin::NOT_YET_DEFINED), b(e_origin::NOT_YET_DEFINED), c(e_origin::NOT_YET_DEFINED);
+		ASSERT_TRUE(std::filesystem::exists(dir / "h2_2_rho.cube"));
+		const cube first(dir / "h2_rho.cube", true, a, sink), second(dir / "h2_2_rho.cube", true, b, sink), diff(dir / "h2_diff.cube", true, c, sink);
+		EXPECT_GT(second.max_value(), 1.2 * first.max_value());
+		for (int i = 0; i < diff.get_size(0); i++)
+			EXPECT_NEAR(first.get_value(i, 5, 5) - second.get_value(i, 5, 5), diff.get_value(i, 5, 5), 1e-5);
+	}
+	std::filesystem::remove_all(dir);
+}
+
+//the flag that tells a watching program the mesh is readable goes with the end of the run
+TEST(PropertiesCoverageAppTests, HirshfeldSurfaceLeavesNoStageFlag)
+{
+	ScopedGlobals guard;
+	const std::filesystem::path src = nos_test_repo_root() / "tests" / "isosurface", dir = temp_dir("app_hirshfeld_surface");
+	{
+		ScopedCwd cwd(dir);
+		for (const char *name : { "asu.xyz", "pack.xyz" })
+			std::filesystem::copy_file(src / name, dir / name);
+		testing::internal::CaptureStdout();
+		const int rc = run_nos({ "-hirshfeld_surface", "asu.xyz", "pack.xyz", "-no_date", "-resolution", "1.0", "-out", "hs.log" });
+		capture_end();
+		EXPECT_EQ(rc, 0);
+		EXPECT_TRUE(std::filesystem::exists(dir / "Hirshfeld_surface_i.obj"));
+		EXPECT_FALSE(std::filesystem::exists(dir / "Hirshfeld_surface_i.obj.stage1"));
+	}
+	std::filesystem::remove_all(dir);
+}
+
+//-calc_dens_1D: the padding is in bohr, in the log as on the line
+TEST(PropertiesCoverageAppTests, DensityLinePaddingIsInBohr)
+{
+	ScopedGlobals guard;
+	const std::filesystem::path src = nos_test_repo_root() / "tests" / "TFVC" / "water.gbw", dir = temp_dir("app_density_line");
+	{
+		ScopedCwd cwd(dir);
+		std::filesystem::copy_file(src, dir / "water.gbw");
+		testing::internal::CaptureStdout();
+		const int rc = run_nos({ "-no_date", "-out", "line.log", "-wfn", "water.gbw", "-ri_fit", "def2-universal-jkfit", "-calc_dens_1D", "0", "1", "11", "1.5" });
+		const std::string text = capture_end();
+		EXPECT_EQ(rc, 0);
+		EXPECT_NE((text + read_file(dir / "line.log")).find("and 1.500000 bohr padding"), std::string::npos) << text;
+		const WFN w(dir / "water.gbw");
+		std::filesystem::path file;
+		for (const auto &f : std::filesystem::directory_iterator(dir))
+			if (f.path().filename().string().rfind("WFN_density_", 0) == 0) file = f.path();
+		ASSERT_FALSE(file.empty());
+		std::ifstream in(file);
+		std::string line;
+		double x = NAN, y = NAN, z = NAN;
+		while (std::getline(in, line) && !(std::istringstream(line) >> x >> y >> z));
+		EXPECT_NEAR(std::hypot(x - w.get_atom_coordinate(0, 0), y - w.get_atom_coordinate(0, 1), z - w.get_atom_coordinate(0, 2)), 1.5, 2e-3); //printed with three decimals
 	}
 	std::filesystem::remove_all(dir);
 }

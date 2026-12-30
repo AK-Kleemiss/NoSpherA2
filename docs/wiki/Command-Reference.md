@@ -268,7 +268,7 @@ is a separate flag and several can be written in one run.
 | `-lol [wfn]` | 0-1 | off | Localized orbital locator t / (1 + t), t = D0 / G with D0 = 3/10 (3 pi^2)^(2/3) rho^(5/3), `<stem>_lol.cube`; 0.5 is the uniform electron gas, 0 where there is no density. Closed-shell formula on the total density: for an open-shell wavefunction this is not the spin-resolved LOL. |
 | `-esp [wfn]` | 0-1 | off | Electrostatic potential. |
 | `-rdg [wfn]` | 0-1 | off | Reduced density gradient (NCI). |
-| `-def [wfn]` | 0-1 | off | Static deformation density. Also `-DEF`. |
+| `-def [wfn]` | 0-1 | off | Static deformation density. Also `-DEF`. With ECPs the free atoms (here and in `-HDEF`) are counted without the core electrons. |
 | `-HDEF [wfn]` | 0-1 | off | Hirshfeld deformation density. Also `-hdef`. |
 | `-MO <n>\|all` | 1 | | One molecular orbital, or every one. Repeat for several. |
 | `-ibo_cube <list>` | 1 | | Runs `-ibo` and writes `<wfn>_IBO_<n>.cube` for the IBOs in `<list>`: the numbers `-ibo` prints, `all`, or `C2:C3` (every bond-like IBO between atoms 2 and 3, labels 1-based, element optional), comma-separated, e.g. `6,C2:C3`. Same grid as `-MO`. |
@@ -280,13 +280,13 @@ is a separate flag and several can be written in one run.
 | `-cubeb` | 0 | off | Write cubes in the binary `.cubeb` format. |
 | `-cube <file>` | 1 | | Read a density cube instead of computing one. Also `-cube_density`. |
 | `-rho_cube [wfn]` | 0-1 | | Density cube for `<wfn>` or `-wfn` and nothing else. Set `-radius`/`-resolution` **before** this flag. One-shot. |
-| `-density_difference <wfn2>` | 1 | | Subtract the density of a second wavefunction from the first. |
+| `-density_difference <wfn2>` | 1 | | Subtract the density of a second wavefunction from the first. Writes `<stem1>_rho.cube`, `<stem2>_rho.cube` (`<stem2>_2_rho.cube` if both files have the same name) and `<stem2>_diff.cube`. |
 | `-atom_dens <wfn> [alpha_MOs] [beta_MOs]` | 1-3 | | Spherically averaged atomic density; MO lists are comma-separated. One-shot. |
 | `-atom_dens_diff <wfn1> <wfn2>` | 2 | | Difference of two spherically averaged densities. One-shot. |
 | `-spherical_aver_fukui <wfn1> <wfn2>` | 2 | | Radial Fukui profile to `fukui_averaged_density_wfn.dat`. |
 | `-spherical_aver_hirsh <...>` | | | Radial Hirshfeld-weight profile. |
 | `-rho_at_points <points>` | 1 | | Density at explicit points; the file holds a count then `x y z` per line **in bohr**, output goes to `<points>.rho`. Needs `-wfn` first. One-shot. |
-| `-calc_dens_1D [a1] [a2] [n] [pad]` | 0-4 | `0 1 1000 2.0` | Density along the line between two atoms. Needs `-wfn` and `-ri_fit` first. One-shot. |
+| `-calc_dens_1D [a1] [a2] [n] [pad]` | 0-4 | `0 1 1000 2.0` | Density along the line between two atoms, which goes on past each of them by `pad` bohr (the points in the files are in bohr too). Needs `-wfn` and `-ri_fit` first. One-shot. |
 | `-dipole_moments` | 0 | | Dipole moments of the wavefunction. One-shot, output goes to the log. |
 | `-polarizabilities <7 wfn files>` | 7 | | Polarisability from seven finite-field wavefunctions. |
 | `-e_field <F>` | 1 | `0.005` | Field strength used by the finite-field jobs. |
