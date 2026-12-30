@@ -768,7 +768,7 @@ bool free_fchk(std::ostream &file, const std::filesystem::path &fchk_name, const
 		elcount -= wave.get_charge();
 		for (int i = 0; i < wave.get_ncen(); i++)
 		{
-				elcount += wave.get_atom_charge(i);
+				elcount += wave.get_atom_charge(i) - wave.get_atom_ECP_electrons(i);
 		}
 		int alpha_els = 0, beta_els = 0, temp_els = elcount;
 		while (temp_els > 1)
@@ -1378,7 +1378,7 @@ bool free_fchk(std::ostream &file, const std::filesystem::path &fchk_name, const
 				fchk << "Nuclear charges                            R   N=" << setw(12) << wave.get_ncen() << "\n";
 				for (int i = 0; i < wave.get_ncen(); i++)
 				{
-						fchk << uppercase << scientific << setw(16) << setprecision(8) << static_cast<double>(wave.get_atom_charge(i));
+						fchk << uppercase << scientific << setw(16) << setprecision(8) << static_cast<double>(wave.get_atom_charge(i) - wave.get_atom_ECP_electrons(i));
 						if (((i + 1) % 5 == 0 && i != 0) || i == wave.get_ncen() - 1)
 								fchk << "\n";
 				}
@@ -1407,6 +1407,17 @@ bool free_fchk(std::ostream &file, const std::filesystem::path &fchk_name, const
 						fchk << uppercase << scientific << setw(16) << setprecision(8) << wave.get_atom_real_mass(i);
 						if (((i + 1) % 5 == 0 && i != 0) || i == wave.get_ncen() - 1)
 								fchk << "\n";
+				}
+				//the core electrons of each ECP, which "Nuclear charges" leaves out, as in Gaussian's files
+				if (wave.get_nr_ECP_electrons() > 0)
+				{
+						fchk << "ECP-RNFroz                                 R   N=" << setw(12) << wave.get_ncen() << "\n";
+						for (int i = 0; i < wave.get_ncen(); i++)
+						{
+								fchk << uppercase << scientific << setw(16) << setprecision(8) << static_cast<double>(wave.get_atom_ECP_electrons(i));
+								if (((i + 1) % 5 == 0 && i != 0) || i == wave.get_ncen() - 1)
+										fchk << "\n";
+						}
 				}
 
 				unsigned int n_contracted_shells = 0;

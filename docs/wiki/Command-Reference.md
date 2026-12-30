@@ -65,7 +65,7 @@ need the virtuals).
 | `-b <basis>` | 1 | Basis set name, needed when the input file does not carry one (`.ffn`, some `.fchk` paths). |
 | `-d <dir>` | 1 | Directory the basis-set files are looked up in. |
 | `-coef <file> [aux basis...]` | 1+ | Pre-computed density-fitting coefficient file (`.npy`) and the auxiliary basis set(s) it was fitted in, read as `-ri_fit` reads them (`auto_aux` when none is given). With `-ECP N`, or a wavefunction whose reader found ECPs, the coefficients are taken as the fit of the valence density: the table, the charge table and the `.tshb` add the mode-N core alike. |
-| `-fchk <file>` | 1 | Write a Gaussian-format checkpoint file. |
+| `-fchk <file>` | 1 | Write a Gaussian-format checkpoint file. With ECPs, `Charge` is the molecule's charge, `Nuclear charges` leaves out the core electrons and `ECP-RNFroz` holds them, as in Gaussian. |
 | `-wfn_cif` | 0 | Write the basis set and the wavefunction as CIF loops. With `-gbw2wfn` or `-fchk` into `<wfn stem>.cif` beside the input; in a table run into `test.wfn_cif`, which also carries the form-factor table. `-tshb` then writes the table instead (log: `-tshb: the table is written instead, -cif needs the table`). |
 | `-gbw2wfn` | 0 | Convert the `-wfn` wavefunction into `converted.wfn`, `occupied.wfn` and `converted.wfx`. |
 | `-convert_to_47 <wfn>` | 1 + sub-options | Write an NBO `.47` archive from a contracted-basis wavefunction. |
@@ -273,7 +273,7 @@ is a separate flag and several can be written in one run.
 | `-MO <n>\|all` | 1 | | One molecular orbital, or every one. Repeat for several. |
 | `-ibo_cube <list>` | 1 | | Runs `-ibo` and writes `<wfn>_IBO_<n>.cube` for the IBOs in `<list>`: the numbers `-ibo` prints, `all`, or `C2:C3` (every bond-like IBO between atoms 2 and 3, labels 1-based, element optional), comma-separated, e.g. `6,C2:C3`. Same grid as `-MO`. |
 | `-s_rho [wfn]` | 0-1 | off | Spin density. |
-| `-fukui [wfn]` | 0-1 | off | Fukui function. Also `-Fukui`. Needs the virtual orbitals. |
+| `-fukui [wfn]` | 0-1 | off | Fukui function. Also `-Fukui`. Needs the virtual orbitals of an HF or DFT calculation; natural orbitals (fractional occupations) are refused, they have no HOMO and LUMO. |
 | `-esp_isosurface [v]` | 0-1 | `0.002` when bare, else off | ESP mapped onto a density isosurface at value `v`. |
 | `-esp_farfield <r>` | 1 | `0` (exact) | ESP of a fitted density (`-SALTED`/`-ri_fit`), on the `-esp` cube and the `-esp_isosurface` faces: exact shells within `r` bohr of each point, every farther atom as its net point charge. Makes both affordable for macromolecules; the error is the excluded atoms' dipole tails. |
 | `-hirshfeld_surface <asu.xyz> <pack.xyz>` | 2 | | Hirshfeld surface of the asymmetric unit against its packing environment. Writes `.obj` and `Hirshfeld_surface.dat`. |
@@ -292,7 +292,7 @@ is a separate flag and several can be written in one run.
 | `-e_field <F>` | 1 | `0.005` | Field strength used by the finite-field jobs. |
 | `-laplacian_bonds [wfn]` | 0-1 | | Laplacian profiles along each bond of `<wfn>` or `-wfn`. One-shot. |
 | `-laplacian_bond_paths [wfn]` | 0-1 | | `<wfn>` or `-wfn`. rho and Laplacian along the traced QTAIM bond paths (bond critical point uphill to both nuclei), one `<wfn>_bond_path_<a>_<b>.dat` per bond point; logs BPL and GPL. One-shot. |
-| `-fukui_analysis [wfn]` | 0-1 | | Condensed Fukui indices of `<wfn>` or `-wfn`, printed to the console. |
+| `-fukui_analysis [wfn]` | 0-1 | | Condensed Fukui indices of `<wfn>` or `-wfn`, printed to the console. HF or DFT orbitals only, as for `-fukui`. |
 | `-promol_nci <f1.xyz> <f2.xyz> [f3.xyz ...] [rcut1] [rcut2] [rho_max] [rdg_max] [colour_max]` | 2+ | `0.95 0.75 0.5 1.0 0.015` | Intermolecular NCI from promolecular densities of two or more fragments. |
 | `-promol_nci_single_thread` | 0 | off | Serialise the promolecular NCI loop. |
 | `-fractal <cube>` | 1 | | Fractal-dimension analysis of a cube. |

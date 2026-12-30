@@ -464,7 +464,7 @@ public:
 	WFN& operator=(const WFN& right);
 	WFN(WFN&&) = default;
 	WFN& operator=(WFN&&) = default;
-	/** Compute formal charge from atom charges - electron count (ignores stored charge). */
+	/** Compute formal charge from atom charges - ECP cores - electron count (ignores stored charge). */
 	int calculate_charge();
 	/** Same as calculate_charge() with logging. */
 	int calculate_charge(std::ostream& file);

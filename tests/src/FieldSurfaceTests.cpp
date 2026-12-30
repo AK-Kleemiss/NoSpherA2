@@ -147,22 +147,36 @@ namespace NoSpherA2UnitTests
 		EXPECT_EQ(lumo, -1);
 	}
 
-	// Fractional occupations from correlated methods must count as occupied. A
-	// naive "occ == 2.0 means occupied" test would classify a natural orbital
-	// with occupation 1.98 as virtual and put the HOMO in the wrong place.
-	TEST(FukuiTests, FrontierOrbitalsTreatFractionalOccupationAsOccupied)
+	// Natural orbitals have no HOMO: their "energies" are occupations or mean
+	// nothing (water CASCI gave the O 1s core), so the run stops and says why.
+	TEST(FukuiTests, FrontierOrbitalsRefuseFractionalOccupations)
 	{
 		WFN wavy;
 		wavy.push_back_MO(0, 2.0, -10.0);
 		wavy.push_back_MO(1, 1.98, -2.0);
-		wavy.push_back_MO(2, 0.02, -1.0);  // still occupied, so this is the HOMO
-		wavy.push_back_MO(3, 0.0, 0.5);    // genuinely empty -> LUMO
+		wavy.push_back_MO(2, 0.02, -1.0);
+		wavy.push_back_MO(3, 0.0, 0.5);
+
+		int homo = -1, lumo = -1;
+		bool unrestricted = false;
+		EXPECT_EXIT({ find_frontier_orbitals(wavy, homo, lumo, unrestricted); }, ::testing::ExitedWithCode(ERROR_CHECK_EXIT_CODE), ".*");
+	}
+
+	// The occupations of an SCF file may be rounded, and a singly occupied
+	// orbital (ROHF, or one spin of UHF) is an SCF orbital like the others.
+	TEST(FukuiTests, FrontierOrbitalsAcceptRoundedAndSingleOccupations)
+	{
+		WFN wavy;
+		wavy.push_back_MO(0, 1.9995, -10.0);
+		wavy.push_back_MO(1, 1.0004, -2.0);  // HOMO
+		wavy.push_back_MO(2, 0.0004, -1.0);  // rounding, not an electron -> LUMO
+		wavy.push_back_MO(3, 0.0, 0.5);
 
 		int homo = -1, lumo = -1;
 		bool unrestricted = false;
 		EXPECT_TRUE(find_frontier_orbitals(wavy, homo, lumo, unrestricted));
-		EXPECT_EQ(homo, 2);
-		EXPECT_EQ(lumo, 3);
+		EXPECT_EQ(homo, 1);
+		EXPECT_EQ(lumo, 2);
 	}
 
 	//Reference values from the per-point primitive-pair implementation (before 18 Sep 2026) on the 0.2 A cube

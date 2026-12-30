@@ -854,17 +854,26 @@ bool find_frontier_orbitals(
 		}
 	}
 
-	// An occupation of exactly zero marks a virtual orbital. Use a small
-	// threshold so that near-zero natural-orbital occupations from correlated
-	// methods are still treated as occupied rather than virtual.
-	constexpr double occ_threshold = 1.0e-6;
+	// Natural orbitals have no HOMO or LUMO, and their "energies" mean nothing.
+	// The tolerance lets the rounded occupations of an SCF file pass.
+	constexpr double occ_tolerance = 1.0e-3;
+	int fractional = 0;
+	double example = 0.0;
+	for (int i = 0; i < n; i++) {
+		const double occ = wavy.get_MO_occ(i);
+		if (std::abs(occ - std::clamp(std::round(occ), 0.0, 2.0)) > occ_tolerance && fractional++ == 0)
+			example = occ;
+	}
+	err_checkf(fractional == 0, "The Fukui functions need the orbitals of an SCF calculation (HF or DFT): " + std::to_string(fractional)
+		+ " of the " + std::to_string(n) + " orbitals have a fractional occupation (the first one " + std::to_string(example)
+		+ "), as natural orbitals of CASSCF, MP2 or CC do, and these have no HOMO and LUMO.", std::cout);
 
 	double best_occ_energy = 0.0;
 	double best_vir_energy = 0.0;
 	for (int i = 0; i < n; i++) {
 		const double occ = wavy.get_MO_occ(i);
 		const double ener = wavy.get_MO_energy(i);
-		if (occ > occ_threshold) {
+		if (occ > 0.5) {
 			if (homo == -1 || (have_energies ? (ener > best_occ_energy) : (i > homo))) {
 				homo = i;
 				best_occ_energy = ener;
@@ -1183,7 +1192,7 @@ void fukui_analysis(options &opt, std::ostream &log2)
 					continue;
 				const double o = wavy.get_MO_occ(i);
 				const double e = wavy.get_MO_energy(i);
-				if (o > 1.0e-6) {
+				if (o > 0.5) {
 					if (h == -1 || e > he) { h = i; he = e; }
 				}
 				else {

@@ -956,7 +956,7 @@ int WFN::calculate_charge()
 			std::cout << "ERROR: Atomtype misunderstanding!\n";
 			return -1000;
 		}
-		atomic_charges += nr;
+		atomic_charges += nr - get_atom_ECP_electrons(a);
 	}
 	for (int mo = 0; mo < nmo; mo++)
 	{
@@ -977,7 +977,7 @@ int WFN::calculate_charge(std::ostream &file)
 			file << "ERROR: Atomtype misunderstanding!\n";
 			return -1000;
 		}
-		atomic_charges += nr;
+		atomic_charges += nr - get_atom_ECP_electrons(a);
 	}
 	for (int mo = 0; mo < nmo; mo++)
 	{
