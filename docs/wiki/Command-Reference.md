@@ -93,7 +93,7 @@ you are memory-constrained.
 | `-old_tsc` | 0 | off | Write text `.tsc` instead of binary `.tscb`. |
 | `-tshb` | 0 | off | With `-ri_fit` or `-SALTED`, write the fitted densities as `experimental.tshb` (Gaussians times real spherical harmonics, keyed like the table's scatterers, version 4) instead of the table; olex2.refine evaluates them analytically. One file per run: every `-mtc`/`-cmtc` part goes into it (an atom from the first part that has it, as in the table) Thakkar-filled atoms and the atoms of a part without orbitals (an `.xyz`) as Slater records in their fill charge, with the relativistic (heavier than Kr) or beyond-+1 ion differences as fitted Gaussians. With `-do_XCW` each lambda step writes `NA2_<lambda>.tshb` instead of its table: an RI fit of the converged density in the `-ri_fit` basis (AutoAux without it), restrained by `-multipole_moments` if given; it is another partition than the XCW table, R1 1.6e-3 to 3.4e-3 between the two on the P1 test. The table is written instead, with a `-tshb:` line giving the reason, for `-IAM`, a grid partition and `-cif`. |
 | `-tsc_block <n>` | 1 | derived from `-mem` | Reflections per streamed block. `0` means hold the whole table in memory. |
-| `-mem <MB>` | 1 | `1000.0` | Memory budget the block size is derived from. Half of it (else half of the memory the job can have) is DUSK's budget for `-occ`, XCW and EQC; stored integrals, RI tensors and post-HF blocks beyond it are streamed from `dusk-<pid>-<n>.tmp` files in the working directory (deleted afterwards). |
+| `-mem <MB>` | 1 | `1000.0` | Memory budget the block size is derived from. Half of it (else half of the memory the job can have) is DUSK's budget for `-occ`, XCW and EQC; stored integrals, RI tensors and post-HF blocks beyond it are streamed from `dusk-<pid>-<n>.tmp` files in the working directory (deleted afterwards); XCW recomputes integrals beyond it instead. See [what each way costs](#memory-for-the-two-electron-integrals). |
 | `-tsc_labels` | 0 | off | Key the table rows by atom label instead of atom ID. |
 | `-tsc_labels <table> <cif> [out]` | 2-3 | `<table>.labels.tsc` | Rewrite an existing table's IDs into labels using the CIF. One-shot. |
 | `-merge <a.tsc> <b.tsc> ...` | 2+ | | Merge tables into `combined.tscb` (`combined.tsc` with `-old_tsc` before it), matching the reflections by h k l. Only reflections that every table has are written; the output says how many were left out, with an example, and the merge stops when no reflection is common. `0 0 0` is kept only when all tables have it. The order may differ, and a Friedel mate stands in for a missing reflection unless the tables say `AD: TRUE`, which all or none must. The first file wins for an atom in several, with a warning. Given `.tshb` files instead, merges them into `combined.tshb`, the first file winning for an atom in several, as the table merge does; `-merge a.tshb b.tshb -cif x.cif [y.cif ...]` checks the result against every atom of the CIFs, and the header says `COVERAGE: complete` only when every input does and no CIF atom is missing, `partial` otherwise (always without `-cif`). One-shot. |
@@ -121,6 +121,34 @@ and K with RI), `charge`, `multiplicity` (above 1 runs unrestricted), `threads`,
 written as `<stem>.owf.<ext>`), `dft_grid_max_angular` (`302`, picks DUSK's grid level) and `spherical` (`true` only).
 `dft_grid_min_angular` and `dft_grid_radial_precision` are read and ignored; any other key stops the run, and so do ECP
 atoms and `rohf`/`roks`. The iterations go to `NoSpherA2_OCC.log` (`<stem>.log` for a `-mtc` part).
+
+### Memory for the two-electron integrals
+
+`-occ` (in `NoSpherA2.log`) and XCW (in `SCF.log`) print, before the first iteration, what the two-electron
+integrals of this molecule and basis need and how long one Fock build takes for each way to keep them.
+`-no_date` leaves the table out. For a 23-atom molecule in def2-TZVP with `-mem 6000`:
+
+```
+Two-electron integrals of 581 basis functions with 16 threads; 3000 MB for them, half of -mem
+  kept                                           size / MB   -mem / MB   s / build
+  in memory                                          48555       97111        1.35
+  in a file on an NVMe SSD (3 GB/s)                  48555         any          18
+  in a file on a SATA SSD (0.5 GB/s)                 48555         any          98
+  nowhere, recomputed in every build                     0         any          16
+  fitted with def2-universal-jkfit, in memory         1522        4376        0.69
+This run: recomputed.
+```
+
+- **size** is memory for the rows "in memory" and disk space for the files; **-mem** is the smallest value at
+  which that way is taken. Between those values more `-mem` does not make the builds faster. A range-separated
+  hybrid needs a second set of about the same size, which the table does not count.
+- **s / build** times the number of builds (10 to 40 for an SCF, 20 to 40 plus 10 to 100 per further lambda for
+  XCW) is a rough run time. The recomputing time comes from a short test on this machine, the file times from the
+  disk speeds named in the row. Expect a factor of 2 either way.
+- A file only pays off where its row is below the recomputing one. `-occ` measures that itself and
+  recomputes if the disk is slower; XCW recomputes unless `save_eri` names a file.
+- Fitting (`df_basis` for XCW, `df-basis` for `-occ`) changes the total energy by about 1 mEh. If its
+  integrals do not fit, it is much slower than the exact way: raise `-mem` to the value shown, or do not fit.
 
 ### Correlated densities: MP2, MP3, MP4, CCSD, CCSD(T)
 
@@ -502,7 +530,7 @@ The SCF details go to `SCF.log`.
 | `-xcw_excited <root>` | 1 | off | Fit the population p of one excited state (closed-shell RHF only). The RHF at lambda 0 is converged once on DUSK's own J/K builder (the CIS products need non-symmetric exchange, so the device J/K is not used), its CIS (TDA, `dusk::tddft`) root `<root>` (0 the lowest singlet) gives the unrelaxed excited density D_exc, and p in [0, 1] of D(p) = (1 - p) D_0 + p D_exc is fitted to the data by regula falsi on d Criterion / dp; orbitals, both densities and the atoms' shares stay fixed. Prints the root's excitation energy and oscillator strength, then p, E(p) = E_0 + p omega and the fit, and writes `NA2_0000000.*` from the natural orbitals of D(p). The lambdas of the settings file are not used. Not with `-xcw_casci`, `-tfvc`, `-mbis`, `-embis` or `gaussian_halt`. Example: `-xcw_excited 0`. |
 | `-xyz <file>` | 1 | | The grown molecule, for a settings file with `grown`. |
 | `-twin <9 numbers>` | 9 | | Twin laws applied to the reflections, as in [section 2](#2-scattering-factors-and-tsctscb-tables). |
-| `-mem <MB>` | 1 | | When given, caps the (mu nu\|P) that `-xcw_partition ri` holds (beyond it the tensor is contracted directly); without it that is sized from the memory the job can have. Half of it is DUSK's budget for the stored two-electron integrals; beyond it they are streamed from disk (`save_eri`'s file, else a `dusk-*.tmp` file in the working directory). |
+| `-mem <MB>` | 1 | | When given, caps the (mu nu\|P) that `-xcw_partition ri` holds (beyond it the tensor is contracted directly); without it that is sized from the memory the job can have. Half of it is DUSK's budget for the stored two-electron integrals; beyond it they are recomputed in every build, or streamed from `save_eri`'s file. `SCF.log` starts with a [table of what each way costs](#memory-for-the-two-electron-integrals). |
 | `-acc <0..4>` | 1 | `2` | XCW's integration grid and that of each `.tscb`. |
 | `-xcw_int_precision <eps>` | 1 | `1e-10` | Integral screening threshold of the Fock build (DUSK's own default is `1e-12`). |
 | `-scf_backend dusk` | 1 | `dusk` | The SCF of the fit; `dusk` is the only one accepted (occ's is removed), as is the settings keyword `scf_backend`. |
@@ -600,7 +628,7 @@ them override single values.
 | `soscf` | 0 | | Accepted and ignored; SOSCF is on unless `nososcf`. The ladder is Roothaan < DIIS < SOSCF < TRAH: a cold start runs DIIS until the DIIS error is below `3.3e-3`, then SOSCF (quasi-Newton steps on the orbital rotations, L-BFGS); TRAH takes over when SOSCF stalls or raises the target twice, and runs warm starts (the previous lambda step or a `.fchk` restart) from their first iteration. SOSCF and TRAH start from the natural orbitals of the best density of the step, semicanonical in the Fock matrix. |
 | `check_hessian` | 0 | off | Finite-difference check of the Hessian-vector product on the first second-order step, reported in `SCF.log`; enters TRAH once the DIIS error is below `1e-2`. |
 | `df_basis <name>` | 1 | | Density-fit the Fock build with this auxiliary basis, e.g. `def2-universal-jkfit`. |
-| `hessian_df_basis <name>` | 1 | `none` | Density-fit only the second-order (SOSCF/TRAH) Hessian products with this auxiliary basis from the built-in library, e.g. `def2-universal-jkfit`; the Fock build and the converged result stay exact. `none`: exact Hessian products. Redundant with `df_basis`. |
+| `hessian_df_basis <name>` | 1 | automatic | Density-fit only the second-order (SOSCF/TRAH) Hessian products with this auxiliary basis from the built-in library, e.g. `def2-universal-jkfit`; the Fock build and the converged result stay exact. `none`: exact Hessian products. Unset: exact while the two-electron integrals fit the memory; beyond it `def2-universal-jkfit` if its tensor fits, else exact products screened 100 times more loosely than the Fock build. A named basis is dropped, with exact products, when its tensor does not fit. Redundant with `df_basis`. |
 | `scf_backend dusk` | 1 | `dusk` | Accepted for old settings files; `occ` stops the run. |
 | `guess_basis <name>` | 1 | | Start the first lambda from a Hartree-Fock converged in this smaller basis, projected into the orbital basis. |
 | `load_wfn` | 0 | off | Start the first lambda from `NA2_<start>.fchk` of an earlier run. |

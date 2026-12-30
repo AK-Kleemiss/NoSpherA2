@@ -319,6 +319,7 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 		std::ofstream out(scf_log);
 		out << "DUSK SCF of " << toml.string() << ": " << in.options.method << ", " << name << (in.options.jk == dusk::JKMethod::RI ? ", RI with " + df : "") << ", grid level " << in.options.grid_level << "\n";
 		if (!extra.empty()) out << "DUSK options: " << extra.substr(2) << "\n";
+		if (!cosx && BasisSetLibrary::check_basis_set_exists(name, true)) integral_cost_table(in, in.options.jk == dusk::JKMethod::RI ? df : "", *BasisSetLibrary::get_basis_set(name), false, log);
 		std::filesystem::path stem = toml;
 		stem.replace_extension("");
 		const auto xyz_block = [&](const dusk::Molecule& g, const std::string& title) {

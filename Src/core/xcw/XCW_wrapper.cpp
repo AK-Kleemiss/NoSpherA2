@@ -15,6 +15,7 @@
 #include <dusk/tddft.hpp>
 #include <bite/drivers.hpp>
 #include <bite/grid.hpp>
+#include <bite/stored_jk.hpp>
 #include <limits>
 
 XCW_wrapper::XCW_wrapper(options& opt_in) : opt(&opt_in), sf(opt_in) {
@@ -520,26 +521,6 @@ void XCW_wrapper::write_step_results(const dusk::Wavefunction& wfn, const double
 	}
 }
 
-//The fitting set `name` for the atoms Z at pos: a copy, since the library's set is shared and AutoAux adds the elements it lacks (U in def2-universal-jkfit)
-static std::shared_ptr<BasisSet> fitting_set(const std::string& name, const ivec& Z, const std::vector<d3>& pos, const BasisSet& orbital) {
-	std::shared_ptr<BasisSet> aux = std::make_shared<BasisSet>(*BasisSetLibrary::get_basis_set(name));
-	if (!std::all_of(Z.begin(), Z.end(), [&](const int z) { return aux->has_element(z); })) {
-		//gen_auto_aux reads the WFN-file convention, types from 1; the library stores l
-		WFN atoms_wfn(e_origin::NOT_YET_DEFINED);
-		for (int i = 0; i < static_cast<int>(Z.size()); i++) {
-			atoms_wfn.push_back_atom(constants::atnr2letter(Z[i]), pos[i][0], pos[i][1], pos[i][2], Z[i]);
-			const std::span<const SimplePrimitive> p = orbital[Z[i] - 1];
-			for (int k = 0; k < static_cast<int>(p.size()); k++)
-				atoms_wfn.push_back_atom_basis_set(i, p[k].exp, p[k].coefficient, p[k].type + 1, p[k].shell);
-		}
-		gen_missing_basis_auto_aux(atoms_wfn, aux);
-	}
-	if (aux->get_name().find("jkfit") == std::string::npos)
-		std::cout << "WARNING: " << aux->get_name() << " is not a JK-fitting basis; Hartree-Fock exchange is fitted with it all the same. "
-			"def2-universal-jkfit serves the def2 family, cc-pvXz-jkfit the cc-pVXZ family." << std::endl;
-	return aux;
-}
-
 //The atoms (bohr), the orbital basis (and the density fitting basis when one is set) and dusk's SCF
 bite::Basis XCW_wrapper::setup_system() {
 	const options::XCW_settings& xs = opt->xcw_settings;
@@ -568,6 +549,7 @@ bite::Basis XCW_wrapper::setup_system() {
 	//writes it, in bite's format
 	const std::filesystem::path& eri = xs.eri_save_path.empty() ? xs.eri_read_path : xs.eri_save_path;
 	if (!eri.empty()) o.eri_file = eri.string() + ".dusk";
+	else o.spill = dusk::Spill::Never; //reading the integrals back is no faster than recomputing them
 	//NOSPHERA2_DUSK_WARM_TRAH: a warm-started lambda goes straight to the second-order solver; unset keeps dusk's
 	//default (on), =0 starts it under DIIS
 	if (const char* e = tuning("NOSPHERA2_DUSK_WARM_TRAH")) o.warm_start_second_order = std::string(e) != "0";
@@ -578,11 +560,24 @@ bite::Basis XCW_wrapper::setup_system() {
 		in.aux_basis = dusk_basis(*fitting_set(xs.df_basis_name, Z, pos, *sf.orbital_basis), Z);
 		o.jk = dusk::JKMethod::RI;
 	}
-	if (!xs.hessian_df_basis_name.empty()) in.hessian_aux_basis = dusk_basis(*fitting_set(xs.hessian_df_basis_name, Z, pos, *sf.orbital_basis), Z);
+	const bite::Basis ao = dusk_bite_basis(in);
+	std::string hessian_df = xs.hessian_df_basis_name;
+	if (hessian_df.empty() && xs.df_basis_name.empty() && eri.empty()) {
+		bite::ExecOptions e;
+		e.screening.threshold = o.integral_threshold;
+		const double store = bite::StoredJK::bytes_needed(ao, e) / 1048576.0;
+		if (store > o.memory_mb) {
+			hessian_df = "def2-universal-jkfit";
+			o.hessian_threshold = 100.0 * o.integral_threshold;
+			writer.log << "Two-electron integrals (" << static_cast<long long>(store) << " MB) exceed the budget of " << static_cast<long long>(o.memory_mb) <<
+				" MB: recomputed every build; second-order products fitted with " << hessian_df << " if that fits, else screened at " << o.hessian_threshold << std::endl;
+		}
+	}
+	if (!hessian_df.empty() && hessian_df != "none") in.hessian_aux_basis = dusk_basis(*fitting_set(hessian_df, Z, pos, *sf.orbital_basis), Z);
+	integral_cost_table(in, xs.df_basis_name, *sf.orbital_basis, true, writer.log);
 	writer.log << "XCW SCF backend: dusk";
 	if (!eri.empty()) writer.log << "; integral file " << o.eri_file << (xs.df_basis_name.empty() ? "" : " (unused: df_basis fits them)");
 	writer.log << std::endl;
-	const bite::Basis ao = dusk_bite_basis(in);
 	dusk_ = std::make_unique<dusk_solver>(std::move(in), writer, static_cast<SCF_coupling&>(*this));
 	//GPU: J and K from the integrals the device holds when there is one; -tune NOSPHERA2_XCW_GPU_JK=0 keeps dusk's builder
 	const char* gpu_jk = tuning("NOSPHERA2_XCW_GPU_JK");
