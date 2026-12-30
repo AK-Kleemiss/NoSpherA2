@@ -988,12 +988,16 @@ TEST(ScatteringCoverageCubeTests, CubeElectronDiffractionWithGeneratedReflection
 	}
 }
 
-//a NaN structure factor ends the run when the block is built
+//NaN structure factors end the run when the block is built, also with one in every thread's rows
 TEST(ScatteringCoverageBlockTests, NanStructureFactorIsFatal)
 {
 	const cvec2 sf{ cvec{ cdouble(std::nan(""), 0.0) } };
 	const hkl_list hkl{ i3{ 1, 0, 0 } };
 	EXPECT_EXIT({ itsc_block b(sf, svec{ "C1" }, hkl); }, ::testing::ExitedWithCode(ERROR_CHECK_EXIT_CODE), ".*");
+	svec labels;
+	for (int i = 0; i < 64; i++)
+		labels.push_back("C" + std::to_string(i + 1));
+	EXPECT_EXIT({ itsc_block b(cvec2(64, sf[0]), labels, hkl); }, ::testing::ExitedWithCode(ERROR_CHECK_EXIT_CODE), ".*");
 }
 
 //the member prologue is byte for byte the head of the file write_tscb_file produces
@@ -1068,13 +1072,14 @@ TEST(ScatteringCoverageBlockTests, ValidateDimensionsThrowsOnBrokenTables)
 		EXPECT_THROW(short_row.write_tsc_file("a.cif", "a.tsc"), std::runtime_error);
 	}
 	{
-		//a duplicate label is dropped at construction, so the row count no longer matches the scatterers
-		//and scatterer_size() reports 0 for the mismatch
+		//two rows under one label cannot be told apart; a repeated atomID is the same atom and goes with its row
 		const cvec2 twice{ cvec{ cdouble(1.0, 0.0) }, cvec{ cdouble(2.0, 0.0) } };
-		const itsc_block duplicate(twice, svec{ "C1", "C1" }, hkl_list{ i3{ 1, 0, 0 } });
-		EXPECT_EQ(duplicate.get_scatterers().size(), 1u);
-		EXPECT_EQ(duplicate.scatterer_size(), 0u);
-		EXPECT_THROW(duplicate.write_tsc_file("a.cif", "a.tsc"), std::runtime_error);
+		const hkl_list hkl{ i3{ 1, 0, 0 } };
+		EXPECT_THROW(itsc_block(twice, svec{ "C1", "C1" }, hkl), std::runtime_error);
+		const atomID id(0.1, 0.2, 0.3, 0, 6);
+		const itsc_block duplicate(twice, std::vector<atomID>{ id, id }, hkl);
+		EXPECT_EQ(duplicate.scatterer_size(), 1u);
+		EXPECT_EQ(duplicate.get_sf_for_scatterer(0), twice[0]);
 	}
 	EXPECT_FALSE(fs::exists(cwd.dir / "a.tsc") && fs::file_size(cwd.dir / "a.tsc") > 0);
 }

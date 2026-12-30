@@ -108,6 +108,23 @@ TEST(CliRefusal, UnrunnableAnalysisNamesTheAnalysisAndTheOptionItWanted)
 	EXPECT_FALSE(opt.unrunnable_analysis().empty());
 }
 
+//a failed merge leaves an older combined file in place, so the exit code has to tell
+TEST(CliRefusal, FailedMergeIsFatal)
+{
+	for (const std::string flag : { "-merge", "-merge_nocheck" })
+		for (const std::string ext : { ".tsc", ".tscb", ".tshb" })
+			EXPECT_EXIT(parse({flag, "no_such_a" + ext, "no_such_b" + ext}),
+				::testing::ExitedWithCode(ERROR_CHECK_EXIT_CODE), ".*") << flag << ext;
+}
+
+TEST(CliRefusal, MergeWithoutAFileSaysWhatIsWrong)
+{
+	//the message goes to std::cout, the death test reads stderr
+	auto to_stderr = [](const std::vector<std::string>& args) { std::cout.rdbuf(std::cerr.rdbuf()); parse(args); };
+	for (const std::string flag : { "-merge", "-merge_nocheck" })
+		EXPECT_EXIT(to_stderr({ flag }), ::testing::ExitedWithCode(ERROR_CHECK_EXIT_CODE), "needs at least one") << flag;
+}
+
 //one misspelling per analysis family
 TEST(CliRefusal, MisspelledOptionInAnAnalysisFamilyIsFatal)
 {

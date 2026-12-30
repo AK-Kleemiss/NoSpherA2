@@ -200,7 +200,7 @@ static void merge_tshb_args(const pathvec& files, const svec& arguments, const i
 		for (at++; at < argc && arguments[at].find("-") != 0; at++)
 			cifs.push_back(arguments[at]);
 	const std::vector<std::pair<std::string, atomID>> keys = cifs.empty() ? std::vector<std::pair<std::string, atomID>>{} : cif_scatterer_keys(cifs);
-	merge_tshbs(files, "combined.tshb", cifs.empty() ? nullptr : &keys);
+	err_checkf(merge_tshbs(files, "combined.tshb", cifs.empty() ? nullptr : &keys), "Could not merge the .tshb files", std::cout);
 }
 
 std::filesystem::path options::line_wfn(const std::string &flag, const int i)
@@ -766,13 +766,14 @@ bool options::digest_partition_options(const std::string &temp, int &i)
 			filenames.push_back(arguments[i + n]);
 			n++;
 		}
+		err_checkf(!filenames.empty(), temp + " needs at least one .tsc, .tscb or .tshb file", std::cout);
 		//.tshb files carry densities, no reflections: merged by key alone, first wins, as the tables merge their columns
 		const auto n_tshb = std::count_if(filenames.begin(), filenames.end(), [](const std::filesystem::path& f) { return f.extension() == ".tshb"; });
 		err_checkf(n_tshb == 0 || n_tshb == (long)filenames.size(), "-merge takes either tables or .tshb files, not both", std::cout);
 		if (n_tshb > 0)
 			merge_tshb_args(filenames, arguments, argc, i + n);
 		else
-			merge_tscs("combine", filenames, old_tsc);
+			err_checkf(merge_tscs("combine", filenames, old_tsc), "Could not merge the tables", std::cout);
 		finished = true; return true;
 	}
 	else if (temp == "-merge_nocheck")
@@ -784,13 +785,14 @@ bool options::digest_partition_options(const std::string &temp, int &i)
 			filenames.push_back(arguments[i + n]);
 			n++;
 		}
+		err_checkf(!filenames.empty(), temp + " needs at least one .tsc, .tscb or .tshb file", std::cout);
 		//.tshb files carry densities, no reflections: merged by key alone, first wins, as the tables merge their columns
 		const auto n_tshb = std::count_if(filenames.begin(), filenames.end(), [](const std::filesystem::path& f) { return f.extension() == ".tshb"; });
 		err_checkf(n_tshb == 0 || n_tshb == (long)filenames.size(), "-merge takes either tables or .tshb files, not both", std::cout);
 		if (n_tshb > 0)
 			merge_tshb_args(filenames, arguments, argc, i + n);
 		else
-			merge_tscs_without_checks("combine", filenames, old_tsc);
+			err_checkf(merge_tscs_without_checks("combine", filenames, old_tsc), "Could not merge the tables", std::cout);
 		finished = true; return true;
 	}
 	else if (temp == "-salted_fold")
