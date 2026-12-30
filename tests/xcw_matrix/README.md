@@ -293,6 +293,12 @@ These grown rows are from 3f316b01's route, where grown F used the asymmetric un
 atoms had sym_fact 0; grown and ungrown agreed to within 3e-4 in R1. Grown is copy-sum again (every atom's own f over
 the kept operations), which moves the grown rows of `matrix.good` by up to 8e-4 in R1.
 
+**30 Dec 2026:** F_calc leaves out only operations that map the whole cluster onto itself. The pair here has none, so all
+four operations stay and every atom has sym_fact 1/2; before, two operations with sym_fact 1 were summed, and turning
+the model by a space-group operation changed Crit at lambda 0 from 5.625 to 5.526 (now 5.573 for both). The 16 grown
+rows of `matrix.good` were regenerated (Linux, `-cpus 1`); R1 moves by up to 1.0e-3, wR2 by up to 2.3e-3. The ungrown
+rows are untouched.
+
 ## Open items
 
 1. wR2 is printed now (`XCW final model:`, with the scheme weights). `run_cases.py` keeps its sigma-weighted

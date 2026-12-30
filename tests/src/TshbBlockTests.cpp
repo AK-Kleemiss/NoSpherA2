@@ -946,7 +946,8 @@ TEST(XcwPartitionTests, GrownTablesCoverEveryCifOperation)
 		std::stringstream scf;
 		scf << std::ifstream(run.dir / "SCF.log").rdbuf();
 		const std::string log = out.str() + scf.str();
-		EXPECT_NE(log.find("Operations F_calc sums over (2)"), std::string::npos);
+		//no operation maps the pair onto itself, all four stay in the sum
+		EXPECT_NE(log.find("Operations F_calc sums over (4)"), std::string::npos);
 		for (const std::string step : { "NA2_0000000", "NA2_0010000" }) {
 			const itsc_block t(run.dir / (step + ".tscb"));
 			std::set<i3> rows;
