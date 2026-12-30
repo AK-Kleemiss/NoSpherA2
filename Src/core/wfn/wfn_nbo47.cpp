@@ -69,27 +69,6 @@ bool WFN::write_nbo(const std::filesystem::path &fileName, const bool &debug, st
 		}
 	};
 
-	auto sph2cart_coefficient = [](const int type, const int cart, const int spher) {
-		return constants::sph2cart(type - 1)[cart * constants::n_spher(type - 1) + spher];
-	};
-
-	auto project_to_nbo = [&](const int type, const vec& cart_values) {
-		const int cart_count = constants::n_cart(type - 1);
-		const int nbo_count = constants::n_spher(type - 1);
-		vec2 normal(nbo_count, vec(nbo_count, 0.0));
-		vec rhs(nbo_count, 0.0);
-		for (int c = 0; c < cart_count; c++) {
-			for (int i = 0; i < nbo_count; i++) {
-				const double transform = sph2cart_coefficient(type, c, i);
-				rhs[i] += transform * cart_values[c];
-				for (int j = 0; j < nbo_count; j++)
-					normal[i][j] += transform * sph2cart_coefficient(type, c, j);
-			}
-		}
-		solve_linear_system(normal, rhs);
-		return rhs;
-	};
-
 	vector<NboShell> shells;
 	int nbo_nao = 0;
 	int nbo_nexp = 0;
@@ -358,7 +337,7 @@ bool WFN::write_nbo(const std::filesystem::path &fileName, const bool &debug, st
 					+ " of " + std::to_string(shell.cart_components) + ")", std::cout);
 				cart_values[component] = get_MO_coef(m, prim) / contraction;
 			}
-			const vec nbo_values = project_to_nbo(shell.type, cart_values);
+			const vec nbo_values = cart_to_pure(shell.type - 1, cart_values);
 			for (int c = 0; c < shell.nbo_components; c++)
 				(*target)[shell.nbo_start + c] = libcint_phase && orca_pure_sign_flips((c + 1) / 2) ? -nbo_values[c] : nbo_values[c];
 		}

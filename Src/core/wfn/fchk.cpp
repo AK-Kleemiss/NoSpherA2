@@ -1016,14 +1016,9 @@ bool free_fchk(std::ostream &file, const std::filesystem::path &fchk_name, const
 																 << " Contraction coefficient after:  " << factor * wave.get_atom_basis_set_coefficient(a, i) << "\n";
 												}
 												basis_coefficients[a][i] *= factor;
-												for (int l = 0; l < 3; l++)
-														norm_const.emplace_back(basis_coefficients[a][i]);
-												for (int l = 0; l < 6; l++)
-														norm_const.emplace_back(sqrt(7) * basis_coefficients[a][i]);
-												for (int l = 0; l < 3; l++)
-														norm_const.emplace_back(sqrt(35) * basis_coefficients[a][i]);
-												for (int l = 0; l < 3; l++)
-														norm_const.emplace_back(sqrt(105) * basis_coefficients[a][i]);
+												//zzzz yzzz yyzz yyyz yyyy xzzz xyzz xyyz xyyy xxzz xxyz xxyy xxxz xxxy xxxx
+												for (const double n : { 1.0, 7.0, 35.0 / 3, 7.0, 1.0, 7.0, 35.0, 35.0, 7.0, 35.0 / 3, 35.0, 35.0 / 3, 7.0, 7.0, 1.0 })
+														norm_const.emplace_back(sqrt(n) * basis_coefficients[a][i]);
 										}
 										break;
 								}

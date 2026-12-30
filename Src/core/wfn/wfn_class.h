@@ -51,6 +51,9 @@ inline bool orca_pure_sign_flips(const int m)
 	return a >= 3 && (a % 4 == 3 || a % 4 == 0);
 }
 
+//The pure components m = 0, +1, -1, ... (ORCA's signs, those of sph2cart) of a shell's Cartesian coefficients in WFN type order, by least squares
+vec cart_to_pure(const int l, const vec& cart);
+
 /**
  * @class WFN
  * @brief Container for a quantum-mechanical wavefunction including atoms, basis primitives, molecular orbitals and derived properties.
