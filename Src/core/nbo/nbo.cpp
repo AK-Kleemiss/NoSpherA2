@@ -1899,6 +1899,18 @@ namespace {
 		return s;
 	}
 
+	//a label with its centres sorted: BD C5-C2 is BD C2-C5
+	std::string any_order(const std::string& label)
+	{
+		const size_t blank = label.find(' ');
+		if (blank == std::string::npos) return label;
+		svec centres = split_string<std::string>(label.substr(blank + 1), "-");
+		std::sort(centres.begin(), centres.end());
+		std::string s = label.substr(0, blank);
+		for (size_t k = 0; k < centres.size(); k++) s += (k ? "-" : " ") + centres[k];
+		return s;
+	}
+
 	//The spins a table carries, in the order they first appear; one empty entry for a closed shell.
 	template <class Row>
 	svec spins_of(const std::vector<Row>& rows)
@@ -2226,7 +2238,7 @@ WFN nbo_cube_wfn(const WFN& wavy, const NboResults& r, const NboOrbitalSpace& sp
 		std::replace(label.begin(), label.end(), ':', ' ');
 		const size_t before = sel.size();
 		for (const NboOrbital& o : r.orbitals)
-			if (nbo_label(o) == label) sel.push_back(o.index);
+			if (any_order(nbo_label(o)) == any_order(label)) sel.push_back(o.index);
 		//a label from another resonance structure (BD Pd1-Zn2 where this Lewis structure has LP Zn2) is skipped,
 		//not fatal: one batch can then ask for every orbital any structure might hold
 		if (sel.size() == before) log << "Warning: " << opt << ": no NBO labelled " << label << " in this Lewis structure, skipped" << std::endl;

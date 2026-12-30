@@ -331,6 +331,7 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 		std::ofstream out(scf_log);
 		out << "DUSK SCF of " << toml.string() << ": " << in.options.method << ", " << name << (in.options.jk == dusk::JKMethod::RI ? ", RI with " + df : "") << ", grid level " << in.options.grid_level << "\n";
 		if (!extra.empty()) out << "DUSK options: " << extra.substr(2) << "\n";
+		if (!cosx && BasisSetLibrary::check_basis_set_exists(name, true)) integral_cost_table(in, in.options.jk == dusk::JKMethod::RI ? df : "", *BasisSetLibrary::get_basis_set(name), false, log);
 		std::filesystem::path stem = toml;
 		stem.replace_extension("");
 		const auto xyz_block = [&](const dusk::Molecule& g, const std::string& title) {
@@ -386,7 +387,7 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 		if (in.start) scf.set_guess(*in.start);
 		scf.set_iteration_callback([&](const dusk::IterationInfo& i) {
 			out << std::setw(4) << i.iteration << std::fixed << std::setprecision(10) << std::setw(20) << i.energy << std::scientific << std::setprecision(3)
-				<< std::setw(12) << i.energy_change << std::setw(12) << i.commutator << (i.second_order ? " TRAH" : "") << std::defaultfloat << "\n";
+				<< std::setw(12) << i.energy_change << std::setw(12) << i.commutator << (i.second_order ? " TRAH" : "") << std::defaultfloat << std::endl;
 		});
 		//HAR: the SCF orbitals a previous cycle wrote for this input (same basis and electrons; the geometry may have moved)
 		//start the SCF instead of the SAD guess. Correlated, CI and TD outputs hold natural orbitals: not used.

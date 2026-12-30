@@ -1591,3 +1591,63 @@ TEST(PropertiesDriverTests, StaticDeformationAloneSubtractsTheSphericalAtoms)
 	EXPECT_LT(def_max, 0.1 * rho_max);
 	std::filesystem::remove_all(dir);
 }
+
+// rho of an ECP wavefunction lacks the core electrons, so the deformation densities have to leave them out of the free atoms:
+// HgI2 with 60 electrons of Hg and 28 of each I in the ECPs, around the Hg. The Hirshfeld one is its share of the same difference
+TEST(PropertiesPromolTests, DeformationDensityOfAnEcpAtomLeavesOutTheCore)
+{
+	const WFN w(nos_test_repo_root() / "tests" / "ECP_HgI2" / "HgI2_def2.gbw", false);
+	ASSERT_EQ(w.get_nr_ECP_electrons(), 116u);
+	cube grid = make_grid(N, H);
+	for (int i = 0; i < 3; i++) grid.set_origin(i, grid.get_origin(i) + w.get_atom_coordinate(0, i) + 0.05);
+	std::ostringstream log;
+	cube rho = grid, def = grid;
+	Calc_Rho(rho, w, RADIUS, log, false);
+	Calc_Static_Def(def, rho, w, RADIUS, log, false);
+	std::vector<cube> cubes = property_cubes(grid, { cube_type::DEF, cube_type::HDEF, cube_type::spherical_density });
+	cubes[cube_type::Rho] = rho;
+	Calc_Spherical_Dens(cubes[cube_type::spherical_density], w, RADIUS, log, false);
+	Calc_Static_Def(cubes, w, RADIUS, log, false);
+	Calc_Hirshfeld(cubes, w, RADIUS, 0, log, false);
+	cube hdef = grid;
+	Calc_Hirshfeld(hdef, cubes[cube_type::Rho], cubes[cube_type::spherical_density], w, RADIUS, 0, log, false);
+	Thakkar hg(80), iodine(53);
+	double all = 0.0, left = 0.0;
+	for (int x = 0; x < N; x++)
+		for (int y = 0; y < N; y++)
+			for (int z = 0; z < N; z++)
+			{
+				const d3 p = grid.get_pos(x, y, z);
+				if (!inside(w, p, RADIUS))
+					continue;
+				double full = 0.0, core = 0.0;
+				for (int a = 0; a < 3; a++)
+				{
+					Thakkar& free = a == 0 ? hg : iodine;
+					full += free.get_radial_density(dist(p, w.get_atom_pos(a)));
+					core += free.get_core_density(dist(p, w.get_atom_pos(a)), w.get_atom_ECP_electrons(a));
+				}
+				const double expected = rho.get_value(x, y, z) + core - full, share = hg.get_radial_density(dist(p, w.get_atom_pos(0))) / full;
+				EXPECT_NEAR(def.get_value(x, y, z), expected, 1e-9 * full + 1e-12);
+				EXPECT_NEAR(cubes[cube_type::DEF].get_value(x, y, z), expected, 2e-3 * full + 1e-9);
+				EXPECT_NEAR(cubes[cube_type::HDEF].get_value(x, y, z), expected * share, 1e-9 * full + 1e-12);
+				EXPECT_NEAR(hdef.get_value(x, y, z), expected * share, 2e-3 * full + 1e-9);
+				all += std::abs(rho.get_value(x, y, z) - full);
+				left += std::abs(expected);
+			}
+	EXPECT_LT(left, 0.2 * all);
+}
+
+// a core Thakkar's shells do not make up is left out with a warning; the run used to hang in the parallel loop
+TEST(PropertiesPromolTests, DeformationDensityWarnsAboutAnUnknownEcpCore)
+{
+	WFN w(nos_test_repo_root() / "tests" / "ECP_HgI2" / "HgI2_def2.gbw", false);
+	w.set_atom_ECP_electrons(1, 36);
+	cube grid = make_grid(N, H);
+	for (int i = 0; i < 3; i++) grid.set_origin(i, grid.get_origin(i) + w.get_atom_coordinate(0, i) + 0.05);
+	std::ostringstream log;
+	cube rho = grid, def = grid;
+	Calc_Static_Def(def, rho, w, RADIUS, log, false);
+	EXPECT_NE(log.str().find("no core density for the 36 ECP electrons of I"), std::string::npos) << log.str();
+	EXPECT_LT(def.min_value(), 0.0);
+}

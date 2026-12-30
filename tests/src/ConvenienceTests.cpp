@@ -897,7 +897,7 @@ TEST(ConvenienceOptionsTests, DigestSkipsBareValuesAndUnknownFlags)
 TEST(ConvenienceOptionsTests, RunOptionsParseScalars)
 {
 	const options opt = parse({ "-acc", "3", "-charge", "-2", "-mult", "2", "-dmin", "0.5", "-mem", "512",
-		"-method", "PBE", "-pbc", "1", "-radius", "3", "-resolution", "0.2", "-e_field", "0.01",
+		"-method", "PBE", "-pbc", "1", "-radius", "3", "-resolution", "0.2 ", "-e_field", "0.01",
 		"-basin_grid", "0", "-refine", "0.05", "-skpts", "-rkpts", "-profiling", "myroot", "-b", "def2-SVP" });
 	EXPECT_EQ(opt.accuracy, 3);
 	EXPECT_EQ(opt.charge, -2);

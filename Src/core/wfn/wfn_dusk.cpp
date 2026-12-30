@@ -3,6 +3,8 @@
 #include "basis_set.h"
 #include "wfn_class.h"
 #include "fchk.h"
+#include <bite/fock.hpp>
+#include <bite/stored_jk.hpp>
 
 dusk::BasisInput dusk_basis(const BasisSet& set, const ivec& Z) {
 	dusk::BasisInput b;
@@ -54,6 +56,91 @@ dusk::Input dusk_input(const ivec& Z, const std::vector<d3>& pos, const int char
 
 bite::Basis dusk_bite_basis(const dusk::Input& in) {
 	return dusk::basis(in, in.basis);
+}
+
+std::shared_ptr<BasisSet> fitting_set(const std::string& name, const ivec& Z, const std::vector<d3>& pos, const BasisSet& orbital) {
+	std::shared_ptr<BasisSet> aux = std::make_shared<BasisSet>(*BasisSetLibrary::get_basis_set(name));
+	if (!std::all_of(Z.begin(), Z.end(), [&](const int z) { return aux->has_element(z); })) {
+		//gen_auto_aux reads the WFN-file convention, types from 1; the library stores l
+		WFN atoms_wfn(e_origin::NOT_YET_DEFINED);
+		for (int i = 0; i < static_cast<int>(Z.size()); i++) {
+			atoms_wfn.push_back_atom(constants::atnr2letter(Z[i]), pos[i][0], pos[i][1], pos[i][2], Z[i]);
+			const std::span<const SimplePrimitive> p = orbital[Z[i] - 1];
+			for (int k = 0; k < static_cast<int>(p.size()); k++)
+				atoms_wfn.push_back_atom_basis_set(i, p[k].exp, p[k].coefficient, p[k].type + 1, p[k].shell);
+		}
+		gen_missing_basis_auto_aux(atoms_wfn, aux);
+	}
+	if (aux->get_name().find("jkfit") == std::string::npos)
+		std::cout << "WARNING: " << aux->get_name() << " is not a JK-fitting basis; Hartree-Fock exchange is fitted with it all the same. "
+			"def2-universal-jkfit serves the def2 family, cc-pvXz-jkfit the cc-pVXZ family." << std::endl;
+	return aux;
+}
+
+void integral_cost_table(const dusk::Input& in, const std::string& df, const BasisSet& orbital, const bool xcw, std::ostream& log) {
+	if (constants::hide_timings) return;
+	const dusk::Options& o = in.options;
+	const bite::Basis ao = dusk_bite_basis(in);
+	const double MB = 1048576.0, n = static_cast<double>(ao.nbf());
+	const int threads = o.threads > 0 ? o.threads : omp_get_max_threads(), nd = o.reference == dusk::Reference::Restricted ? 1 : 2;
+	bite::ExecOptions e;
+	e.nthreads = threads;
+	e.screening.threshold = o.integral_threshold;
+	const double full = bite::StoredJK::bytes_needed(ao, e) / MB;
+	//pilot: the build over an even selection of the shells, whose quartets are a fair sample of all, scaled by their number;
+	//the density of an SCF screens away more than the ones here, measured 0.6 to 0.8 of the time
+	const double keep = full > 1000 ? std::max(0.3, std::pow(1000 / full, 0.25)) : 1.0;
+	std::vector<bite::Shell> some;
+	for (int i = 0; i < static_cast<int>(ao.nshell()); i++)
+		if (std::fmod(0.6180339887 * i, 1.0) < keep) some.push_back(ao.input_shells()[i]);
+	const bite::Basis pilot(some, ao.angular(), ao.normalization());
+	const size_t np = pilot.nbf() * pilot.nbf();
+	const double part = bite::StoredJK::bytes_needed(pilot, e) / MB;
+	e.buffer_bytes = static_cast<size_t>(0.75 * o.memory_mb * MB);
+	const vec D(nd * np, 1.0);
+	vec J(nd * np), K(nd * np);
+	const auto t0 = std::chrono::steady_clock::now();
+	bite::build_jk(pilot, nd, D.data(), J.data(), K.data(), e);
+	const double t_direct = 0.7 * std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() * full / part;
+	//contraction of stored integrals, measured: 2.3 GB/s per thread up to the memory bandwidth
+	const double t_core = full / 1024 / std::min(2.3 * threads, 35.0);
+	const std::string name = df.empty() ? "def2-universal-jkfit" : df;
+	const bite::Basis aux = dusk::basis(in, df.empty() ? dusk_basis(*fitting_set(name, in.atomic_numbers, in.positions, orbital), in.atomic_numbers) : in.aux_basis);
+	const std::vector<bite::ShellPair> pairs = bite::coulomb_3c_significant_pairs(ao, aux, e);
+	const double naux = static_cast<double>(aux.nbf()), B = bite::pair_blocks_size(ao, aux, pairs) * sizeof(double) / MB;
+	//dusk::RIBuilder: B beside the buffers of the threads in 3/4 of memory_mb
+	const double fit = (B + threads * sizeof(double) * (nd * n * n + n * (std::min(512.0, naux) + nd * n) + naux) / MB) / 0.75;
+	//K from B: half-transform with every occupied orbital and its square, measured at 9 GFlop/s per thread
+	double nel = -in.charge;
+	for (int a = 0; a < static_cast<int>(in.atomic_numbers.size()); a++) {
+		const auto core = in.ecp.find(in.atomic_numbers[a]);
+		nel += in.atomic_numbers[a] - (core == in.ecp.end() ? 0 : core->second.ncore);
+	}
+	const double t_fit = nel * nd / 2 * (4 * B * MB / sizeof(double) + naux * n * n) / (9e9 * threads);
+	const bool ri = o.jk == dusk::JKMethod::RI;
+	std::ostringstream s; //its own stream: log keeps its number format
+	const auto row = [&](const std::string& what, const double mb, const double mem, const double t) {
+		s << "  " << std::left << std::setw(44) << what << std::right << std::fixed << std::setprecision(0) << std::setw(12) << mb << std::setw(12);
+		if (mem > 0) s << std::ceil(2 * mem);
+		else s << "any";
+		s << std::setprecision(t < 10 ? 2 : 0) << std::setw(12) << t << "\n";
+	};
+	s << "\nTwo-electron integrals of " << ao.nbf() << " basis functions with " << threads << " threads; " << std::fixed << std::setprecision(0) << o.memory_mb << " MB for them, half of -mem\n"
+		<< "  " << std::left << std::setw(44) << "kept" << std::right << std::setw(12) << "size / MB" << std::setw(12) << "-mem / MB" << std::setw(12) << "s / build" << "\n";
+	row("in memory", full, full, t_core);
+	row("in a file on an NVMe SSD (3 GB/s)", full, 0, t_core + full / 3000);
+	row("in a file on a SATA SSD (0.5 GB/s)", full, 0, t_core + full / 500);
+	row("nowhere, recomputed in every build", 0, 0, t_direct);
+	row("fitted with " + name + ", in memory", B, fit, t_fit);
+	s << "This run: ";
+	if (ri) s << (fit <= o.memory_mb ? "fitted, in memory" : "fitted, but the fitted integrals do not fit: recomputed in batches, slow; raise -mem or leave out the fitting basis");
+	else if (full <= o.memory_mb) s << "in memory";
+	else if (!o.eri_file.empty()) s << "in the file " << o.eri_file << " unless recomputing is faster";
+	else if (o.spill != dusk::Spill::Never) s << "in a scratch file in the working directory unless recomputing is faster";
+	else s << "recomputed";
+	s << ". " << (xcw ? "An XCW fit takes about 20 to 40 builds for the first lambda and 10 to 100 for each further one." : "An SCF takes about 10 to 40 builds.")
+		<< "\nSizes are exact, times rough estimates (a factor of 2 either way). Twice the basis functions need up to 16 times the size and time.\n";
+	log << s.str() << std::endl;
 }
 
 //position in Gaussian's order (p: x y z, else m = 0, +1, -1, +2, -2, ...) of component i of a bite shell (m = i - l, p: y z x)

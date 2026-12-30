@@ -236,6 +236,9 @@ namespace {
 			}
 			shells.push_back(shell);
 		}
+		//the overlap this density is analysed in has the shells sorted by l (Int_Params)
+		if (!cartesian)
+			std::stable_sort(shells.begin(), shells.end(), [](const bite::Shell &a, const bite::Shell &b) { return a.l < b.l; });
 		return bite::Basis(shells, cartesian ? bite::Angular::Cartesian : bite::Angular::Spherical, bite::Normalization::Raw);
 	}
 
@@ -493,7 +496,7 @@ namespace {
 		return dir / name.str();
 	}
 
-	constexpr char free_atom_disk_magic[8] = { 'N', 'O', 'S', 'F', 'A', 'D', '0', '1' };
+	constexpr char free_atom_disk_magic[8] = { 'N', 'O', 'S', 'F', 'A', 'D', '0', '2' };
 
 	bool load_free_atom_from_disk(const std::filesystem::path &path, const std::string &disk_key,
 		FreeAtomDiskEntry &entry) {
@@ -1686,10 +1689,10 @@ void Roby_information::computeAllAtomicNAOs(WFN &wavy, const bool symmetrize, co
 			"matrix it has been given a wrong shell layout for.",
 			std::cout);
 
-		// The GBW reader converts ORCA components to PySCF/libcint order and
-		// groups an atom's shells by increasing angular momentum.  Mirror that
-		// layout here so each symmetry block describes the corresponding DM rows.
-		if (wavy.get_origin() == e_origin::gbw)
+		// The readers convert a spherical DM to PySCF/libcint order and group an
+		// atom's shells by increasing angular momentum.  Mirror that layout here
+		// so each symmetry block describes the corresponding DM rows.
+		if (!wavy.get_d_f_switch())
 			std::stable_sort(shell_angular_momenta.begin(), shell_angular_momenta.end());
 
 		const bool spherical = !wavy.get_d_f_switch();

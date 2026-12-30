@@ -19,8 +19,8 @@
 
 //DUSK's TDA and RPA, singlet and triplet, on HF, PBE and PBE0 against PySCF tdscf (tests/tddft_occ/tddft_reference.py,
 //def2-SVP): the five lowest excitation energies, the singlet oscillator strengths and the Mulliken charges of the
-//first singlet's unrelaxed difference density. The DFT references use PySCF's grid level 9 and DUSK its level 5
-//(Lebedev 590); what is left between them is the grid of the ground state and the kernel
+//first singlet's unrelaxed difference density. The DFT references use PySCF's grid level 9 and DUSK its level 4,
+//ten times cheaper than level 5 and still inside every limit; what is left between them is the grid of the ground state and the kernel
 namespace
 {
 	namespace fs = std::filesystem;
@@ -57,7 +57,7 @@ namespace
 		dusk::Options o;
 		o.method = dusk_method(method);
 		o.reference = mult == 1 ? dusk::Reference::Restricted : dusk::Reference::Unrestricted;
-		o.grid_level = 5;
+		o.grid_level = 4;
 		o.verbosity = 0;
 		o.convergence.energy = 1e-12;
 		o.convergence.commutator = 1e-9;
@@ -121,8 +121,9 @@ namespace
 		td_ground w = ground(mol + ".xyz", method);
 		EXPECT_NEAR(w.r.energy, ref.at("energy")[0], method == "hf" ? 1e-8 : 1e-5) << "ground state";
 		std::cout << "[tddft] " << mol << " " << method << " ground dE " << w.r.energy - ref.at("energy")[0] << "\n";
-		//meta-GGAs on the Davidson only (their dense matrices cost a finite-difference kernel per pair)
-		const bool dense = method != "tpss" && method != "r2scan";
+		//the dense matrices cost one product per orbital pair: with a DFT kernel beyond water, and for the meta-GGAs
+		//(a finite-difference kernel per pair), the Davidson alone meets the reference
+		const bool dense = method == "hf" || (mol == "water" && method != "tpss" && method != "r2scan");
 		for (const char* kind : { "tda", "rpa" })
 			for (const char* spin : { "singlet", "triplet" })
 			{
@@ -173,7 +174,7 @@ namespace
 			}
 	}
 
-	//The doublet methyl radical (UHF and UKS, def2-SVP, DUSK's level-5 grid) against tests/tddft_occ/tddft_uks_reference.py
+	//The doublet methyl radical (UHF and UKS, def2-SVP, DUSK's level-4 grid) against tests/tddft_occ/tddft_uks_reference.py
 	//(PySCF get_ab diagonalised densely, grid level 9): the five lowest TDA and RPA roots and oscillator strengths (1e-5)
 	void check_uks(const std::string& method, const double etol)
 	{

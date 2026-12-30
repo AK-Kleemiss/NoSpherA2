@@ -65,7 +65,7 @@ need the virtuals).
 | `-b <basis>` | 1 | Basis set name, needed when the input file does not carry one (`.ffn`, some `.fchk` paths). |
 | `-d <dir>` | 1 | Directory the basis-set files are looked up in. |
 | `-coef <file> [aux basis...]` | 1+ | Pre-computed density-fitting coefficient file (`.npy`) and the auxiliary basis set(s) it was fitted in, read as `-ri_fit` reads them (`auto_aux` when none is given). With `-ECP N`, or a wavefunction whose reader found ECPs, the coefficients are taken as the fit of the valence density: the table, the charge table and the `.tshb` add the mode-N core alike. |
-| `-fchk <file>` | 1 | Write a Gaussian-format checkpoint file. |
+| `-fchk <file>` | 1 | Write a Gaussian-format checkpoint file. With ECPs, `Charge` is the molecule's charge, `Nuclear charges` leaves out the core electrons and `ECP-RNFroz` holds them, as in Gaussian. |
 | `-wfn_cif` | 0 | Write the basis set and the wavefunction as CIF loops. With `-gbw2wfn` or `-fchk` into `<wfn stem>.cif` beside the input; in a table run into `test.wfn_cif`, which also carries the form-factor table. `-tshb` then writes the table instead (log: `-tshb: the table is written instead, -cif needs the table`). |
 | `-gbw2wfn` | 0 | Convert the `-wfn` wavefunction into `converted.wfn`, `occupied.wfn` and `converted.wfx`. |
 | `-convert_to_47 <wfn>` | 1 + sub-options | Write an NBO `.47` archive from a contracted-basis wavefunction. |
@@ -93,11 +93,11 @@ you are memory-constrained.
 | `-old_tsc` | 0 | off | Write text `.tsc` instead of binary `.tscb`. |
 | `-tshb` | 0 | off | With `-ri_fit` or `-SALTED`, write the fitted densities as `experimental.tshb` (Gaussians times real spherical harmonics, keyed like the table's scatterers, version 4) instead of the table; olex2.refine evaluates them analytically. One file per run: every `-mtc`/`-cmtc` part goes into it (an atom from the first part that has it, as in the table) Thakkar-filled atoms and the atoms of a part without orbitals (an `.xyz`) as Slater records in their fill charge, with the relativistic (heavier than Kr) or beyond-+1 ion differences as fitted Gaussians. With `-do_XCW` each lambda step writes `NA2_<lambda>.tshb` instead of its table: an RI fit of the converged density in the `-ri_fit` basis (AutoAux without it), restrained by `-multipole_moments` if given; it is another partition than the XCW table, R1 1.6e-3 to 3.4e-3 between the two on the P1 test. The table is written instead, with a `-tshb:` line giving the reason, for `-IAM`, a grid partition and `-cif`. |
 | `-tsc_block <n>` | 1 | derived from `-mem` | Reflections per streamed block. `0` means hold the whole table in memory. |
-| `-mem <MB>` | 1 | `1000.0` | Memory budget the block size is derived from. Half of it (else half of the memory the job can have) is DUSK's budget for `-occ`, XCW and EQC; stored integrals, RI tensors and post-HF blocks beyond it are streamed from `dusk-<pid>-<n>.tmp` files in the working directory (deleted afterwards). |
+| `-mem <MB>` | 1 | `1000.0` | Memory budget the block size is derived from. Half of it (else half of the memory the job can have) is DUSK's budget for `-occ`, XCW and EQC; stored integrals, RI tensors and post-HF blocks beyond it are streamed from `dusk-<pid>-<n>.tmp` files in the working directory (deleted afterwards); XCW recomputes integrals beyond it instead. See [what each way costs](#memory-for-the-two-electron-integrals). |
 | `-tsc_labels` | 0 | off | Key the table rows by atom label instead of atom ID. |
 | `-tsc_labels <table> <cif> [out]` | 2-3 | `<table>.labels.tsc` | Rewrite an existing table's IDs into labels using the CIF. One-shot. |
-| `-merge <a.tsc> <b.tsc> ...` | 2+ | | Merge tables, checking that the reflection sets agree. Given `.tshb` files instead, merges them into `combined.tshb`, the first file winning for an atom in several, as the table merge does; `-merge a.tshb b.tshb -cif x.cif [y.cif ...]` checks the result against every atom of the CIFs, and the header says `COVERAGE: complete` only when every input does and no CIF atom is missing, `partial` otherwise (always without `-cif`). One-shot. |
-| `-merge_nocheck <a> <b> ...` | 2+ | | Merge without the consistency check. One-shot. |
+| `-merge <a.tsc> <b.tsc> ...` | 2+ | | Merge tables into `combined.tscb` (`combined.tsc` with `-old_tsc` before it), matching the reflections by h k l. Only reflections that every table has are written; the output says how many were left out, with an example, and the merge stops when no reflection is common. `0 0 0` is kept only when all tables have it. The order may differ, and a Friedel mate stands in for a missing reflection unless the tables say `AD: TRUE`, which all or none must. The first file wins for an atom in several, with a warning. Given `.tshb` files instead, merges them into `combined.tshb`, the first file winning for an atom in several, as the table merge does; `-merge a.tshb b.tshb -cif x.cif [y.cif ...]` checks the result against every atom of the CIFs, and the header says `COVERAGE: complete` only when every input does and no CIF atom is missing, `partial` otherwise (always without `-cif`). One-shot. |
+| `-merge_nocheck <a> <b> ...` | 2+ | | Merge by row position, without comparing h k l: every table needs the same reflections in the same order, and only their number is checked. Tables that differ in `AD:` give a warning, and the first file's flag is kept. Without a file, `-merge` and `-merge_nocheck` stop with an error. One-shot. |
 | `-tscb <file>` | 1 | | Convert between `.tsc` and `.tscb` (the direction follows the input extension). Rejects any other extension with "Wrong file ending!". One-shot. |
 | `-IAM` | 0 | off | Write spherical (independent-atom-model) form factors — the reference case. |
 | `-ED` | 0 | off | Electron-diffraction scattering factors. Changes `-dmin` to `dmin/2 - 0.001` and ignores the index box. |
@@ -107,7 +107,7 @@ you are memory-constrained.
 | `-all_charges` | 0 | off | Print every atomic charge, not just a summary. |
 | `-Anion <"Z Z ...">` | 1+ | | Elements to treat as anions when picking spherical references. |
 | `-Cation <"Z Z ...">` | 1+ | | Elements to treat as cations. |
-| `-ECP [0..3]` | 0-1 | `0` | ECP treatment. `1` = ORCA-style def2-ECP, `2` = xTB, `3` = pTB; `0` (also a bare `-ECP`) adds a Gaussian core shape. Also spelled `-ecp`, `-Ecp`. A pTB file (`.xtb`, `.stda`) declares its mode-3 cores without it; `-ECP 0` there would replace them with the Gaussian shape. |
+| `-ECP [0..3]` | 0-1 | `0` | ECP treatment. `1` = ORCA-style def2-ECP, `2` = xTB, `3` = pTB; `0` (also a bare `-ECP`) adds a Gaussian core shape. Also spelled `-ecp`, `-Ecp`. A pTB file (`.xtb`, `.stda`) declares its mode-3 cores without it; `-ECP 0` there would replace them with the Gaussian shape. The cubes (`-def`, `-HDEF`, `-esp`) take the cores of modes 1 to 3 too. |
 | `-method <name>` | 1 | | Record the QM method used (goes into the table header). |
 | `-refine [acc]` | 0-1 | `0.1` | Numerical integral accuracy for the refinement path. |
 | `-occ <file>` | 1 | | An occ-style input (`.toml`) that DUSK runs, or a wavefunction file. With `method = "mp2"` or `"ccsd"` the density is the correlated one (relaxed MP2, unrelaxed CCSD), not the SCF one; see [Correlated densities](#correlated-densities-mp2-ccsd-ccsdt) for methods and keys. `method = "casci"` / `"fci"` runs DUSK's determinant CI and writes `<stem>.molden` and `<stem>.ci_rdm2` (see below); `"cis"`, `"tda"`, `"tdhf"`, `"tddft"` write `<stem>.molden` and `<stem>.td_dens`. |
@@ -121,6 +121,34 @@ and K goes by COSX or RI, see `jk`), `charge`, `multiplicity` (above 1 runs unre
 written as `<stem>.owf.<ext>` beside the `.toml`; the list form `["fchk"]` of occ is read too), `dft_grid_max_angular` (`302`, picks DUSK's grid level) and `spherical` (`true` only).
 `dft_grid_min_angular` and `dft_grid_radial_precision` are read and ignored; any other key stops the run, and so do ECP
 atoms and `rohf`/`roks`. The iterations go to `NoSpherA2_OCC.log` (`<stem>.log` for a `-mtc` part).
+
+### Memory for the two-electron integrals
+
+`-occ` (in `NoSpherA2.log`) and XCW (in `SCF.log`) print, before the first iteration, what the two-electron
+integrals of this molecule and basis need and how long one Fock build takes for each way to keep them.
+`-no_date` leaves the table out. For a 23-atom molecule in def2-TZVP with `-mem 6000`:
+
+```
+Two-electron integrals of 581 basis functions with 16 threads; 3000 MB for them, half of -mem
+  kept                                           size / MB   -mem / MB   s / build
+  in memory                                          48555       97111        1.35
+  in a file on an NVMe SSD (3 GB/s)                  48555         any          18
+  in a file on a SATA SSD (0.5 GB/s)                 48555         any          98
+  nowhere, recomputed in every build                     0         any          16
+  fitted with def2-universal-jkfit, in memory         1522        4376        0.69
+This run: recomputed.
+```
+
+- **size** is memory for the rows "in memory" and disk space for the files; **-mem** is the smallest value at
+  which that way is taken. Between those values more `-mem` does not make the builds faster. A range-separated
+  hybrid needs a second set of about the same size, which the table does not count.
+- **s / build** times the number of builds (10 to 40 for an SCF, 20 to 40 plus 10 to 100 per further lambda for
+  XCW) is a rough run time. The recomputing time comes from a short test on this machine, the file times from the
+  disk speeds named in the row. Expect a factor of 2 either way.
+- A file only pays off where its row is below the recomputing one. `-occ` measures that itself and
+  recomputes if the disk is slower; XCW recomputes unless `save_eri` names a file.
+- Fitting (`df_basis` for XCW, `df-basis` for `-occ`) changes the total energy by about 1 mEh. If its
+  integrals do not fit, it is much slower than the exact way: raise `-mem` to the value shown, or do not fit.
 
 ### Correlated densities: MP2, MP3, MP4, CCSD, CCSD(T)
 
@@ -268,31 +296,31 @@ is a separate flag and several can be written in one run.
 | `-lol [wfn]` | 0-1 | off | Localized orbital locator t / (1 + t), t = D0 / G with D0 = 3/10 (3 pi^2)^(2/3) rho^(5/3), `<stem>_lol.cube`; 0.5 is the uniform electron gas, 0 where there is no density. Closed-shell formula on the total density: for an open-shell wavefunction this is not the spin-resolved LOL. |
 | `-esp [wfn]` | 0-1 | off | Electrostatic potential. |
 | `-rdg [wfn]` | 0-1 | off | Reduced density gradient (NCI). |
-| `-def [wfn]` | 0-1 | off | Static deformation density. Also `-DEF`. |
+| `-def [wfn]` | 0-1 | off | Static deformation density. Also `-DEF`. With ECPs the free atoms (here and in `-HDEF`) are counted without the core electrons; a core size without a Thakkar density (36 or 54 electrons outside `-ECP 2`, for example) stays in them, with a warning. An xTB `.molden` needs `-ECP 2`. |
 | `-HDEF [wfn]` | 0-1 | off | Hirshfeld deformation density. Also `-hdef`. |
 | `-MO <n>\|all` | 1 | | One molecular orbital, or every one. Repeat for several. |
 | `-ibo_cube <list>` | 1 | | Runs `-ibo` and writes `<wfn>_IBO_<n>.cube` for the IBOs in `<list>`: the numbers `-ibo` prints, `all`, or `C2:C3` (every bond-like IBO between atoms 2 and 3, labels 1-based, element optional), comma-separated, e.g. `6,C2:C3`. Same grid as `-MO`. |
 | `-s_rho [wfn]` | 0-1 | off | Spin density. |
-| `-fukui [wfn]` | 0-1 | off | Fukui function. Also `-Fukui`. Needs the virtual orbitals. |
+| `-fukui [wfn]` | 0-1 | off | Fukui function. Also `-Fukui`. Needs the virtual orbitals of an HF or DFT calculation; natural orbitals and smeared occupations have no HOMO and LUMO, so the Fukui functions are skipped with a warning. |
 | `-esp_isosurface [v]` | 0-1 | `0.002` when bare, else off | ESP mapped onto a density isosurface at value `v`. |
 | `-esp_farfield <r>` | 1 | `0` (exact) | ESP of a fitted density (`-SALTED`/`-ri_fit`), on the `-esp` cube and the `-esp_isosurface` faces: exact shells within `r` bohr of each point, every farther atom as its net point charge. Makes both affordable for macromolecules; the error is the excluded atoms' dipole tails. |
 | `-hirshfeld_surface <asu.xyz> <pack.xyz>` | 2 | | Hirshfeld surface of the asymmetric unit against its packing environment. Writes `.obj` and `Hirshfeld_surface.dat`. |
 | `-cubeb` | 0 | off | Write cubes in the binary `.cubeb` format. |
 | `-cube <file>` | 1 | | Read a density cube instead of computing one. Also `-cube_density`. |
 | `-rho_cube [wfn]` | 0-1 | | Density cube for `<wfn>` or `-wfn` and nothing else. Set `-radius`/`-resolution` **before** this flag. One-shot. |
-| `-density_difference <wfn2>` | 1 | | Subtract the density of a second wavefunction from the first. |
+| `-density_difference <wfn2>` | 1 | | Subtract the density of a second wavefunction from the first. Writes `<stem1>_rho.cube`, `<stem2>_rho.cube` (`<stem2>_2_rho.cube` if both files have the same name) and `<stem2>_diff.cube`. |
 | `-atom_dens <wfn> [alpha_MOs] [beta_MOs]` | 1-3 | | Spherically averaged atomic density; MO lists are comma-separated. One-shot. |
 | `-atom_dens_diff <wfn1> <wfn2>` | 2 | | Difference of two spherically averaged densities. One-shot. |
 | `-spherical_aver_fukui <wfn1> <wfn2>` | 2 | | Radial Fukui profile to `fukui_averaged_density_wfn.dat`. |
 | `-spherical_aver_hirsh <...>` | | | Radial Hirshfeld-weight profile. |
 | `-rho_at_points <points>` | 1 | | Density at explicit points; the file holds a count then `x y z` per line **in bohr**, output goes to `<points>.rho`. Needs `-wfn` first. One-shot. |
-| `-calc_dens_1D [a1] [a2] [n] [pad]` | 0-4 | `0 1 1000 2.0` | Density along the line between two atoms. Needs `-wfn` and `-ri_fit` first. One-shot. |
+| `-calc_dens_1D [a1] [a2] [n] [pad]` | 0-4 | `0 1 1000 2.0` | Density along the line between two atoms, which goes on past each of them by `pad` bohr (the points in the files are in bohr too). Needs `-wfn` and `-ri_fit` first. One-shot. |
 | `-dipole_moments` | 0 | | Dipole moments of the wavefunction. One-shot, output goes to the log. |
 | `-polarizabilities <7 wfn files>` | 7 | | Polarisability from seven finite-field wavefunctions. |
 | `-e_field <F>` | 1 | `0.005` | Field strength used by the finite-field jobs. |
 | `-laplacian_bonds [wfn]` | 0-1 | | Laplacian profiles along each bond of `<wfn>` or `-wfn`. One-shot. |
 | `-laplacian_bond_paths [wfn]` | 0-1 | | `<wfn>` or `-wfn`. rho and Laplacian along the traced QTAIM bond paths (bond critical point uphill to both nuclei), one `<wfn>_bond_path_<a>_<b>.dat` per bond point; logs BPL and GPL. One-shot. |
-| `-fukui_analysis [wfn]` | 0-1 | | Condensed Fukui indices of `<wfn>` or `-wfn`, printed to the console. |
+| `-fukui_analysis [wfn]` | 0-1 | | Condensed Fukui indices of `<wfn>` or `-wfn`, printed to the console. HF or DFT orbitals only, as for `-fukui`. |
 | `-promol_nci <f1.xyz> <f2.xyz> [f3.xyz ...] [rcut1] [rcut2] [rho_max] [rdg_max] [colour_max]` | 2+ | `0.95 0.75 0.5 1.0 0.015` | Intermolecular NCI from promolecular densities of two or more fragments. |
 | `-promol_nci_single_thread` | 0 | off | Serialise the promolecular NCI loop. |
 | `-fractal <cube>` | 1 | | Fractal-dimension analysis of a cube. |
@@ -502,7 +530,7 @@ The SCF details go to `SCF.log`.
 | `-xcw_excited <root>` | 1 | off | Fit the population p of one excited state (closed-shell RHF only). The RHF at lambda 0 is converged once on DUSK's own J/K builder (the CIS products need non-symmetric exchange, so the device J/K is not used), its CIS (TDA, `dusk::tddft`) root `<root>` (0 the lowest singlet) gives the unrelaxed excited density D_exc, and p in [0, 1] of D(p) = (1 - p) D_0 + p D_exc is fitted to the data by regula falsi on d Criterion / dp; orbitals, both densities and the atoms' shares stay fixed. Prints the root's excitation energy and oscillator strength, then p, E(p) = E_0 + p omega and the fit, and writes `NA2_0000000.*` from the natural orbitals of D(p). The lambdas of the settings file are not used. Not with `-xcw_casci`, `-tfvc`, `-mbis`, `-embis` or `gaussian_halt`. Example: `-xcw_excited 0`. |
 | `-xyz <file>` | 1 | | The grown molecule, for a settings file with `grown`. |
 | `-twin <9 numbers>` | 9 | | Twin laws applied to the reflections, as in [section 2](#2-scattering-factors-and-tsctscb-tables). |
-| `-mem <MB>` | 1 | | When given, caps the (mu nu\|P) that `-xcw_partition ri` holds (beyond it the tensor is contracted directly); without it that is sized from the memory the job can have. Half of it is DUSK's budget for the stored two-electron integrals; beyond it they are streamed from disk (`save_eri`'s file, else a `dusk-*.tmp` file in the working directory). |
+| `-mem <MB>` | 1 | | When given, caps the (mu nu\|P) that `-xcw_partition ri` holds (beyond it the tensor is contracted directly); without it that is sized from the memory the job can have. Half of it is DUSK's budget for the stored two-electron integrals; beyond it they are recomputed in every build, or streamed from `save_eri`'s file. `SCF.log` starts with a [table of what each way costs](#memory-for-the-two-electron-integrals). |
 | `-acc <0..4>` | 1 | `2` | XCW's integration grid and that of each `.tscb`. |
 | `-xcw_int_precision <eps>` | 1 | `1e-10` | Integral screening threshold of the Fock build (DUSK's own default is `1e-12`). |
 | `-scf_backend dusk` | 1 | `dusk` | The SCF of the fit; `dusk` is the only one accepted (occ's is removed), as is the settings keyword `scf_backend`. |
@@ -600,7 +628,7 @@ them override single values.
 | `soscf` | 0 | | Accepted and ignored; SOSCF is on unless `nososcf`. The ladder is Roothaan < DIIS < SOSCF < TRAH: a cold start runs DIIS until the DIIS error is below `3.3e-3`, then SOSCF (quasi-Newton steps on the orbital rotations, L-BFGS); TRAH takes over when SOSCF stalls or raises the target twice, and runs warm starts (the previous lambda step or a `.fchk` restart) from their first iteration. SOSCF and TRAH start from the natural orbitals of the best density of the step, semicanonical in the Fock matrix. |
 | `check_hessian` | 0 | off | Finite-difference check of the Hessian-vector product on the first second-order step, reported in `SCF.log`; enters TRAH once the DIIS error is below `1e-2`. |
 | `df_basis <name>` | 1 | | Density-fit the Fock build with this auxiliary basis, e.g. `def2-universal-jkfit`. |
-| `hessian_df_basis <name>` | 1 | `none` | Density-fit only the second-order (SOSCF/TRAH) Hessian products with this auxiliary basis from the built-in library, e.g. `def2-universal-jkfit`; the Fock build and the converged result stay exact. `none`: exact Hessian products. Redundant with `df_basis`. |
+| `hessian_df_basis <name>` | 1 | automatic | Density-fit only the second-order (SOSCF/TRAH) Hessian products with this auxiliary basis from the built-in library, e.g. `def2-universal-jkfit`; the Fock build and the converged result stay exact. `none`: exact Hessian products. Unset: exact while the two-electron integrals fit the memory; beyond it `def2-universal-jkfit` if its tensor fits, else exact products screened 100 times more loosely than the Fock build. A named basis is dropped, with exact products, when its tensor does not fit. Redundant with `df_basis`. |
 | `scf_backend dusk` | 1 | `dusk` | Accepted for old settings files; `occ` stops the run. |
 | `guess_basis <name>` | 1 | | Start the first lambda from a Hartree-Fock converged in this smaller basis, projected into the orbital basis. |
 | `load_wfn` | 0 | off | Start the first lambda from `NA2_<start>.fchk` of an earlier run. |
