@@ -779,6 +779,8 @@ bool free_fchk(std::ostream &file, const std::filesystem::path &fchk_name, const
 		}
 		alpha_els += temp_els;
 		int diff = wave.get_multi() - 1;
+		err_checkf(diff >= 0 && diff <= elcount && (elcount - diff) % 2 == 0, "A multiplicity of " + std::to_string(wave.get_multi()) + " does not go with "
+			+ std::to_string(elcount) + " electrons (without ECP cores); check -mult and -charge", file);
 		while (alpha_els - beta_els != diff)
 		{
 				alpha_els++;

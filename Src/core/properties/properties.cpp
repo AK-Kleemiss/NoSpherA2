@@ -834,7 +834,8 @@ bool find_frontier_orbitals(
 	const WFN &wavy,
 	int &homo,
 	int &lumo,
-	bool &unrestricted)
+	bool &unrestricted,
+	std::string *why)
 {
 	homo = -1;
 	lumo = -1;
@@ -858,15 +859,25 @@ bool find_frontier_orbitals(
 	// The tolerance lets the rounded occupations of an SCF file pass.
 	constexpr double occ_tolerance = 1.0e-3;
 	int fractional = 0;
-	double example = 0.0;
+	double lowest = wavy.get_MO_energy(0), highest_occupied = -1.0;
 	for (int i = 0; i < n; i++) {
 		const double occ = wavy.get_MO_occ(i);
-		if (std::abs(occ - std::clamp(std::round(occ), 0.0, 2.0)) > occ_tolerance && fractional++ == 0)
-			example = occ;
+		if (std::abs(occ - std::clamp(std::round(occ), 0.0, 2.0)) > occ_tolerance)
+			fractional++;
+		lowest = std::min(lowest, wavy.get_MO_energy(i));
+		if (occ > 0.5)
+			highest_occupied = std::max(highest_occupied, wavy.get_MO_energy(i));
 	}
-	err_checkf(fractional == 0, "The Fukui functions need the orbitals of an SCF calculation (HF or DFT): " + std::to_string(fractional)
-		+ " of the " + std::to_string(n) + " orbitals have a fractional occupation (the first one " + std::to_string(example)
-		+ "), as natural orbitals of CASSCF, MP2 or CC do, and these have no HOMO and LUMO.", std::cout);
+	// An fchk stores no occupations: one of natural orbitals has them in place of the energies (0 to 2, no core level below 0)
+	const bool occupations_as_energies = lowest > -0.05 && highest_occupied > 0.5 && highest_occupied < 2.05;
+	if (fractional > 0 || occupations_as_energies) {
+		if (why)
+			*why = "The Fukui functions need the orbitals of an SCF calculation (HF or DFT) with whole occupations: "
+			+ (fractional > 0 ? std::to_string(fractional) + " of the " + std::to_string(n) + " orbitals have a fractional occupation"
+				: std::string("the orbital energies of this file are occupations"))
+			+ ", as the natural orbitals of CASSCF, MP2 or CC or a smeared SCF have. These have no HOMO and LUMO.";
+		return false;
+	}
 
 	double best_occ_energy = 0.0;
 	double best_vir_energy = 0.0;
@@ -1146,8 +1157,14 @@ void fukui_analysis(options &opt, std::ostream &log2)
 
 	int homo = -1, lumo = -1;
 	bool unrestricted = false;
-	if (!find_frontier_orbitals(wavy, homo, lumo, unrestricted))
+	std::string why;
+	if (!find_frontier_orbitals(wavy, homo, lumo, unrestricted, &why))
 	{
+		if (!why.empty())
+		{
+			log2 << "\nERROR: " << why << endl;
+			return;
+		}
 		log2 << "\nERROR: no HOMO/LUMO pair found (HOMO index " << homo
 			 << ", LUMO index " << lumo << ")." << endl;
 		if (lumo == -1)

@@ -349,8 +349,11 @@ void properties_calculation(options &opt)
 	{
 		int homo = -1, lumo = -1;
 		bool unrestricted = false;
-		const bool found = find_frontier_orbitals(wavy, homo, lumo, unrestricted);
-		if (!found)
+		std::string why;
+		const bool found = find_frontier_orbitals(wavy, homo, lumo, unrestricted, &why);
+		if (!why.empty())
+			log2 << "WARNING: " << why << " Skipping the Fukui functions." << endl;
+		else if (!found)
 		{
 			log2 << "WARNING: Could not identify a HOMO/LUMO pair (found HOMO index " << homo
 				 << ", LUMO index " << lumo << "). "

@@ -108,7 +108,7 @@ std::vector<help_item>& help_items()
 	{T_density, "", "-def", "-HDEF", "Request deformation density or HDEF."},
 	{T_density, "", "-MO", "<number|all>", "Generate a molecular-orbital property."},
 	{T_density, "fukui", "-fukui", "", "Fukui functions f+/f-/f0 and the dual\n" "descriptor, in the frontier-orbital\n" "approximation. Writes _fukui_plus,\n" "_fukui_minus, _fukui_zero and\n" "_dual_descriptor cubes, plus condensed\n" "per-atom values for all five partitions."},
-	{T_density, "fukui", "-fukui_analysis", "<wfn>", "Reactivity analysis of one wavefunction:\n" "frontier orbitals, HOMO-LUMO gap and the\n" "condensed Fukui functions under Hirshfeld,\n" "Becke, TFVC, MBIS and EMBIS. No cubes, so\n" "no grid, radius or CIF is needed.\n" "Needs SCF orbitals: natural orbitals have\n" "no HOMO and LUMO and are refused."},
+	{T_density, "fukui", "-fukui_analysis", "<wfn>", "Reactivity analysis of one wavefunction:\n" "frontier orbitals, HOMO-LUMO gap and the\n" "condensed Fukui functions under Hirshfeld,\n" "Becke, TFVC, MBIS and EMBIS. No cubes, so\n" "no grid, radius or CIF is needed.\n" "Needs SCF orbitals: natural orbitals have\n" "or smeared occupations have no HOMO/LUMO."},
 	{T_density, "pda", "-pda", "[wfn]", "Probability density analysis (Luechow): the\n" "most likely arrangements of all electrons,\n" "i.e. the maxima of |Psi|^2, with their\n" "probabilities. HF/DFT orbitals, or a CASSCF\n" ".gbw with its PrintWF det output as\n" "<stem>.out beside it. Writes <stem>.pda.json."},
 	{T_density, "pda", "-pda_samples", "<n>", "Samples of |Psi|^2, default 10000."},
 	{T_density, "pda", "-pda_dsim", "<bohr>", "Maxima whose electrons all lie within this\n" "distance are one arrangement, default 0.2."},

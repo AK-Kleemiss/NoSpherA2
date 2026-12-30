@@ -354,6 +354,21 @@ namespace NoSpherA2UnitTests
 		std::filesystem::remove(tmp);
 	}
 
+	//Ce with the 55-electron core of GFN-xTB: the parity is that of the 3 electrons left, not of all 58
+	TEST(FormatConsistencyTests, OddEcpCoreKeepsTheMultiplicity)
+	{
+		WFN w(e_origin::NOT_YET_DEFINED);
+		std::ostringstream log;
+		w.push_back_atom("Ce", 0.0, 0.0, 0.0, 58);
+		w.set_atom_ECP_electrons(0, 55);
+		ASSERT_TRUE(w.guess_multiplicity(log));
+		EXPECT_EQ(w.get_multi(), 2u) << log.str();
+		//a multiplicity that cannot be is an error, not an endless count of electrons
+		w.assign_multi(1);
+		EXPECT_EXIT({ free_fchk(std::cout, std::filesystem::temp_directory_path() / "nosphera2_odd_core.fchk", "", w, false, true); },
+			::testing::ExitedWithCode(ERROR_CHECK_EXIT_CODE), ".*");
+	}
+
 	//accuracy 5 is the largest Becke grid; the fixture with the highest angular momentum of every format has to integrate to its electron count
 	TEST(FormatConsistencyTests, ElectronCountOnLargestGrid_full)
 	{

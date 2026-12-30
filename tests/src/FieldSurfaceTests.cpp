@@ -148,7 +148,7 @@ namespace NoSpherA2UnitTests
 	}
 
 	// Natural orbitals have no HOMO: their "energies" are occupations or mean
-	// nothing (water CASCI gave the O 1s core), so the run stops and says why.
+	// nothing (water CASCI gave the O 1s core), so there is no pair, with the reason.
 	TEST(FukuiTests, FrontierOrbitalsRefuseFractionalOccupations)
 	{
 		WFN wavy;
@@ -159,7 +159,28 @@ namespace NoSpherA2UnitTests
 
 		int homo = -1, lumo = -1;
 		bool unrestricted = false;
-		EXPECT_EXIT({ find_frontier_orbitals(wavy, homo, lumo, unrestricted); }, ::testing::ExitedWithCode(ERROR_CHECK_EXIT_CODE), ".*");
+		std::string why;
+		EXPECT_FALSE(find_frontier_orbitals(wavy, homo, lumo, unrestricted, &why));
+		EXPECT_EQ(homo, -1);
+		EXPECT_EQ(lumo, -1);
+		EXPECT_NE(why.find("2 of the 4 orbitals have a fractional occupation"), std::string::npos) << why;
+	}
+
+	// An fchk stores no occupations: the reader gives 2 and 0, and the energies of
+	// an fchk of natural orbitals (-occ with mp2 or casci) are the occupations.
+	TEST(FukuiTests, FrontierOrbitalsRefuseOccupationsInPlaceOfEnergies)
+	{
+		WFN wavy;
+		wavy.push_back_MO(0, 2.0, 2.000002);
+		wavy.push_back_MO(1, 2.0, 1.976);
+		wavy.push_back_MO(2, 0.0, 0.021);
+		wavy.push_back_MO(3, 0.0, -0.000003);
+
+		int homo = -1, lumo = -1;
+		bool unrestricted = false;
+		std::string why;
+		EXPECT_FALSE(find_frontier_orbitals(wavy, homo, lumo, unrestricted, &why));
+		EXPECT_NE(why.find("energies of this file are occupations"), std::string::npos) << why;
 	}
 
 	// The occupations of an SCF file may be rounded, and a singly occupied

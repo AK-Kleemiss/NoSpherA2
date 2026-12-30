@@ -988,14 +988,15 @@ int WFN::calculate_charge(std::ostream &file)
 
 bool WFN::guess_multiplicity(std::ostream &file)
 {
-	if (get_nr_electrons() % 2 == 0)
+	const auto electrons = get_nr_electrons() - get_nr_ECP_electrons(); //an ECP core can be odd
+	if (electrons % 2 == 0)
 	{
-		file << "With " << get_nr_electrons() << " electrons your system appears to have multiplicity 1." << std::endl;
+		file << "With " << electrons << " electrons your system appears to have multiplicity 1." << std::endl;
 		assign_multi(1);
 	}
-	else if (get_nr_electrons() % 2 == 1)
+	else if (electrons % 2 == 1)
 	{
-		file << "With " << get_nr_electrons() % 2 << " electron this seems to be open shell, assuming multiplicity 2." << std::endl;
+		file << "With " << electrons % 2 << " electron this seems to be open shell, assuming multiplicity 2." << std::endl;
 		assign_multi(2);
 	}
 	else

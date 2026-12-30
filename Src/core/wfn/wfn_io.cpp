@@ -240,7 +240,7 @@ void WFN::declare_ECPs_if_core_electrons_are_missing(std::ostream &file)
 	//no molecule has lost half its cores: NoSpherA2 wrote the ECP core into the charge of its fchk files until December 2026
 	if (missing == 0 && 2 * charge > table_core)
 		file << "\nWARNING: the file gives the molecule a charge of +" << charge << ", so its orbitals lack the core electrons of an ECP."
-			<< " Charges, form factors and potentials will be wrong: convert the original wavefunction again or pass -ECP 1.\n";
+			<< " Charges, form factors and potentials are wrong unless -ECP 1 is given; better convert the original wavefunction again.\n";
 	if (missing != table_core)
 		return;
 	//Newline first: this runs between the caller's "Reading: x" and its " done!"
