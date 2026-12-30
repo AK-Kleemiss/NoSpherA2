@@ -411,6 +411,13 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 				scf.set_guess(w);
 			}
 		}
+		//CI and correlation start from the solution DIIS finds: quasi-Newton steps may leave it for a lower one of broken symmetry (stretched N2)
+		if (ci || (corr && !dh)) {
+			const dusk::Options safe = scf.options();
+			scf.options().second_order = dusk::SecondOrder::Off;
+			r = scf.run();
+			scf.options() = safe;
+		}
 		if (!r.converged) r = scf.run();
 		out << (r.converged ? "converged" : "NOT converged") << " in " << r.iterations << " iterations, E = " << std::fixed << std::setprecision(10) << r.energy << std::endl;
 		err_checkf(r.converged, "-occ: the DUSK SCF of " + toml.string() + " did not converge in " + std::to_string(r.iterations) + " iterations", log);

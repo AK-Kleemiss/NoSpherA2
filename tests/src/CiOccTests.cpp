@@ -71,6 +71,7 @@ namespace
 		o.convergence.gradient = 1e-8;
 		o.convergence.density_rms = 1e-10;
 		o.convergence.density_max = 1e-9;
+		o.second_order = dusk::SecondOrder::Off; //as -occ: at these thresholds quasi-Newton steps leave the symmetric N2 at 2.0 A
 		dusk::SCF scf(mol, basis, o);
 		dusk::Result r = scf.run();
 		EXPECT_TRUE(r.converged);
