@@ -123,6 +123,51 @@ vec cell::apply_symmetry(const vec& pos, const int sym_op) {
 	// closing function
 }
 
+std::vector<cell::cluster_operation> cell::cluster_operations(const ivec& types, const vec2& frac) {
+	const int na = static_cast<int>(types.size());
+	vec centre(3, 0.0);
+	for (int a = 0; a < na; a++)
+		for (int x = 0; x < 3; x++) centre[x] += frac[a][x] / na;
+	std::vector<cluster_operation> found;
+	for (int op = 0; op < static_cast<int>(trans[0].size()); op++) {
+		//the centre stays, but for a lattice translation
+		const vec moved = apply_symmetry(centre, op);
+		cluster_operation c{ op, vec(3), ivec(na, -1) };
+		for (int x = 0; x < 3; x++) c.shift[x] = std::round(centre[x] - moved[x]);
+		bool maps = true;
+		for (int a = 0; a < na && maps; a++) {
+			const vec g = apply_symmetry(frac[a], op);
+			for (int b = 0; b < na && c.image[a] < 0; b++) {
+				if (types[a] != types[b]) continue;
+				const vec d = get_coords_cartesian(g[0] + c.shift[0] - frac[b][0], g[1] + c.shift[1] - frac[b][1], g[2] + c.shift[2] - frac[b][2]);
+				if (std::hypot(d[0], d[1], d[2]) < 0.02) c.image[a] = b;
+			}
+			maps = c.image[a] >= 0;
+		}
+		if (maps) found.push_back(c);
+	}
+	return found;
+}
+
+void cell::symmetrise_cluster(std::vector<asym_atom>& atoms) {
+	ivec types;
+	vec2 frac, sum(atoms.size(), vec(3, 0.0));
+	for (int a = 0; a < static_cast<int>(atoms.size()); a++) {
+		types.push_back(atoms[a].type);
+		frac.push_back({ atoms[a].frac_pos[0], atoms[a].frac_pos[1], atoms[a].frac_pos[2] });
+	}
+	const std::vector<cluster_operation> ops = cluster_operations(types, frac);
+	for (int o = 0; o < static_cast<int>(ops.size()); o++)
+		for (int a = 0; a < static_cast<int>(atoms.size()); a++) {
+			const vec g = apply_symmetry(frac[a], ops[o].op);
+			for (int x = 0; x < 3; x++) sum[ops[o].image[a]][x] += (g[x] + ops[o].shift[x]) / ops.size();
+		}
+	for (int a = 0; a < static_cast<int>(atoms.size()); a++) {
+		const vec p = get_coords_cartesian(sum[a][0], sum[a][1], sum[a][2]);
+		for (int x = 0; x < 3; x++) atoms[a].frac_pos[x] = sum[a][x], atoms[a].pos[x] = p[x];
+	}
+}
+
 std::string cell::symop_string(const int sym_op) const {
 	std::string s;
 	for (int i = 0; i < 3; i++) {

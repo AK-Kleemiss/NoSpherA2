@@ -44,7 +44,6 @@ private:
 	vec2 trans;
 
 	void convert_to_fracs(std::vector<asym_atom>& atoms, const std::string input_unit);
-	vec apply_symmetry(const vec& pos, const int sym_op);
 	bool check_special(const vec& pos1, const vec& pos2, const double& tolerance = 1e-10);
 	bool check_identity(const int& sym_op);
 
@@ -280,6 +279,16 @@ public:
 	double get_sym(const int& i, const int& j, const int& k) const { return sym[i][j][k]; };
 	ivec3 get_sym() const { return sym; };
 	vec2 get_trans() const { return trans; };
+	vec apply_symmetry(const vec& pos, const int sym_op);
+	// The operations that, with one lattice translation for all, put every atom of a cluster (types, fractional positions) on an atom of its type
+	struct cluster_operation {
+		int op;
+		vec shift;
+		ivec image;
+	};
+	std::vector<cluster_operation> cluster_operations(const ivec& types, const vec2& frac);
+	// Moves the atoms of a cluster by the rounding of their coordinates, onto positions its operations map onto each other exactly
+	void symmetrise_cluster(std::vector<asym_atom>& atoms);
 	double get_a() const { return a; };
 	double get_b() const { return b; };
 	double get_c() const { return c; };

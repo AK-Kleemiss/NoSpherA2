@@ -192,6 +192,8 @@ public:
 	quality_criteria quality_criteria;
 	// Store the unit cell
 	cell unit_cell;
+	// unit_cell with every operation of the CIF, before a grown model deletes some
+	cell full_cell;
 	// Store the atoms of the asymmetric unit (or the grown unit)
 	std::vector<asym_atom> asym_atoms;
 	// The asymmetric unit, the grown cluster with the operation behind each grown atom, the kept operations

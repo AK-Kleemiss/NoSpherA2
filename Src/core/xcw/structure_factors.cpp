@@ -143,6 +143,8 @@ structure_factors::structure_factors(options& opt_in) {
 			// Fifth step of the symmetry resolution: Delete the fully applied operations and solve the symmetry factors for the operations that are kept;
 			// the grid integrates the images under the kept operations only, the table keeps every CIF operation's for Olex2
 			scatter_data.hkl_tsc = scatter_data.hkl_enlarged;
+			full_cell = unit_cell;
+			if (opt_in.xcw_settings.cluster_symmetry) full_cell.symmetrise_cluster(asym_atoms);
 			applied_symmetry = unit_cell.apply_grown(scatter_data.hkl_table, scatter_data.hkl_enlarged, asym_atoms);
 		}
 		else {
