@@ -118,7 +118,7 @@ directory), `method` (`hf`/`rhf`, `uhf`, a functional by its libxc name or one o
 full name, else DUSK's `<name>.gbs`, e.g. `aug-cc-pvtz`, `def2-svpd`, `def2-qzvppd`, or the path of your own Gaussian94 file;
 an unknown name stops the run) and `df-basis` (from the built-in library; `df-basis` fits J,
 and K goes by COSX or RI, see `jk`), `charge`, `multiplicity` (above 1 runs unrestricted), `threads`, `output` (`fchk`, `molden` or `json`,
-written as `<stem>.owf.<ext>`), `dft_grid_max_angular` (`302`, picks DUSK's grid level) and `spherical` (`true` only).
+written as `<stem>.owf.<ext>` beside the `.toml`; the list form `["fchk"]` of occ is read too), `dft_grid_max_angular` (`302`, picks DUSK's grid level) and `spherical` (`true` only).
 `dft_grid_min_angular` and `dft_grid_radial_precision` are read and ignored; any other key stops the run, and so do ECP
 atoms and `rohf`/`roks`. The iterations go to `NoSpherA2_OCC.log` (`<stem>.log` for a `-mtc` part).
 
