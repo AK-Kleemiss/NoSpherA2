@@ -14,6 +14,7 @@
 #include <dusk/scf.hpp>
 #undef I
 
+#include <atomic>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -21,6 +22,7 @@
 #include <iostream>
 #include <sstream>
 #include <string>
+#include <thread>
 
 namespace
 {
@@ -281,6 +283,33 @@ TEST(OccTaskTests, SolventFrequenciesGoByDifferences)
 	std::filesystem::remove_all(tmp_dir());
 }
 
+//the form Olex2 writes: output as a list, and the wavefunction beside the input, not in the working directory
+TEST(OccTaskTests, OutputListAndPlace)
+{
+	const run r = occ(toml("listed", "hf", "sto-3g", "output = [\"fchk\"]\n"));
+	const std::filesystem::path f = tmp_dir() / "listed.owf.fchk";
+	ASSERT_TRUE(std::filesystem::exists(f)) << r.log;
+	EXPECT_FALSE(std::filesystem::exists("listed.owf.fchk"));
+	EXPECT_NEAR(WFN(f).get_total_energy(), r.wfn.get_total_energy(), 1e-6);
+	std::filesystem::remove_all(tmp_dir());
+}
+
+//with a df-basis the exchange is COSX unless jk says otherwise; "ri" and "exact" give their own energies
+TEST(OccTaskTests, CosxIsTheDefaultWithAFittingBasis)
+{
+	const std::string df = "df-basis = \"def2-universal-jkfit\"\n";
+	const run def = occ(toml("def", "hf", "def2-svp", df)), cosx = occ(toml("cosx", "hf", "def2-svp", df + "jk = \"cosx\"\n")), ri = occ(toml("ri", "hf", "def2-svp", df + "jk = \"ri\"\n")),
+		exact = occ(toml("exact", "hf", "def2-svp", df + "jk = \"exact\"\n")), four = occ(toml("four", "hf", "def2-svp", ""));
+	EXPECT_NE(def.scf_log.find("cosx grid 1"), std::string::npos) << def.scf_log;
+	EXPECT_EQ(ri.scf_log.find("cosx"), std::string::npos) << ri.scf_log;
+	EXPECT_NEAR(def.wfn.get_total_energy(), cosx.wfn.get_total_energy(), 1e-9);
+	EXPECT_GT(std::abs(def.wfn.get_total_energy() - ri.wfn.get_total_energy()), 1e-7);
+	EXPECT_LT(std::abs(def.wfn.get_total_energy() - ri.wfn.get_total_energy()), 1e-3);
+	EXPECT_NEAR(exact.wfn.get_total_energy(), four.wfn.get_total_energy(), 1e-9);
+	std::cout << "E(COSX) - E(exact) " << def.wfn.get_total_energy() - exact.wfn.get_total_energy() << ", E(RI) - E(exact) " << ri.wfn.get_total_energy() - exact.wfn.get_total_energy() << std::endl;
+	std::filesystem::remove_all(tmp_dir());
+}
+
 //sfX2C-1e lowers the energy of water by the scalar-relativistic correction of the oxygen core (about 0.05 Eh)
 TEST(OccTaskTests, X2cLowersTheEnergyOfWater)
 {
@@ -390,11 +419,29 @@ TEST(OccTaskDeathTest, RefusedCombinations)
 	refused(toml("bad_rel", "hf", "sto-3g", "relativistic = \"dkh2\"\n"), "relativistic must be none or x2c");
 	refused(toml("x2c_hess", "hf", "sto-3g", "task = \"freq\"\nrelativistic = \"x2c\"\nfreq_method = \"analytic\"\n"), "x2c.* has no analytic Hessian");
 	refused(toml("x2c_ecp", "hf", "def2-svp", "relativistic = \"x2c\"\n", hi), "needs an all-electron basis");
-	refused(toml("bad_jk", "hf", "sto-3g", "jk = \"rijk\"\n"), "jk must be auto or cosx");
+	refused(toml("bad_jk", "hf", "sto-3g", "jk = \"rijk\"\n"), "jk must be auto, cosx, ri or exact");
+	refused(toml("ri_no_df", "hf", "sto-3g", "jk = \"ri\"\n"), "needs a df-basis");
 	refused(toml("ccsd_cosx", "ccsd", "sto-3g", "jk = \"cosx\"\n"), "needs exact exchange");
 	refused(toml("grid_only", "hf", "sto-3g", "cosx_grid = 2\n"), "cosx_grid needs jk");
 	refused(toml("grid_range", "hf", "sto-3g", "jk = \"cosx\"\ncosx_grid = 6\n"), "cosx_grid must be 1..5");
 	refused(toml("cosx_opt", "hf", "sto-3g", "task = \"opt\"\njk = \"cosx\"\ncosx_grid = 1\n"), "needs cosx_grid >= 2");
 	refused(toml("cosx_hess", "hf", "sto-3g", "task = \"freq\"\njk = \"cosx\"\nfreq_method = \"analytic\"\n"), "has no analytic Hessian");
 	std::filesystem::remove_all(tmp_dir());
+}
+
+//The SCF log can be followed: an iteration is in the file before the last one is done
+TEST(OccTaskTests, IterationsReachTheLogWhileTheScfRuns)
+{
+	const std::filesystem::path f = toml("follow", "pbe0", "def2-tzvp", ""), s = tmp_dir() / "follow_scf.log";
+	std::filesystem::remove(s);
+	std::atomic<bool> done = false;
+	std::thread scf([&] { std::ostringstream log; wavefunction_from_toml(f, 0, s, log); done = true; });
+	bool seen = false;
+	while (!done && !seen) {
+		const std::string text = read_text(s);
+		seen = text.find("\n   2 ") != std::string::npos && text.find("converged") == std::string::npos;
+		std::this_thread::sleep_for(std::chrono::milliseconds(2));
+	}
+	scf.join();
+	EXPECT_TRUE(seen) << read_text(s);
 }

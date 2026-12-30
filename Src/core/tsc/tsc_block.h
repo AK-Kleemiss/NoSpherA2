@@ -2,10 +2,13 @@
 
 #include "convenience.h"
 
+#include <cctype>
 #include <charconv>
 #include <cstdint>
 #include <cstring>
 #include <limits>
+#include <map>
+#include <set>
 #include <type_traits>
 #include <unordered_set>
 #include "atoms.h"
@@ -43,54 +46,72 @@ private:
 		return std::isnan(value.real()) || std::isnan(value.imag());
 	}
 
-	static void validate_sf_row(const cvec& row)
+	static bool has_nan(const cvec& row)
 	{
-		const cdouble* values = row.data();
-		const std::size_t size = row.size();
-		for (std::size_t i = 0; i < size; ++i)
-		{
-			if (has_nan(values[i]))
-				err_checkf(false, nan_message_, std::cout);
-		}
+		return std::any_of(row.begin(), row.end(), [](const cdouble& value) { return has_nan(value); });
 	}
 
-	template <ScattererValue Label>
-	static ScattererLabels make_scatterers(const std::vector<Label>& labels)
+	//an atomID is the atom, so a repeated one is dropped; two atoms (disorder parts) can share a label, so that one is refused
+	static bool is_first(std::unordered_set<ScattererLabel>& seen, const ScattererLabel& key)
 	{
+		if (seen.insert(key).second)
+			return true;
+		if (std::holds_alternative<std::string>(key))
+			throw std::runtime_error("Scatterer label " + std::get<std::string>(key) + " occurs more than once in one table");
+		std::cout << "Warning: Duplicate scatterer: " << std::get<atomID>(key) << "\n";
+		return false;
+	}
+
+	//the first of a repeated key stays, a later one goes with its row
+	void drop_duplicate_scatterers()
+	{
+		if (sf_.size() != scatterers_.size())
+			return; // left to validate_dimensions()
 		std::unordered_set<ScattererLabel> seen;
-		seen.reserve(labels.size());
-
-		ScattererLabels result;
-		result.reserve(labels.size());
-
-		for (const auto& label : labels) {
-			if (!seen.insert(label).second) { // Slighty stupid printing of duplicates, as the type of the label can be string, atomID or the variant.
-				if constexpr (std::same_as<std::remove_cvref_t<Label>, std::string> || std::same_as<std::remove_cvref_t<Label>, atomID>) {
-					std::cout << "Warning: Duplicate scatterer: " << label << "\n";
-				}
-				else { //If it ist the variant, we have to use std::visit to print the value.
-					std::cout << "Warning: Duplicate scatterer: ";
-					std::visit([](const auto& value) { std::cout << value; }, label);
-				}
+		seen.reserve(scatterers_.size());
+		std::size_t kept = 0;
+		for (std::size_t i = 0; i < scatterers_.size(); ++i)
+		{
+			if (!is_first(seen, scatterers_[i]))
 				continue;
+			if (kept != i)
+			{
+				scatterers_[kept] = std::move(scatterers_[i]);
+				sf_[kept] = std::move(sf_[i]);
 			}
-			result.emplace_back(label);
+			++kept;
 		}
+		scatterers_.resize(kept);
+		sf_.resize(kept);
+	}
 
-		return result;
+	static bool header_has_AD(const std::string& header)
+	{
+		std::istringstream input(header);
+		std::string line;
+		while (getline_universal(input, line))
+			if (line.starts_with("AD:"))
+			{
+				const std::size_t at = line.find_first_not_of(" \t", 3);
+				return at != std::string::npos && (line[at] == 'T' || line[at] == 't');
+			}
+		return false;
 	}
 
 	static cvec2 copy_and_validate_sf(
 		const std::vector<std::vector<numtype>>& given_sf)
 	{
 		cvec2 result(given_sf.size());
+		bool bad = false;
 
-#pragma omp parallel for
+#pragma omp parallel for reduction(||:bad)
 		for (int i = 0; i < static_cast<int>(given_sf.size()); ++i)
 		{
 			result[i].assign(given_sf[i].begin(), given_sf[i].end());
-			validate_sf_row(result[i]);
+			bad = bad || has_nan(result[i]);
 		}
+		//not in the loop: exit() from a thread of the team hangs the process
+		err_checkf(!bad, nan_message_, std::cout);
 		return result;
 	}
 
@@ -127,7 +148,8 @@ private:
 		std::string given_header)
 	{
 		sf_ = copy_and_validate_sf(given_sf);
-		scatterers_ = make_scatterers(given_scatterers);
+		scatterers_.assign(given_scatterers.begin(), given_scatterers.end());
+		drop_duplicate_scatterers();
 
 		if constexpr (std::same_as<
 			std::remove_cvref_t<IndexInput>,
@@ -141,7 +163,7 @@ private:
 		}
 
 		header_ = std::move(given_header);
-		anomalous_dispersion_ = false;
+		anomalous_dispersion_ = header_has_AD(header_);
 	}
 
 	[[nodiscard]] bool uses_ids() const
@@ -525,12 +547,15 @@ public:
 		if (header_size < 0)
 			throw std::runtime_error("Negative header size in TSCB file");
 		header_ = read_bytes(in, static_cast<std::size_t>(header_size));
+		anomalous_dispersion_ = header_has_AD(header_);
 
 		read_binary_scatterers(in);
 
 		const std::int32_t reflection_count = read_scalar<std::int32_t>(in);
 		if (reflection_count < 0)
 			throw std::runtime_error("Negative reflection count in TSCB file");
+		if (reflection_count == 0)
+			throw std::runtime_error("TSCB file contains no reflections");
 		indices_.assign(3, {});
 		for (auto& dimension : indices_)
 			dimension.reserve(static_cast<std::size_t>(reflection_count));
@@ -555,6 +580,10 @@ public:
 		if (in.peek() != std::char_traits<char>::eof())
 			throw std::runtime_error("Unexpected trailing bytes in TSCB file; incompatible binary layout");
 
+		for (const auto& row : sf_)
+			if (has_nan(row))
+				throw std::runtime_error(std::string(nan_message_) + " in " + file_name.string());
+		drop_duplicate_scatterers();
 		validate_dimensions();
 	}
 
@@ -618,6 +647,7 @@ public:
 
 	void set_AD(bool value) noexcept { anomalous_dispersion_ = value; }
 	[[nodiscard]] bool get_AD() const noexcept { return anomalous_dispersion_; }
+	[[nodiscard]] const std::string& get_header() const noexcept { return header_; }
 
 	[[nodiscard]] std::array<numtype_index, 3> get_indices(
 		std::size_t reflection) const
@@ -765,6 +795,9 @@ public:
 		prototype.scatterers_ = scatterers;
 		prototype.header_ = header;
 		prototype.validate_uniform_scatterer_type();
+		std::unordered_set<ScattererLabel> seen;
+		for (const auto& scatterer : scatterers)
+			is_first(seen, scatterer);
 		const std::string binary_file_header = prototype.binary_header();
 		write_scalar(out, checked_binary_size(binary_file_header.size(), "Header size"));
 		write_bytes(out, binary_file_header.data(), binary_file_header.size());
@@ -795,7 +828,11 @@ public:
 			for (std::size_t dimension = 0; dimension < 3; ++dimension)
 				std::memcpy(p + dimension * sizeof(numtype_index), &idx[dimension][r], sizeof(numtype_index));
 			for (std::size_t a = 0; a < sf_block.size(); ++a)
+			{
+				if (has_nan(sf_block[a][r]))
+					throw std::runtime_error(nan_message_);
 				std::memcpy(p + head + a * fs, &sf_block[a][r], fs);
+			}
 		}
 		write_bytes(out, buffer.data(), n * rec);
 	}
@@ -864,9 +901,7 @@ namespace tsc_merge_detail
 
 	struct ParsedHeader
 	{
-		std::vector<ScattererLabel> file_labels;
-		std::vector<std::size_t> global_label_indices;
-		std::size_t new_label_count = 0;
+		ScattererLabels file_labels;
 		std::string header;
 	};
 
@@ -877,36 +912,9 @@ namespace tsc_merge_detail
 		int l{};
 	};
 
-	inline bool is_zero(const ReflectionKey& key) noexcept
+	inline i3 friedel_mate(const i3& h) noexcept
 	{
-		return key.h == 0 && key.k == 0 && key.l == 0;
-	}
-
-	inline bool equals(const ReflectionKey& lhs, const ReflectionKey& rhs) noexcept
-	{
-		return lhs.h == rhs.h && lhs.k == rhs.k && lhs.l == rhs.l;
-	}
-
-	inline bool equals_friedel_mate(
-		const ReflectionKey& lhs,
-		const ReflectionKey& rhs) noexcept
-	{
-		return lhs.h == -rhs.h && lhs.k == -rhs.k && lhs.l == -rhs.l;
-	}
-
-	inline std::filesystem::path ensure_text_tsc(
-		const std::filesystem::path& input)
-	{
-		if (input.extension() != ".tscb")
-			return input;
-
-		std::filesystem::path output = input;
-		output.replace_extension(".tsc");
-
-		std::cout << "Converting to: " << output << '\n';
-		tsc_block<int, cdouble> block(input);
-		block.write_tsc_file(output, output);
-		return output;
+		return { -h[0], -h[1], -h[2] };
 	}
 
 	inline ScattererLabel parse_label(
@@ -920,16 +928,10 @@ namespace tsc_merge_detail
 
 	inline ParsedHeader read_header(
 		std::istream& input,
-		ScattererLabels& global_labels,
+		ScattererLabels& labels,
 		bool keep_header)
 	{
 		ParsedHeader result;
-		std::unordered_map<ScattererLabel, std::size_t> known_labels;
-		known_labels.reserve(global_labels.size());
-
-		for (std::size_t i = 0; i < global_labels.size(); ++i)
-			known_labels.emplace(global_labels[i], i);
-
 		std::string line;
 		bool found_data = false;
 
@@ -944,22 +946,7 @@ namespace tsc_merge_detail
 				std::string token;
 
 				while (labels_input >> token)
-				{
-					ScattererLabel label = parse_label(token, is_ids);
-					result.file_labels.push_back(label);
-
-					auto [position, inserted] = known_labels.emplace(
-						label,
-						global_labels.size());
-
-					if (inserted)
-					{
-						global_labels.push_back(label);
-						++result.new_label_count;
-					}
-
-					result.global_label_indices.push_back(position->second);
-				}
+					result.file_labels.push_back(parse_label(token, is_ids));
 				continue;
 			}
 
@@ -969,7 +956,7 @@ namespace tsc_merge_detail
 				break;
 			}
 
-			if (keep_header && line.find("AD: ") == std::string::npos)
+			if (keep_header)
 			{
 				result.header += line;
 				result.header.push_back('\n');
@@ -982,6 +969,7 @@ namespace tsc_merge_detail
 		if (result.file_labels.empty())
 			throw std::runtime_error("TSC file contains no scatterers");
 
+		labels = result.file_labels;
 		return result;
 	}
 
@@ -990,9 +978,11 @@ namespace tsc_merge_detail
 		ReflectionKey& key,
 		cvec& values)
 	{
+		if (line.find_first_not_of(" \t\r") == std::string::npos)
+			return false;
 		std::istringstream input(line);
 		if (!(input >> key.h >> key.k >> key.l))
-			return false;
+			throw std::runtime_error("No integer h k l in TSC row: " + line.substr(0, 60));
 
 		values.clear();
 		std::string token;
@@ -1010,25 +1000,6 @@ namespace tsc_merge_detail
 		return true;
 	}
 
-	inline std::optional<std::pair<std::size_t, bool>> find_reflection(
-		const ivec2& indices,
-		const ReflectionKey& key)
-	{
-		for (std::size_t i = 0; i < indices[0].size(); ++i)
-		{
-			const ReflectionKey existing{
-				indices[0][i], indices[1][i], indices[2][i] };
-
-			if (equals(key, existing))
-				return std::pair{ i, false };
-
-			if (equals_friedel_mate(key, existing))
-				return std::pair{ i, true };
-		}
-
-		return std::nullopt;
-	}
-
 	inline void append_reflection(
 		ivec2& indices,
 		const ReflectionKey& key)
@@ -1038,72 +1009,9 @@ namespace tsc_merge_detail
 		indices[2].push_back(key.l);
 	}
 
-	inline void assign_values(
-		cvec2& form_factors,
-		const ParsedHeader& parsed,
-		const cvec& values,
-		std::size_t reflection,
-		bool conjugate)
-	{
-		if (values.size() != parsed.file_labels.size())
-			throw std::runtime_error("Scatterer and form-factor counts differ in TSC row");
-
-		for (std::size_t local = 0; local < values.size(); ++local)
-		{
-			const std::size_t global = parsed.global_label_indices[local];
-			if (form_factors[global].size() <= reflection)
-				form_factors[global].resize(reflection + 1);
-
-			form_factors[global][reflection] =
-				conjugate ? std::conj(values[local]) : values[local];
-		}
-	}
-
-	inline void read_checked_data(
-		std::istream& input,
-		std::size_t file_index,
-		const ParsedHeader& parsed,
-		ivec2& indices,
-		cvec2& form_factors)
-	{
-		std::string line;
-		ReflectionKey key;
-		cvec values;
-
-		while (getline_universal(input, line))
-		{
-			if (!parse_data_row(line, key, values) || is_zero(key))
-				continue;
-
-			if (file_index == 0)
-			{
-				if (find_reflection(indices, key))
-					continue;
-
-				const std::size_t reflection = indices[0].size();
-				append_reflection(indices, key);
-				for (auto& row : form_factors)
-					row.resize(reflection + 1);
-				assign_values(form_factors, parsed, values, reflection, false);
-				continue;
-			}
-
-			const auto match = find_reflection(indices, key);
-			if (!match)
-				continue;
-
-			assign_values(
-				form_factors,
-				parsed,
-				values,
-				match->first,
-				match->second);
-		}
-	}
-
 	inline void read_unchecked_data(
 		std::istream& input,
-		std::size_t file_index,
+		std::size_t /*file_index*/,
 		const ParsedHeader& parsed,
 		ivec2& indices,
 		cvec2& form_factors)
@@ -1111,34 +1019,102 @@ namespace tsc_merge_detail
 		std::string line;
 		ReflectionKey key;
 		cvec values;
-		std::size_t reflection = 0;
 
 		while (getline_universal(input, line))
 		{
 			if (!parse_data_row(line, key, values))
 				continue;
+			if (values.size() != parsed.file_labels.size())
+				throw std::runtime_error("Scatterer and form-factor counts differ in TSC row");
 
-			if (file_index == 0)
-			{
-				append_reflection(indices, key);
-				for (auto& row : form_factors)
-					row.resize(reflection + 1);
-			}
-			else if (reflection >= indices[0].size())
-			{
-				throw std::runtime_error(
-					"A merged TSC file contains more reflections than the first file");
-			}
-
-			assign_values(form_factors, parsed, values, reflection, false);
-			++reflection;
+			append_reflection(indices, key);
+			for (std::size_t i = 0; i < values.size(); ++i)
+				form_factors[i].push_back(values[i]);
 		}
 
-		if (file_index != 0 && reflection != indices[0].size())
+		if (indices[0].empty())
+			throw std::runtime_error("TSC file contains no reflections");
+	}
+
+	//.tscb by its extension, anything else as text
+	inline tsc_block<int, cdouble> read_table(const std::filesystem::path& file)
+	{
+		std::string extension = file.extension().string();
+		std::transform(extension.begin(), extension.end(), extension.begin(),
+			[](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+		if (extension == ".tscb")
+			return tsc_block<int, cdouble>(file);
+
+		std::ifstream input(file);
+		if (!input)
+			throw std::runtime_error("Failed to open TSC file: " + file.string());
+		ScattererLabels labels;
+		ivec2 indices(3);
+		const ParsedHeader parsed = read_header(input, labels, true);
+		cvec2 form_factors(labels.size());
+		read_unchecked_data(input, 0, parsed, indices, form_factors);
+		return tsc_block<int, cdouble>(form_factors, labels, indices, parsed.header);
+	}
+
+	using row_map = std::map<i3, std::size_t>;
+
+	//f(-h) = f(h)* stands in for an absent h unless the table holds anomalous dispersion
+	inline row_map::const_iterator find_row(const row_map& rows, const i3& h, const bool mates)
+	{
+		const auto found = rows.find(h);
+		return found == rows.end() && mates ? rows.find(friedel_mate(h)) : found;
+	}
+
+	//the reflections every table has, in the order of the first; the others are counted, a Friedel pair once
+	inline ivec2 common_reflections(const std::vector<row_map>& rows, const tsc_block<int, cdouble>& first, const bool mates)
+	{
+		ivec2 indices(3);
+		std::set<i3> written, left_out;
+		for (std::size_t r = 0; r < first.reflection_size(); ++r)
 		{
-			throw std::runtime_error(
-				"A merged TSC file contains a different number of reflections");
+			const i3 h = first.get_indices(r);
+			if (std::all_of(rows.begin(), rows.end(), [&](const row_map& part) { return find_row(part, h, mates) != part.end(); }) && written.insert(h).second)
+				append_reflection(indices, { h[0], h[1], h[2] });
 		}
+		if (written.empty())
+			throw std::runtime_error("The tables have no reflection in common");
+		for (const row_map& part : rows)
+			for (const auto& [h, r] : part)
+				if (!written.contains(h) && !(mates && written.contains(friedel_mate(h))))
+					left_out.insert(mates ? std::max(h, friedel_mate(h)) : h);
+		if (!left_out.empty())
+		{
+			const i3& h = *left_out.rbegin();
+			//std::cout is the log here
+			for (std::ostream* out : { &std::cout, &std::cerr })
+				*out << "WARNING: " << left_out.size() << " reflection(s) are not in every table and are left out, e.g. "
+					<< h[0] << ' ' << h[1] << ' ' << h[2] << '\n';
+		}
+		return indices;
+	}
+
+	//the rows of part in the order of indices, which has to come from common_reflections
+	inline cvec2 match_reflections(const tsc_block<int, cdouble>& part, const row_map& rows, const ivec2& indices, const bool mates)
+	{
+		const std::size_t size = indices[0].size();
+		std::vector<std::size_t> source(size);
+		bvec conjugate(size, false);
+		for (std::size_t r = 0; r < size; ++r)
+		{
+			const i3 h{ indices[0][r], indices[1][r], indices[2][r] };
+			const auto found = find_row(rows, h, mates);
+			source[r] = found->second;
+			conjugate[r] = found->first != h;
+		}
+
+		cvec2 result(part.scatterer_size(), cvec(size));
+		for (std::size_t s = 0; s < result.size(); ++s)
+		{
+			const cvec& row = part.get_sf_for_scatterer(s);
+			for (std::size_t r = 0; r < size; ++r)
+				result[s][r] = conjugate[r] ? std::conj(row[source[r]]) : row[source[r]];
+		}
+		return result;
 	}
 
 	inline bool merge_tscs_impl(
@@ -1147,67 +1123,57 @@ namespace tsc_merge_detail
 		bool old_tsc,
 		ReflectionPolicy policy)
 	{
-		if (mode.empty() || files.empty())
-			return false;
-
-		ScattererLabels labels;
-		ivec2 indices(3);
-		cvec2 form_factors;
-		std::string header;
-
 		try
 		{
+			if (mode.empty() || files.empty())
+				throw std::runtime_error("needs at least one table");
+
+			const bool match = policy == ReflectionPolicy::MatchIncludingFriedelMates;
+			std::vector<tsc_block<int, cdouble>> parts;
+			std::vector<row_map> rows(match ? files.size() : 0);
 			for (std::size_t file_index = 0; file_index < files.size(); ++file_index)
 			{
 				std::cout << "Reading file number " << file_index + 1
 					<< ": " << files[file_index] << '\n';
-
-				const std::filesystem::path input_path =
-					ensure_text_tsc(files[file_index]);
-
-				std::ifstream input(input_path);
-				if (!input)
-					throw std::runtime_error("Failed to open TSC file: " + input_path.string());
-
-				const std::size_t old_label_count = labels.size();
-				ParsedHeader parsed = read_header(
-					input,
-					labels,
-					file_index == 0);
-
-				if (file_index == 0)
-					header = parsed.header;
-
-				form_factors.resize(labels.size());
-				for (std::size_t i = old_label_count; i < form_factors.size(); ++i)
-					form_factors[i].resize(indices[0].size());
-
-				std::cout << "Read " << parsed.file_labels.size()
-					<< " atoms, " << parsed.new_label_count
-					<< " are new.\nReading data block...\n";
-
-				if (policy == ReflectionPolicy::MatchIncludingFriedelMates)
+				parts.push_back(read_table(files[file_index]));
+				const tsc_block<int, cdouble>& part = parts.back();
+				if (part.get_AD() != parts[0].get_AD())
 				{
-					read_checked_data(
-						input, file_index, parsed, indices, form_factors);
+					if (match)
+						throw std::runtime_error("Only some of the tables are marked AD: TRUE (anomalous dispersion)");
+					std::cout << "WARNING: AD (anomalous dispersion) differs from the first file, whose flag is kept\n";
 				}
+				if (match)
+					for (std::size_t r = 0; r < part.reflection_size(); ++r)
+						rows[file_index].emplace(part.get_indices(r), r);
+				else if (part.reflection_size() != parts[0].reflection_size())
+					throw std::runtime_error("A merged TSC file contains a different number of reflections");
+			}
+
+			const bool mates = !parts[0].get_AD();
+			const ivec2 indices = match ? common_reflections(rows, parts[0], mates) : parts[0].get_index_vector();
+			tsc_block<int, cdouble> combined;
+			for (std::size_t file_index = 0; file_index < files.size(); ++file_index)
+			{
+				const tsc_block<int, cdouble> part = std::move(parts[file_index]);
+				cvec2 form_factors;
+				if (match)
+					form_factors = match_reflections(part, rows[file_index], indices, mates);
 				else
-				{
-					read_unchecked_data(
-						input, file_index, parsed, indices, form_factors);
-				}
+					for (std::size_t s = 0; s < part.scatterer_size(); ++s)
+						form_factors.push_back(part.get_sf_for_scatterer(s));
 
-				std::cout << "Data for " << indices[0].size()
+				const std::size_t before = combined.scatterer_size();
+				combined.append(
+					tsc_block<int, cdouble>(form_factors, part.get_scatterers(), indices, part.get_header()),
+					std::cout);
+				std::cout << "Read " << part.scatterer_size()
+					<< " atoms, " << combined.scatterer_size() - before
+					<< " are new.\nData for " << indices[0].size()
 					<< " indices read.\n";
 			}
 
 			std::cout << "Writing combined file...\n";
-			tsc_block<int, cdouble> combined(
-				form_factors,
-				labels,
-				indices,
-				header);
-
 			if (old_tsc)
 				combined.write_tsc_file("combined", "combined.tsc");
 			else
@@ -1218,6 +1184,8 @@ namespace tsc_merge_detail
 		}
 		catch (const std::exception& error)
 		{
+			//Olex2 shows stdout only
+			std::cout << "Could not merge TSC files: " << error.what() << '\n';
 			std::cerr << "Could not merge TSC files: " << error.what() << '\n';
 			return false;
 		}

@@ -317,6 +317,69 @@ namespace NoSpherA2UnitTests
 		std::filesystem::remove(tmp);
 	}
 
+	//HgI2 with def2 ECPs: the fchk holds the molecule's charge, not the 116 core electrons, and Gaussian's ECP-RNFroz, so it
+	//reads back as the same ECP wavefunction; a file with the cores in the charge, as written before, is warned about
+	TEST(FormatConsistencyTests, FchkKeepsTheEcp)
+	{
+		const auto tmp = std::filesystem::temp_directory_path() / "nosphera2_fchk_ecp.fchk";
+		std::ostringstream log;
+		WFN a(nos_test_repo_root() / "tests" / "ECP_HgI2" / "HgI2_def2.gbw", false);
+		ASSERT_EQ(a.get_nr_ECP_electrons(), 116u);
+		a.assign_charge(a.calculate_charge());
+		EXPECT_EQ(a.get_charge(), 0);
+		ASSERT_TRUE(a.guess_multiplicity(log));
+		ASSERT_TRUE(free_fchk(log, tmp, "", a, false, true));
+		WFN b(e_origin::NOT_YET_DEFINED);
+		std::ostringstream read;
+		b.read_known_wavefunction_format(tmp, read, false);
+		expect_same_density(a, b, 1e-6, "HgI2_def2.gbw vs its fchk");
+		EXPECT_EQ(b.get_charge(), 0);
+		EXPECT_TRUE(b.get_has_ECPs());
+		EXPECT_EQ(b.get_ECP_mode(), a.get_ECP_mode());
+		for (int i = 0; i < 3; i++)
+		{
+			EXPECT_EQ(b.get_atom_charge(i), a.get_atom_charge(i));
+			EXPECT_EQ(b.get_atom_ECP_electrons(i), a.get_atom_ECP_electrons(i));
+		}
+		EXPECT_EQ(read.str().find("a charge of +"), std::string::npos) << read.str();
+		for (int i = 0; i < 3; i++)
+			a.set_atom_ECP_electrons(i, 0);
+		a.assign_charge(a.calculate_charge());
+		EXPECT_EQ(a.get_charge(), 116);
+		ASSERT_TRUE(free_fchk(log, tmp, "", a, false, true));
+		WFN old(e_origin::NOT_YET_DEFINED);
+		std::ostringstream old_read;
+		old.read_known_wavefunction_format(tmp, old_read, false);
+		EXPECT_NE(old_read.str().find("a charge of +116"), std::string::npos) << old_read.str();
+		std::filesystem::remove(tmp);
+	}
+
+	//Ce with the 55-electron core of GFN-xTB: the parity is that of the 3 electrons left, not of all 58
+	TEST(FormatConsistencyTests, OddEcpCoreKeepsTheMultiplicity)
+	{
+		WFN w(e_origin::NOT_YET_DEFINED);
+		std::ostringstream log;
+		w.push_back_atom("Ce", 0.0, 0.0, 0.0, 58);
+		w.set_atom_ECP_electrons(0, 55);
+		ASSERT_TRUE(w.guess_multiplicity(log));
+		EXPECT_EQ(w.get_multi(), 2u) << log.str();
+		//a multiplicity that cannot be is an error, not an endless count of electrons
+		w.assign_multi(1);
+		EXPECT_EXIT({ free_fchk(std::cout, std::filesystem::temp_directory_path() / "nosphera2_odd_core.fchk", "", w, false, true); },
+			::testing::ExitedWithCode(ERROR_CHECK_EXIT_CODE), ".*");
+	}
+
+	//the writer knows no h shell: water/cc-pV6Z used to give a file whose density is nan
+	TEST(FormatConsistencyTests, FchkRefusesShellsBeyondG)
+	{
+		WFN w(nos_test_repo_root() / "tests" / "water_pv6z" / "water.gbw", false);
+		std::ostringstream log;
+		w.assign_charge(w.calculate_charge());
+		ASSERT_TRUE(w.guess_multiplicity(log));
+		EXPECT_EXIT({ free_fchk(std::cout, std::filesystem::temp_directory_path() / "nosphera2_h_shell.fchk", "", w, false, true); },
+			::testing::ExitedWithCode(ERROR_CHECK_EXIT_CODE), ".*");
+	}
+
 	//accuracy 5 is the largest Becke grid; the fixture with the highest angular momentum of every format has to integrate to its electron count
 	TEST(FormatConsistencyTests, ElectronCountOnLargestGrid_full)
 	{

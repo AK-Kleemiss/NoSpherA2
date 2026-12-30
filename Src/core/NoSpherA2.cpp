@@ -443,6 +443,8 @@ static int run_app_impl(int argc, char **argv)
 			writeColourObj("Hirshfeld_surface_esp.obj", triangles_i);
 			tp.push_back(get_time()); tp_desc.push_back("esp dat + obj file");
 		}
+		std::error_code ec;  // a reader may still hold the flag open
+		std::filesystem::remove("Hirshfeld_surface_i.obj.stage1", ec);
 		write_timing_to_file(std::cout, tp, tp_desc);
 		std::cout.rdbuf(_coutbuf); // reset to standard output again
 		std::cout << "Finished!" << endl;
@@ -503,6 +505,9 @@ static int run_app_impl(int argc, char **argv)
 		std::cout << "Writing cube 1..." << flush;
 		Rho1.write_file(Rho1.get_path(), false);
 		std::cout << " ... done!\nWriting cube 2..." << flush;
+		std::error_code ec;
+		if (std::filesystem::equivalent(Rho1.get_path(), Rho2.get_path(), ec))  // files of one name from two folders
+			Rho2.set_path(wavy[1].get_path().stem().string() + "_2_rho.cube");
 		Rho2.write_file(Rho2.get_path(), false);
 		Rho_diff.set_path(wavy[1].get_path().stem().string() + "_diff.cube");
 		std::cout << " ... done\nWriting difference..." << flush;

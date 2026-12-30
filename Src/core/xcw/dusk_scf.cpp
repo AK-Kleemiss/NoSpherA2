@@ -59,6 +59,12 @@ dusk::Options scf_options(const options::SCF_settings& s, std::ostream& log) {
 	o.level_shift_off = s.diis_stop_shift;
 	o.incremental_fock = s.incremental;
 	o.full_rebuild_drop = 10;
+	//-occ's early iterations: K in single precision and of the occupied orbitals alone (fitted K only), Vxc on the coarsest grid; dusk
+	//converges with the full settings
+	o.ri_mixed_precision = true;
+	o.ri_occ_k_from = 1000;
+	o.xc_coarse_level = 1;
+	o.xc_grid_final = 1e-5;
 	if (!s.guess_basis_name.empty()) {
 		o.guess = dusk::Guess::SmallBasis;
 		o.guess_basis = s.guess_basis_name;

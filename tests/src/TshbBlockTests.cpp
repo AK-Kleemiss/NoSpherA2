@@ -276,6 +276,10 @@ TEST(TshbBlockTests, CorruptFilesAreErrorsNotCrashes)
 		write(good.substr(0, len));
 		EXPECT_THROW(tshb_block{ bad }, std::runtime_error) << "truncated at " << len << " of " << good.size();
 	}
+	tshb_record nan_alpha = big;
+	nan_alpha.shells[0].alpha = std::numeric_limits<double>::quiet_NaN();
+	tshb_block({ nan_alpha }, svec{ "S1" }).write(bad);
+	EXPECT_THROW(tshb_block{ bad }, std::runtime_error);
 	std::mt19937 gen(20261026);
 	std::uniform_int_distribution<size_t> at(0, good.size() - 1);
 	std::uniform_int_distribution<int> byte(0, 255), flips(1, 4);

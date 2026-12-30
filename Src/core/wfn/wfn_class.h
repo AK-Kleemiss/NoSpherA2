@@ -51,6 +51,9 @@ inline bool orca_pure_sign_flips(const int m)
 	return a >= 3 && (a % 4 == 3 || a % 4 == 0);
 }
 
+//The pure components m = 0, +1, -1, ... (ORCA's signs, those of sph2cart) of a shell's Cartesian coefficients in WFN type order, by least squares
+vec cart_to_pure(const int l, const vec& cart);
+
 /**
  * @class WFN
  * @brief Container for a quantum-mechanical wavefunction including atoms, basis primitives, molecular orbitals and derived properties.
@@ -464,7 +467,7 @@ public:
 	WFN& operator=(const WFN& right);
 	WFN(WFN&&) = default;
 	WFN& operator=(WFN&&) = default;
-	/** Compute formal charge from atom charges - electron count (ignores stored charge). */
+	/** Compute formal charge from atom charges - ECP cores - electron count (ignores stored charge). */
 	int calculate_charge();
 	/** Same as calculate_charge() with logging. */
 	int calculate_charge(std::ostream& file);

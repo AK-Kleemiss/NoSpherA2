@@ -336,6 +336,8 @@ scatter between the walkers.
   works as well (with `PrintWF det`).
 - CI coefficients are used in order of size until the norm is 1 - 1e-5. Every string of an active space costs one
   determinant per step, so go beyond about (10,10) with fewer samples.
+- An electron belongs to the bond with the shortest way round both atoms, if it lies between them. As close to two bonds, or in the plane
+  through the nucleus, as the unpaired electron of planar CH₃, it stays with the atom (`lone`), so equal bonds count alike.
 - For linear molecules and atoms, arrangements that differ by a turn about the axis are counted as one.
 
 `<stem>.pda.json` has `arrangements` (`weight`, `error`, `minus_ln_p` above the highest maximum, `text`, `electrons` with

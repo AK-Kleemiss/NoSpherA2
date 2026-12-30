@@ -91,6 +91,17 @@ namespace {
 	}
 }
 
+//stod reads "0,3" as 0, and a grid spacing of 0 asks for infinitely many points
+static double grid_length(const std::string& flag, const std::string& arg)
+{
+	size_t read = 0;
+	double d = 0.0;
+	try { d = std::stod(arg, &read); }
+	catch (const std::exception&) {}
+	err_checkf(arg.find_first_not_of(" \t\r\n", read) == std::string::npos && d > 0.0, flag + " needs a length in Angstrom above 0, with a decimal point, not '" + arg + "'", std::cout);
+	return d;
+}
+
 //What each -tune of the current run replaced, in order
 static std::vector<std::pair<std::string, std::optional<std::string>>> run_tuned;
 void tuning_end_run()
@@ -200,7 +211,7 @@ static void merge_tshb_args(const pathvec& files, const svec& arguments, const i
 		for (at++; at < argc && arguments[at].find("-") != 0; at++)
 			cifs.push_back(arguments[at]);
 	const std::vector<std::pair<std::string, atomID>> keys = cifs.empty() ? std::vector<std::pair<std::string, atomID>>{} : cif_scatterer_keys(cifs);
-	merge_tshbs(files, "combined.tshb", cifs.empty() ? nullptr : &keys);
+	err_checkf(merge_tshbs(files, "combined.tshb", cifs.empty() ? nullptr : &keys), "Could not merge the .tshb files", std::cout);
 }
 
 std::filesystem::path options::line_wfn(const std::string &flag, const int i)
@@ -621,9 +632,9 @@ bool options::digest_run_options(const std::string &temp, int &i)
 		}
 	}
 	else if (temp == "-radius")
-		properties.radius = stod(arguments[i + 1]);
+		properties.radius = grid_length(temp, arguments[i + 1]);
 	else if (temp == "-resolution")
-		properties.resolution = stod(arguments[i + 1]);
+		properties.resolution = grid_length(temp, arguments[i + 1]);
 	else if (temp == "-refine")
 		properties.integral_accuracy = i + 1 < argc && arguments[i + 1][0] != '-' ? stod(arguments[i + 1]) : 0.1;
 	else if (temp.find("-rkpts") < 1)
@@ -766,13 +777,14 @@ bool options::digest_partition_options(const std::string &temp, int &i)
 			filenames.push_back(arguments[i + n]);
 			n++;
 		}
+		err_checkf(!filenames.empty(), temp + " needs at least one .tsc, .tscb or .tshb file", std::cout);
 		//.tshb files carry densities, no reflections: merged by key alone, first wins, as the tables merge their columns
 		const auto n_tshb = std::count_if(filenames.begin(), filenames.end(), [](const std::filesystem::path& f) { return f.extension() == ".tshb"; });
 		err_checkf(n_tshb == 0 || n_tshb == (long)filenames.size(), "-merge takes either tables or .tshb files, not both", std::cout);
 		if (n_tshb > 0)
 			merge_tshb_args(filenames, arguments, argc, i + n);
 		else
-			merge_tscs("combine", filenames, old_tsc);
+			err_checkf(merge_tscs("combine", filenames, old_tsc), "Could not merge the tables", std::cout);
 		finished = true; return true;
 	}
 	else if (temp == "-merge_nocheck")
@@ -784,13 +796,14 @@ bool options::digest_partition_options(const std::string &temp, int &i)
 			filenames.push_back(arguments[i + n]);
 			n++;
 		}
+		err_checkf(!filenames.empty(), temp + " needs at least one .tsc, .tscb or .tshb file", std::cout);
 		//.tshb files carry densities, no reflections: merged by key alone, first wins, as the tables merge their columns
 		const auto n_tshb = std::count_if(filenames.begin(), filenames.end(), [](const std::filesystem::path& f) { return f.extension() == ".tshb"; });
 		err_checkf(n_tshb == 0 || n_tshb == (long)filenames.size(), "-merge takes either tables or .tshb files, not both", std::cout);
 		if (n_tshb > 0)
 			merge_tshb_args(filenames, arguments, argc, i + n);
 		else
-			merge_tscs_without_checks("combine", filenames, old_tsc);
+			err_checkf(merge_tscs_without_checks("combine", filenames, old_tsc), "Could not merge the tables", std::cout);
 		finished = true; return true;
 	}
 	else if (temp == "-salted_fold")
@@ -1635,7 +1648,7 @@ bool options::digest_property_options(const std::string &temp, int &i)
 		}
 
 		WFN wavy(wfn);
-		string out = "Calculating 1D density between atoms " + wavy.get_atom_label(atom_idx_1) + " (" + std::to_string(atom_idx_1) + ") and " + wavy.get_atom_label(atom_idx_2) + " (" + std::to_string(atom_idx_2) + ") with " + std::to_string(gridpoints) + " gridpoints and " + std::to_string(padding) + " Angstrom padding.";
+		string out = "Calculating 1D density between atoms " + wavy.get_atom_label(atom_idx_1) + " (" + std::to_string(atom_idx_1) + ") and " + wavy.get_atom_label(atom_idx_2) + " (" + std::to_string(atom_idx_2) + ") with " + std::to_string(gridpoints) + " gridpoints and " + std::to_string(padding) + " bohr padding.";
 		std::cout << out << std::endl;
 		get1DGridData(wavy, aux_basis, atom_idx_1, atom_idx_2, gridpoints, padding);
 		finished = true; return true;

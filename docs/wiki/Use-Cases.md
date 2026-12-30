@@ -120,8 +120,8 @@ extension:
 .\NoSpherA2.exe -tscb experimental.tscb
 ```
 
-Merge the tables of several fragments into one, checking that the reflection
-sets agree:
+Merge the tables of several fragments into one. Only reflections that every
+table has are written, and the first file wins for an atom in several:
 
 ```powershell
 .\NoSpherA2.exe -merge part1.tsc part2.tsc

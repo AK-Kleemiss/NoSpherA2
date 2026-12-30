@@ -35,6 +35,8 @@ void properties_calculation(options &opt)
 
 	err_checkf(opt.wfn != "", "Error, no wfn file specified!", log2);
 	WFN wavy(opt.wfn);
+	if (opt.ECP)
+		wavy.set_has_ECPs(true, true, opt.ECP_mode);
 	//Without MOs (xyz input) rho, ESP, Laplacian and ELI come from the SALTED prediction; with -ri_fit <basis> from the RI fit of the orbitals
 	std::unique_ptr<Gaussian_Molecule> ml;
 	if (Gaussian_Molecule::requested(wavy, opt)) {
@@ -349,8 +351,11 @@ void properties_calculation(options &opt)
 	{
 		int homo = -1, lumo = -1;
 		bool unrestricted = false;
-		const bool found = find_frontier_orbitals(wavy, homo, lumo, unrestricted);
-		if (!found)
+		std::string why;
+		const bool found = find_frontier_orbitals(wavy, homo, lumo, unrestricted, &why);
+		if (!why.empty())
+			log2 << "WARNING: " << why << " Skipping the Fukui functions." << endl;
+		else if (!found)
 		{
 			log2 << "WARNING: Could not identify a HOMO/LUMO pair (found HOMO index " << homo
 				 << ", LUMO index " << lumo << "). "
@@ -614,6 +619,8 @@ void properties_calculation(options &opt)
 		else colour_by_ESP(triangles, wavy, log2);
 		_time_point t3 = get_time();
 		writeColourObj(esp_stem + ".obj", triangles);
+		std::error_code ec; // a reader may still hold the flag open
+		std::filesystem::remove(esp_stem + "_shape.obj.stage1", ec);
 		_time_point t4 = get_time();
 		log2 << "shape mesh " << get_msec(t1, t2) << " ms, ESP on the faces " << get_msec(t2, t3)
 			 << " ms, coloured mesh " << get_msec(t3, t4) << " ms" << endl;

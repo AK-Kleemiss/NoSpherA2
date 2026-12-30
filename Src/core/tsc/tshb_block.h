@@ -240,12 +240,19 @@ public:
 			check_stream(in, "Failed to read binary TSHB string");
 			return s;
 		};
+		const auto number = [&]()
+		{
+			const double v = read_scalar<double>(in);
+			if (!std::isfinite(v))
+				throw std::runtime_error("Corrupt TSHB file " + file_name.string() + ": a number is NaN or infinite");
+			return v;
+		};
 		const auto terms = [&]<std::size_t N>(std::vector<std::array<double, N>>& t)
 		{
 			t.resize(bound(read_scalar<std::uint32_t>(in), 8 * N, "a term list"));
 			for (auto& term : t)
 				for (double& v : term)
-					v = read_scalar<double>(in);
+					v = number();
 		};
 		if (file_size < 8)
 			throw std::runtime_error(file_name.string() + " is too short for a TSHB file");
@@ -286,10 +293,10 @@ public:
 				s.l = read_scalar<std::int32_t>(in);
 				if (s.l < 0 || s.l > constants::ASSOCIATED_LEGENDRE_MAX_L)
 					throw std::runtime_error("Corrupt TSHB file " + file_name.string() + ": shell with l = " + std::to_string(s.l));
-				s.alpha = read_scalar<double>(in);
+				s.alpha = number();
 				s.c.resize(bound(2 * s.l + 1, 8, "shell coefficients"));
 				for (double& c : s.c)
-					c = read_scalar<double>(in);
+					c = number();
 			}
 			if (version >= 2)
 			{
@@ -461,6 +468,7 @@ inline bool merge_tshbs(const pathvec& files, const std::filesystem::path& outpu
 	}
 	catch (const std::exception& error)
 	{
+		std::cout << "Could not merge TSHB files: " << error.what() << '\n';
 		std::cerr << "Could not merge TSHB files: " << error.what() << '\n';
 		return false;
 	}
