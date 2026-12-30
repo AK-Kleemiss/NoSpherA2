@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "core/base/tuning.h"
+#include "core/wfn/fchk.h"
 #include "core/wfn/wfn_class.h"
 #include "core/analysis/bondwise_analysis.h"
 
@@ -703,4 +704,31 @@ TEST(RgbiRobustnessTests, NoRgbiRunReportsANegativeNumberOfCutoffElectrons)
 	ASSERT_TRUE(static_cast<bool>(rest >> token)) << "the cutoff line carries no value";
 	EXPECT_NE(token.front(), '-') << "the number of cutoff electrons is printed with a leading minus: "
 		<< token;
+}
+
+//The density matrix of every spherical file has an atom's shells sorted by l, whatever the order in the file. Ni(CO)4 lists
+//them as s p d s p d f: the fchk written from the .gbw gives the .gbw's indices, equal for the four Ni-C bonds
+TEST(RgbiRobustnessTests, AnFchkWithShellsOutOfOrderGivesTheGbwsIndices)
+{
+	const auto tmp = std::filesystem::temp_directory_path() / "nosphera2_rgbi_order.fchk";
+	std::ostringstream log;
+	WFN gbw(nos_test_repo_root() / "tests" / "NiCO4_gbw" / "ni_co_4.gbw"), out(gbw);
+	out.assign_charge(out.calculate_charge());
+	ASSERT_TRUE(out.guess_multiplicity(log));
+	ASSERT_TRUE(free_fchk(log, tmp, "", out, false, true));
+	std::string text[2];
+	for (int i = 0; i < 2; i++) {
+		CoutCapture cap;
+		WFN w(i == 0 ? gbw : WFN(tmp));
+		Roby_information roby(w, {}, true, true, false, false);
+		text[i] = cap.str();
+	}
+	for (int c = 1; c < 5; c++) {
+		const vec a = bond_row(text[0], 0, c), b = bond_row(text[1], 0, c);
+		ASSERT_EQ(a.size(), 9u);
+		ASSERT_EQ(b.size(), 9u);
+		for (int i = 0; i < 9; i++)
+			EXPECT_NEAR(b[i], a[i], 5e-3) << "C" << c << " column " << i;
+	}
+	std::filesystem::remove(tmp);
 }
