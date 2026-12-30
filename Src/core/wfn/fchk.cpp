@@ -816,6 +816,9 @@ bool free_fchk(std::ostream &file, const std::filesystem::path &fchk_name, const
 		{
 				err_checkf(false, "# of loaded > # atoms\nSorry, this should not happen... aborting!!!", file);
 		}
+		for (int a = 0; a < wave.get_ncen(); a++)
+				for (int s = 0; s < wave.get_atom_shell_count(a); s++)
+						err_checkf(wave.get_shell_type(a, s) <= 5, "-fchk writes shells up to g only, and atom " + std::to_string(a + 1) + " has an h or higher one", file);
 		// wave.set_modified();
 		vec CMO;
 		vec CMO_beta;

@@ -98,7 +98,7 @@ static double grid_length(const std::string& flag, const std::string& arg)
 	double d = 0.0;
 	try { d = std::stod(arg, &read); }
 	catch (const std::exception&) {}
-	err_checkf(read == arg.size() && d > 0.0, flag + " needs a length in Angstrom above 0, with a decimal point, not '" + arg + "'", std::cout);
+	err_checkf(arg.find_first_not_of(" \t\r\n", read) == std::string::npos && d > 0.0, flag + " needs a length in Angstrom above 0, with a decimal point, not '" + arg + "'", std::cout);
 	return d;
 }
 

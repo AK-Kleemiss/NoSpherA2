@@ -1321,3 +1321,23 @@ TEST(PropertiesCoverageAppTests, DensityLinePaddingIsInBohr)
 	}
 	std::filesystem::remove_all(dir);
 }
+
+//-ECP counts for the cubes too: a GFN-xTB molden file does not say that its orbitals hold the valence electrons only
+TEST(PropertiesCoverageAppTests, DeformationDensityTakesTheCoresOfTheEcpFlag)
+{
+	ScopedGlobals guard;
+	const std::filesystem::path src = nos_test_repo_root() / "tests" / "molden_file" / "epoxide.molden", dir = temp_dir("app_def_ecp");
+	{
+		ScopedCwd cwd(dir);
+		std::filesystem::copy_file(src, dir / "epoxide.molden");
+		testing::internal::CaptureStdout();
+		const int rc = run_nos({ "-ECP", "2", "-wfn", "epoxide.molden", "-def", "-no_date", "-resolution", "0.2", "-radius", "2.5", "-out", "def.log" });
+		capture_end();
+		EXPECT_EQ(rc, 0);
+		std::ostringstream sink;
+		WFN dummy(e_origin::NOT_YET_DEFINED);
+		const cube def(dir / "epoxide_def.cube", true, dummy, sink);
+		EXPECT_LT(std::abs(def.sum()), 1.0) << "three 1s cores are missing";
+	}
+	std::filesystem::remove_all(dir);
+}

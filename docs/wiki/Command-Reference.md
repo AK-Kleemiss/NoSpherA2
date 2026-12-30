@@ -107,7 +107,7 @@ you are memory-constrained.
 | `-all_charges` | 0 | off | Print every atomic charge, not just a summary. |
 | `-Anion <"Z Z ...">` | 1+ | | Elements to treat as anions when picking spherical references. |
 | `-Cation <"Z Z ...">` | 1+ | | Elements to treat as cations. |
-| `-ECP [0..3]` | 0-1 | `0` | ECP treatment. `1` = ORCA-style def2-ECP, `2` = xTB, `3` = pTB; `0` (also a bare `-ECP`) adds a Gaussian core shape. Also spelled `-ecp`, `-Ecp`. A pTB file (`.xtb`, `.stda`) declares its mode-3 cores without it; `-ECP 0` there would replace them with the Gaussian shape. |
+| `-ECP [0..3]` | 0-1 | `0` | ECP treatment. `1` = ORCA-style def2-ECP, `2` = xTB, `3` = pTB; `0` (also a bare `-ECP`) adds a Gaussian core shape. Also spelled `-ecp`, `-Ecp`. A pTB file (`.xtb`, `.stda`) declares its mode-3 cores without it; `-ECP 0` there would replace them with the Gaussian shape. The cubes (`-def`, `-HDEF`, `-esp`) take the cores of modes 1 to 3 too. |
 | `-method <name>` | 1 | | Record the QM method used (goes into the table header). |
 | `-refine [acc]` | 0-1 | `0.1` | Numerical integral accuracy for the refinement path. |
 | `-occ <file>` | 1 | | An occ-style input (`.toml`) that DUSK runs, or a wavefunction file. With `method = "mp2"` or `"ccsd"` the density is the correlated one (relaxed MP2, unrelaxed CCSD), not the SCF one; see [Correlated densities](#correlated-densities-mp2-ccsd-ccsdt) for methods and keys. `method = "casci"` / `"fci"` runs DUSK's determinant CI and writes `<stem>.molden` and `<stem>.ci_rdm2` (see below); `"cis"`, `"tda"`, `"tdhf"`, `"tddft"` write `<stem>.molden` and `<stem>.td_dens`. |
@@ -268,7 +268,7 @@ is a separate flag and several can be written in one run.
 | `-lol [wfn]` | 0-1 | off | Localized orbital locator t / (1 + t), t = D0 / G with D0 = 3/10 (3 pi^2)^(2/3) rho^(5/3), `<stem>_lol.cube`; 0.5 is the uniform electron gas, 0 where there is no density. Closed-shell formula on the total density: for an open-shell wavefunction this is not the spin-resolved LOL. |
 | `-esp [wfn]` | 0-1 | off | Electrostatic potential. |
 | `-rdg [wfn]` | 0-1 | off | Reduced density gradient (NCI). |
-| `-def [wfn]` | 0-1 | off | Static deformation density. Also `-DEF`. With ECPs the free atoms (here and in `-HDEF`) are counted without the core electrons. |
+| `-def [wfn]` | 0-1 | off | Static deformation density. Also `-DEF`. With ECPs the free atoms (here and in `-HDEF`) are counted without the core electrons; a core size without a Thakkar density (36 or 54 electrons outside `-ECP 2`, for example) stays in them, with a warning. An xTB `.molden` needs `-ECP 2`. |
 | `-HDEF [wfn]` | 0-1 | off | Hirshfeld deformation density. Also `-hdef`. |
 | `-MO <n>\|all` | 1 | | One molecular orbital, or every one. Repeat for several. |
 | `-ibo_cube <list>` | 1 | | Runs `-ibo` and writes `<wfn>_IBO_<n>.cube` for the IBOs in `<list>`: the numbers `-ibo` prints, `all`, or `C2:C3` (every bond-like IBO between atoms 2 and 3, labels 1-based, element optional), comma-separated, e.g. `6,C2:C3`. Same grid as `-MO`. |

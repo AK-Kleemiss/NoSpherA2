@@ -369,6 +369,17 @@ namespace NoSpherA2UnitTests
 			::testing::ExitedWithCode(ERROR_CHECK_EXIT_CODE), ".*");
 	}
 
+	//the writer knows no h shell: water/cc-pV6Z used to give a file whose density is nan
+	TEST(FormatConsistencyTests, FchkRefusesShellsBeyondG)
+	{
+		WFN w(nos_test_repo_root() / "tests" / "water_pv6z" / "water.gbw", false);
+		std::ostringstream log;
+		w.assign_charge(w.calculate_charge());
+		ASSERT_TRUE(w.guess_multiplicity(log));
+		EXPECT_EXIT({ free_fchk(std::cout, std::filesystem::temp_directory_path() / "nosphera2_h_shell.fchk", "", w, false, true); },
+			::testing::ExitedWithCode(ERROR_CHECK_EXIT_CODE), ".*");
+	}
+
 	//accuracy 5 is the largest Becke grid; the fixture with the highest angular momentum of every format has to integrate to its electron count
 	TEST(FormatConsistencyTests, ElectronCountOnLargestGrid_full)
 	{

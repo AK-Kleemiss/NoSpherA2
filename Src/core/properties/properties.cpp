@@ -299,21 +299,29 @@ void Calc_Spherical_Dens(
 	print_time(start, end, file);
 };
 
-//The core electrons an ECP took out of rho, as the QTAIM basins and the scattering factors fill them in: Thakkar's cores
-static std::function<double(const i3 &)> ecp_cores_on_grid(const cube &grid, const WFN &wavy, const double radius_bohr, const bool wrap)
+//The core electrons an ECP took out of rho, as the QTAIM basins and the scattering factors fill them in: Thakkar's cores.
+//Without wrap only within the radius of focus, if one is given
+static std::function<double(const i3 &)> ecp_cores_on_grid(const cube &grid, const WFN &wavy, const double radius_bohr, const bool wrap, std::ostream &file, const int focus = -1)
 {
 	std::vector<Thakkar> cores;
 	std::vector<atom> atoms;
 	for (const atom &a : wavy.get_atoms())
 		if (a.get_ECP_electrons() > 0)
 		{
-			cores.emplace_back(a.get_charge(), wavy.get_ECP_mode() > 0 ? wavy.get_ECP_mode() : 1);
+			const int n = a.get_ECP_electrons(), mode = wavy.get_ECP_mode() > 0 ? wavy.get_ECP_mode() : 1;
+			//set_core_counts stops the run on any other count
+			if (n != 2 && n != 10 && n != 18 && n != 28 && n != 46 && n != 78 && (mode == 2 ? n != 36 && (n < 54 || n > 68) : n != 60))
+			{
+				file << "\nWARNING: no core density for the " << n << " ECP electrons of " << a.get_label() << ": the deformation density misses them near the nucleus" << std::endl;
+				continue;
+			}
+			cores.emplace_back(a.get_charge(), mode);
 			atoms.push_back(a);
 		}
 	if (atoms.empty())
 		return [](const i3 &) { return 0.0; };
 	const std::shared_ptr<cube> sum = std::make_shared<cube>(grid);
-	evaluate_cube_in_radius(*sum, wrap, atoms, radius_bohr, [&](const d3 &pos) {
+	evaluate_cube_in_radius(*sum, wrap, wrap || focus < 0 ? atoms : std::vector<atom>{ wavy.get_atoms()[focus] }, radius_bohr, [&](const d3 &pos) {
 		double s = 0.0;
 		for (size_t a = 0; a < atoms.size(); a++)
 			s += cores[a].get_core_density(array_length(pos, atoms[a].get_pos()), atoms[a].get_ECP_electrons());
@@ -338,7 +346,7 @@ void Calc_Static_Def(
 		atoms.emplace_back(wavy.get_atom_charge(a));
 	const double radius_bohr = constants::ang2bohr(radius);
 	const vector<atom> wavy_atoms = wavy.get_atoms();
-	const auto cores = ecp_cores_on_grid(CubeRho, wavy, radius_bohr, wrap);
+	const auto cores = ecp_cores_on_grid(CubeRho, wavy, radius_bohr, wrap, file);
 
 	evaluate_cube_in_radius_mapped(
 		CubeDEF,
@@ -373,7 +381,7 @@ void Calc_Static_Def(
 	_time_point start = get_time();
 	const double radius_bohr = constants::ang2bohr(radius);
 	const vector<atom> wavy_atoms = wavy.get_atoms();
-	const auto cores = ecp_cores_on_grid(Cubes[cube_type::Rho], wavy, radius_bohr, wrap);
+	const auto cores = ecp_cores_on_grid(Cubes[cube_type::Rho], wavy, radius_bohr, wrap, file);
 
 	evaluate_cube_in_radius_mapped(
 		Cubes[cube_type::DEF],
@@ -410,7 +418,7 @@ void Calc_Hirshfeld(
 		atoms.emplace_back(wavy.get_atom_charge(a));
 	const double radius_bohr = constants::ang2bohr(radius);
 	const vector<atom> focus_atom{ wavy.get_atoms()[ignore_atom] };
-	const auto cores = ecp_cores_on_grid(Cubes[cube_type::Rho], wavy, radius_bohr, wrap);
+	const auto cores = ecp_cores_on_grid(Cubes[cube_type::Rho], wavy, radius_bohr, wrap, file, ignore_atom);
 
 	evaluate_cube_in_radius_mapped(
 		Cubes[cube_type::HDEF],
@@ -454,7 +462,7 @@ void Calc_Hirshfeld(
 	_time_point start = get_time();
 	Thakkar atom_model(wavy.get_atom_charge(ignore_atom));
 	const double radius_bohr = constants::ang2bohr(radius);
-	const auto cores = ecp_cores_on_grid(CubeRho, wavy, radius_bohr, wrap);
+	const auto cores = ecp_cores_on_grid(CubeRho, wavy, radius_bohr, wrap, file, ignore_atom);
 
 	evaluate_cube_near_atom_mapped(
 		CubeHDEF,

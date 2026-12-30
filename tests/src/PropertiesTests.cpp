@@ -1637,3 +1637,17 @@ TEST(PropertiesPromolTests, DeformationDensityOfAnEcpAtomLeavesOutTheCore)
 			}
 	EXPECT_LT(left, 0.2 * all);
 }
+
+// a core Thakkar's shells do not make up is left out with a warning; the run used to hang in the parallel loop
+TEST(PropertiesPromolTests, DeformationDensityWarnsAboutAnUnknownEcpCore)
+{
+	WFN w(nos_test_repo_root() / "tests" / "ECP_HgI2" / "HgI2_def2.gbw", false);
+	w.set_atom_ECP_electrons(1, 36);
+	cube grid = make_grid(N, H);
+	for (int i = 0; i < 3; i++) grid.set_origin(i, grid.get_origin(i) + w.get_atom_coordinate(0, i) + 0.05);
+	std::ostringstream log;
+	cube rho = grid, def = grid;
+	Calc_Static_Def(def, rho, w, RADIUS, log, false);
+	EXPECT_NE(log.str().find("no core density for the 36 ECP electrons of I"), std::string::npos) << log.str();
+	EXPECT_LT(def.min_value(), 0.0);
+}
