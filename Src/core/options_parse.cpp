@@ -2320,7 +2320,7 @@ void options::loadXCWsettings() {
 	std::string conv_preset = "normal";
 	bool check_hessian = false, use_diis = true, use_soscf = true, use_trah = true, stability_check = false;
 	double broken_symmetry = -1; //unset
-	bool cluster_symmetry = false;
+	bool cluster_symmetry = true;
 	int diis_size = 8;
 	std::string speed_preset = "normal_conv";
 
@@ -2571,6 +2571,7 @@ void options::loadXCWsettings() {
 		handlers["notrah"] = [&](std::istream&) { use_trah = false; };
 		handlers["stability_check"] = [&](std::istream&) { stability_check = true; };
 		handlers["cluster_symmetry"] = [&](std::istream&) { cluster_symmetry = true; };
+		handlers["nocluster_symmetry"] = [&](std::istream&) { cluster_symmetry = false; };
 		//`broken_symmetry [angle]`: a number after it is the angle, the next settings keyword is read as usual
 		handlers["broken_symmetry"] = [&](std::istream& is) {
 			broken_symmetry = 45.0;

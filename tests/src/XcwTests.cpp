@@ -1065,6 +1065,13 @@ namespace
 		EXPECT_EQ(parse_error("basis_set sto-3g broken_symmetry x"), "Could not read 'x' after 'broken_symmetry'");
 	}
 
+	TEST(XcwSettingsTests, ClusterSymmetryIsOnUnlessSwitchedOff)
+	{
+		EXPECT_TRUE(parsed("basis_set sto-3g grown").cluster_symmetry);
+		EXPECT_FALSE(parsed("basis_set sto-3g grown nocluster_symmetry").cluster_symmetry);
+		EXPECT_TRUE(parsed("basis_set sto-3g grown nocluster_symmetry cluster_symmetry").cluster_symmetry);
+	}
+
 	// `rohf` runs in the unrestricted containers; the last of rhf, uhf, rohf wins
 	TEST(XcwSettingsTests, RohfIsUnrestrictedWithSharedOrbitals)
 	{

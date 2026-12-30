@@ -250,8 +250,8 @@ struct options
 		std::string df_basis_name;
 		//`hessian_df_basis <name>`: density fitting of the second-order Hessian products only (`none`: exact; unset: def2-universal-jkfit when the integrals exceed the memory)
 		std::string hessian_df_basis_name;
-		//`cluster_symmetry`: the criterion, the orbitals and the table of a grown cluster keep the space-group operations that map the cluster onto itself
-		bool cluster_symmetry = false;
+		//The criterion, the orbitals and the table of a grown cluster keep the space-group operations that map the cluster onto itself; off with `nocluster_symmetry`
+		bool cluster_symmetry = true;
 		//`scf_backend dusk` (or -scf_backend): the SCF of the fit (dusk_scf.h), the only one
 		std::string scf_backend = "dusk";
 		double xcw_start_value;
