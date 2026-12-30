@@ -319,6 +319,8 @@ alternative is one flag away in each case.
 
 ## Current Validation Notes
 
+As of 2026-12-30 (branch `gui-findings-2`), deformation densities count ECP cores, an fchk written from a pure basis reads back pure (NPA, RGBI), `-fchk` normalises g functions rightly and `-pda` treats equal bonds alike; `ctest` without `TddftOcc` and `XcwChemspace` on a CUDA `release-windows-tests` build: **1622 passed, 0 failed, 13 skipped** (2 disabled) of 1637. See `UNIT_TESTS_STATUS.md`.
+
 As of 2026-12-22 (`dusk-bite`), `-occ`'s task, dispersion, solvent, X2C and COSX keys are tested (`OccTaskTests`), X2C optimises and `freq_method = "auto"` falls back to differences at `fd`'s convergence; `ctest`: CUDA `release-windows-tests` **1620 passed, 0 failed, 13 skipped** (2 disabled) of 1635. See `UNIT_TESTS_STATUS.md`.
 
 As of 2026-12-22 (branch `new-properties`), `-ked`/`-ped`/`-ted`/`-lol` write energy-density cubes, `-topology` reports G, V, H at every critical point and writes `<stem>.topology.json`, and `-interaction_energies` writes a JSON beside its table; four `tests.toml` cases are new (`cube_energy_density`, `cube_lol`, `topology_energy_densities`, `interaction_energies_json`). Checked with the release executable; `ctest` was not rerun. See `UNIT_TESTS_STATUS.md`.
