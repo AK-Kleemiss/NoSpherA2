@@ -241,6 +241,8 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 	//`guess = "sad"` switches the start from a previous cycle's .owf.fchk off
 	const std::string guess = to_lower(take("scf.guess", "auto"));
 	err_checkf(guess == "auto" || guess == "sad", "-occ: guess must be auto or sad", log);
+	const std::string nosym = to_lower(take("scf.nosym", "false"));
+	err_checkf(nosym == "true" || nosym == "false", "-occ: nosym must be true or false", log);
 	//the level follows the largest Lebedev rule; radial precision and smallest angular rule are read and ignored
 	take("scf.dft_grid_min_angular", "");
 	take("scf.dft_grid_radial_precision", "");
@@ -317,6 +319,7 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 			in.options.ri_occ_k_from = 1000;
 			in.options.xc_coarse_level = 1;
 			in.options.xc_grid_final = 1e-5;
+			in.options.symmetry = nosym == "false" && in.options.reference == dusk::Reference::Restricted;  //an open shell may have a lower state without it
 		}
 		//parameters of the functional (DUSK knows the D3 and D4 sets of HF too); an unknown one stops here, before the SCF
 		dusk::D3Parameters d3p;

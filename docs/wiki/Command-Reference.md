@@ -182,6 +182,7 @@ electrons are the atoms' ECP cores in the wavefunction, as `-ECP 1` declares the
 | `solvent_model` | `cpcm` | `cpcm`, `iefpcm` or `cosmo`; needs `solvent`. |
 | `relativistic` | `none` | `x2c`: spin-free one-electron X2C (sfX2C-1e). All-electron bases only (an ECP basis is refused). `task = "opt"` takes DUSK's gradient with its finite-difference X2C term; frequencies go by differences of gradients (`freq_method = "analytic"` is refused). |
 | `jk` | `auto` | `cosx`: semi-numerical (COSX) exchange in the SCF; with `df-basis` J by RI-J. HF and SCF functionals only. For `task = "opt"` / `"freq"` without the overlap fit (which has no gradient); frequencies by differences of gradients (`freq_method = "analytic"` is refused). |
+| `nosym` | `false` | `true`: do not use the symmetry of the molecule. By default a closed-shell energy run of HF or a functional uses it (DUSK user guide, "Symmetry"). |
 | `cosx_grid` | `1`; `2` for opt/freq | COSX grid level 1..5 (DUSK's DFT grid levels); needs `jk = "cosx"`, at least 2 for opt/freq. |
 
 **Densities from ORCA** (all read with `-wfn`; CASSCF, full CI, PySCF molden files, Gaussian and what each analysis means on them: [Correlated wavefunctions](Correlated-Wavefunctions.md)):
