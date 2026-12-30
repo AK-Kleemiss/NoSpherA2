@@ -116,8 +116,8 @@ The `[scf]` keys the DUSK driver reads: `input` (the `.xyz`, beside the `.toml` 
 directory), `method` (`hf`/`rhf`, `uhf`, a functional by its libxc name or one of DUSK's aliases such as `pbe`, `b3lyp`,
 `pbe0`, `r2scan`, `wb97x`, or `mp2`/`ccsd` below), `basis` (a set of the built-in library by its
 full name, else DUSK's `<name>.gbs`, e.g. `aug-cc-pvtz`, `def2-svpd`, `def2-qzvppd`, or the path of your own Gaussian94 file;
-an unknown name stops the run) and `df-basis` (from the built-in library; `df-basis` builds J
-and K with RI), `charge`, `multiplicity` (above 1 runs unrestricted), `threads`, `output` (`fchk`, `molden` or `json`,
+an unknown name stops the run) and `df-basis` (from the built-in library; `df-basis` fits J,
+and K goes by COSX or RI, see `jk`), `charge`, `multiplicity` (above 1 runs unrestricted), `threads`, `output` (`fchk`, `molden` or `json`,
 written as `<stem>.owf.<ext>`), `dft_grid_max_angular` (`302`, picks DUSK's grid level) and `spherical` (`true` only).
 `dft_grid_min_angular` and `dft_grid_radial_precision` are read and ignored; any other key stops the run, and so do ECP
 atoms and `rohf`/`roks`. The iterations go to `NoSpherA2_OCC.log` (`<stem>.log` for a `-mtc` part).
@@ -181,8 +181,8 @@ electrons are the atoms' ECP cores in the wavefunction, as `-ECP 1` declares the
 | `solvent` | none | Implicit solvent (DUSK's PCM): a name DUSK knows (`water`, `acetonitrile`, `dmso`, ...; an unknown one lists them) or a dielectric constant. The reaction field is in the SCF energy, Fock matrix and gradient; its energy is logged as `E(solvation) = ...`. Refused for correlated methods (double hybrids included) and CI; frequencies with a solvent go by finite differences (`freq_method = "analytic"` is refused). |
 | `solvent_model` | `cpcm` | `cpcm`, `iefpcm` or `cosmo`; needs `solvent`. |
 | `relativistic` | `none` | `x2c`: spin-free one-electron X2C (sfX2C-1e). All-electron bases only (an ECP basis is refused). `task = "opt"` takes DUSK's gradient with its finite-difference X2C term; frequencies go by differences of gradients (`freq_method = "analytic"` is refused). |
-| `jk` | `auto` | `cosx`: semi-numerical (COSX) exchange in the SCF; with `df-basis` J by RI-J. HF and SCF functionals only. For `task = "opt"` / `"freq"` without the overlap fit (which has no gradient); frequencies by differences of gradients (`freq_method = "analytic"` is refused). |
-| `cosx_grid` | `1`; `2` for opt/freq | COSX grid level 1..5 (DUSK's DFT grid levels); needs `jk = "cosx"`, at least 2 for opt/freq. |
+| `jk` | `auto` | How J and K are made. `auto`: `cosx` for an energy run of HF or a functional with a `df-basis`; `ri` for `task = "opt"` / `"freq"` and TDDFT with a `df-basis`; else `exact`. `ri`: both fitted in the `df-basis`; faster than `cosx` below about 100 atoms, total energies 0.1 to 3 mEh apart. `exact`: four-index integrals, the `df-basis` is not used. `cosx`: semi-numerical (COSX) exchange in the SCF; with `df-basis` J by RI-J. A functional without exact exchange runs as with `ri`. HF and SCF functionals only. For `task = "opt"` / `"freq"` without the overlap fit (which has no gradient); frequencies by differences of gradients (`freq_method = "analytic"` is refused). |
+| `cosx_grid` | `1`; `2` for opt/freq | COSX grid level 1..5 (DUSK's DFT grid levels); needs COSX exchange (`jk`), at least 2 for opt/freq. |
 
 **Densities from ORCA** (all read with `-wfn`; CASSCF, full CI, PySCF molden files, Gaussian and what each analysis means on them: [Correlated wavefunctions](Correlated-Wavefunctions.md)):
 

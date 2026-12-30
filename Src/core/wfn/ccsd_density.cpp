@@ -215,7 +215,8 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 	err_checkf(opt_steps > 0 && freq_T > 0, "-occ: opt_max_steps and freq_temperature must be positive", log);
 	const std::string disp = to_lower(take("scf.dispersion", "none")), solvent = take("scf.solvent", ""), solvent_model = to_lower(take("scf.solvent_model", solvent.empty() ? "" : "cpcm")),
 		rel = to_lower(take("scf.relativistic", "none")), jk = to_lower(take("scf.jk", "auto"));
-	const bool use_d3 = disp == "d3bj" || disp == "d3zero", cosx = jk == "cosx", cosx_grid_given = keys.count("scf.cosx_grid");
+	//COSX unless asked otherwise: the energy run of an SCF with a df-basis (its J by RI-J); without one the integrals stay exact
+	const bool use_d3 = disp == "d3bj" || disp == "d3zero", cosx = jk == "cosx" || (jk == "auto" && task == "energy" && !df.empty() && !corr && !ci && !td), cosx_grid_given = keys.count("scf.cosx_grid");
 	const int cosx_grid = integer("scf.cosx_grid", task == "energy" ? "1" : "2");
 	err_checkf(use_d3 || disp == "none" || disp == "d4", "-occ: dispersion must be none, d3bj, d3zero or d4", log);
 	err_checkf(disp == "none" || !((corr && !dh) || ci || td), "-occ: dispersion is a correction to an SCF energy (HF, a functional or a double hybrid); method = \"" + method + "\" takes none", log);
@@ -230,7 +231,9 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 	err_checkf(solvent.empty() || !(corr || ci), "-occ: solvent: DUSK's correlated and CI densities do not carry the reaction field; method = \"" + method + "\" runs without it", log);
 	err_checkf(rel == "none" || rel == "x2c", "-occ: relativistic must be none or x2c", log);
 	err_checkf(rel == "none" || !freq || freq_method != "analytic", "-occ: relativistic = \"x2c\" has no analytic Hessian in DUSK; freq_method = \"fd\" or \"auto\"", log);
-	err_checkf(jk == "auto" || cosx, "-occ: jk must be auto or cosx", log);
+	err_checkf(jk == "auto" || jk == "cosx" || jk == "ri" || jk == "exact", "-occ: jk must be auto, cosx, ri or exact", log);
+	err_checkf(jk != "ri" || !df.empty(), "-occ: jk = \"ri\" needs a df-basis (e.g. def2-universal-jkfit)", log);
+	err_checkf(jk != "ri" || !(corr || ci), "-occ: jk = \"ri\" fits the integrals of an SCF; method = \"" + method + "\" needs exact ones", log);
 	err_checkf(!cosx || !(corr || ci || td), "-occ: jk = \"cosx\" is semi-numerical exchange for the SCF of HF and hybrid functionals; method = \"" + method + "\" needs exact exchange", log);
 	err_checkf(!cosx_grid_given || cosx, "-occ: cosx_grid needs jk = \"cosx\"", log);
 	err_checkf(cosx_grid >= 1 && cosx_grid <= 5, "-occ: cosx_grid must be 1..5", log);
@@ -286,7 +289,7 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 		if (memory_mb > 0) in.options.memory_mb = memory_mb;
 		if (ci && ci_memory > 0) in.options.memory_mb = ci_memory;
 		in.options.verbosity = 0;
-		if (!df.empty() && !corr && !ci) {
+		if (!df.empty() && !corr && !ci && jk != "exact") {
 			in.aux_basis = dusk_basis(*BasisSetLibrary::get_basis_set(df), Z);
 			in.options.jk = dusk::JKMethod::RI;
 		}
