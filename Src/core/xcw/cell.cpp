@@ -763,8 +763,9 @@ vec cell::position_count_weights(const std::vector<asym_atom>& asym_atoms, const
 			}
 		}
 		const vec one_per_position(npos, 1.0);
-		// When several weightings fulfil the conditions, the minimum norm solution shares the weight evenly between members
-		const vec solution = solve_least_squares_min_norm(landing_counts, npos, nfam, one_per_position);
+		// When several weightings fulfil the conditions, the minimum norm solution shares the weight evenly between members.
+		// The counts are integers: a singular value of 1e-16 is rounding, at the default rcond it can pass as rank and spoil that
+		const vec solution = solve_least_squares_min_norm(landing_counts, npos, nfam, one_per_position, 1, 1e-10);
 		double largest_deviation = 0.0;
 		for (size_t position_idx = 0; position_idx < npos; position_idx++) {
 			double s = -1.0;
