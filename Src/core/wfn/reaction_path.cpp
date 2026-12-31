@@ -126,7 +126,7 @@ static std::vector<dusk::Molecule> read_frames(const std::filesystem::path& file
 		for (int a = 0; good && a < static_cast<int>(mol.atoms.size()); a++) {
 			std::string element;
 			d3& p = frames.back().atoms[a].position;
-			good = std::getline(f, line) && (std::istringstream(line) >> element >> p[0] >> p[1] >> p[2]) && element == constants::atnr2letter(mol.atoms[a].Z);
+			good = std::getline(f, line) && (std::istringstream(line) >> element >> p[0] >> p[1] >> p[2]) && to_lower(element) == to_lower(constants::atnr2letter(mol.atoms[a].Z));
 			for (int x = 0; x < 3; x++) p[x] = constants::ang2bohr(p[x]);
 		}
 	}

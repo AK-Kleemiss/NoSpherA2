@@ -256,7 +256,7 @@ path_workers = 4
 | `path_workers` | `1` | Energies and gradients computed at the same time; `threads` and the memory are shared among them. The result depends slightly on their number: it decides how many points a round computes. |
 | `path_explore` | `1`; `2` for `ts`, `explore` | Starting paths; the softest modes followed uphill. |
 | `path_detour`, `path_seed` | `1.5`, `1` | Displacement (bohr) and random numbers of the starting paths after the first (`path`, `explore`). |
-| `path_start` | | The first starting path: an xyz file of 3 or more structures, relative to the toml (`path`). |
+| `path_start` | | The first starting path: an xyz file of 3 or more structures, the atoms in the order of `input`, relative to the toml (`path`). |
 | `path_images`, `path_error` | `11`, `1e-3` | Images of a path; how sure the model has to be of each, hartree (`path`, `explore`). |
 | `path_relax` | `false` | Minimise every image across the path, for computed energies in place of the model's (`path`). |
 | `path_optimize_ends` | `true` | Minimise the two structures first (`path`, `explore`). |

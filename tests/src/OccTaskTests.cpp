@@ -515,6 +515,16 @@ TEST(OccTaskTests, ScanOfHydrogenPeroxidesDihedral)
 	std::filesystem::remove_all(tmp_dir());
 }
 
+//path_start takes element symbols in any case, as input and xyz_end do
+TEST(OccTaskTests, PathStartTakesSymbolsInAnyCase)
+{
+	structure("hnc.xyz", hnc);
+	std::ofstream(tmp_dir() / "way.xyz") << "3\n\nc 0 0 0\nn 0 0 1.15\nh 0 0.05 -1.07\n3\n\nc 0 0 0\nn 0 0 1.19\nh 0 1.15 0.4\n3\n\nc 0 0 0\nn 0 0 1.17\nh 0 0.05 2.16\n";
+	const run r = occ(toml("start", "hf", "sto-3g", "task = \"path\"\nxyz_end = \"hnc.xyz\"\npath_start = \"way.xyz\"\npath_workers = 4\npath_frequencies = false\n", structure("hcn.xyz", hcn)));
+	EXPECT_NE(r.log.find("the wavefunction is the one of transition state 0"), std::string::npos) << r.log;
+	std::filesystem::remove_all(tmp_dir());
+}
+
 //Every combination the new keys cannot run stops before the SCF with a message naming why
 TEST(OccTaskDeathTest, RefusedCombinations)
 {
