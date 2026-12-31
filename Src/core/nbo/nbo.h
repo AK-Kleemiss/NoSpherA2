@@ -205,7 +205,7 @@ NboResults native_nbo(WFN& wavy, const NboOptions& options, std::ostream& log, N
 /**
  * -nbo_cube / -nlmo_cube: a copy of wavy whose MO slot k holds selected orbital k as primitive coefficients, for
  * Calc_MO.  spec: NBO numbers as print_nbo prints them, "lewis", or labels with ':' for the blank ("LP:Pd1",
- * "BD*:Pd1-P6"), comma-separated.  An orbital reaches the primitives through the MOs, t = C_MO S x, so wavy must be
+ * "BD*:Pd1-P6", the centres in any order), comma-separated.  An orbital reaches the primitives through the MOs, t = C_MO S x, so wavy must be
  * the wavefunction the FILE47 was written from, with every MO; the lost norm 1 - |t|^2 is logged.
  * Open shell: print_nbo numbers alpha then beta in one running sequence, so a number names its spin block on its
  * own and a label selects the orbital in both.  Each block reaches the primitives through its own $LCAOMO and its

@@ -299,6 +299,37 @@ void Calc_Spherical_Dens(
 	print_time(start, end, file);
 };
 
+//The core electrons an ECP took out of rho, as the QTAIM basins and the scattering factors fill them in: Thakkar's cores.
+//Without wrap only within the radius of focus, if one is given
+static std::function<double(const i3 &)> ecp_cores_on_grid(const cube &grid, const WFN &wavy, const double radius_bohr, const bool wrap, std::ostream &file, const int focus = -1)
+{
+	std::vector<Thakkar> cores;
+	std::vector<atom> atoms;
+	for (const atom &a : wavy.get_atoms())
+		if (a.get_ECP_electrons() > 0)
+		{
+			const int n = a.get_ECP_electrons(), mode = wavy.get_ECP_mode() > 0 ? wavy.get_ECP_mode() : 1;
+			//set_core_counts stops the run on any other count
+			if (n != 2 && n != 10 && n != 18 && n != 28 && n != 46 && n != 78 && (mode == 2 ? n != 36 && (n < 54 || n > 68) : n != 60))
+			{
+				file << "\nWARNING: no core density for the " << n << " ECP electrons of " << a.get_label() << ": the deformation density misses them near the nucleus" << std::endl;
+				continue;
+			}
+			cores.emplace_back(a.get_charge(), mode);
+			atoms.push_back(a);
+		}
+	if (atoms.empty())
+		return [](const i3 &) { return 0.0; };
+	const std::shared_ptr<cube> sum = std::make_shared<cube>(grid);
+	evaluate_cube_in_radius(*sum, wrap, wrap || focus < 0 ? atoms : std::vector<atom>{ wavy.get_atoms()[focus] }, radius_bohr, [&](const d3 &pos) {
+		double s = 0.0;
+		for (size_t a = 0; a < atoms.size(); a++)
+			s += cores[a].get_core_density(array_length(pos, atoms[a].get_pos()), atoms[a].get_ECP_electrons());
+		return s;
+	});
+	return [sum](const i3 &p) { return sum->get_value(p[0], p[1], p[2]); };
+}
+
 void Calc_Static_Def(
 	cube &CubeDEF,
 	cube &CubeRho,
@@ -315,6 +346,7 @@ void Calc_Static_Def(
 		atoms.emplace_back(wavy.get_atom_charge(a));
 	const double radius_bohr = constants::ang2bohr(radius);
 	const vector<atom> wavy_atoms = wavy.get_atoms();
+	const auto cores = ecp_cores_on_grid(CubeRho, wavy, radius_bohr, wrap, file);
 
 	evaluate_cube_in_radius_mapped(
 		CubeDEF,
@@ -330,7 +362,7 @@ void Calc_Static_Def(
 			for (int a = 0; a < wavy.get_ncen(); a++)
 				dens_all += atoms[a].get_radial_density(dists[a]);
 
-			dens_all -= CubeRho.get_value(mapped_idx[0], mapped_idx[1], mapped_idx[2]);
+			dens_all -= CubeRho.get_value(mapped_idx[0], mapped_idx[1], mapped_idx[2]) + cores(mapped_idx);
 			return -dens_all;
 		});
 
@@ -349,6 +381,7 @@ void Calc_Static_Def(
 	_time_point start = get_time();
 	const double radius_bohr = constants::ang2bohr(radius);
 	const vector<atom> wavy_atoms = wavy.get_atoms();
+	const auto cores = ecp_cores_on_grid(Cubes[cube_type::Rho], wavy, radius_bohr, wrap, file);
 
 	evaluate_cube_in_radius_mapped(
 		Cubes[cube_type::DEF],
@@ -361,7 +394,7 @@ void Calc_Static_Def(
 			const int z = mapped_idx[2];
 			const double rho = Cubes[cube_type::Rho].get_value(x, y, z);
 			const double spher = Cubes[cube_type::spherical_density].get_value(x, y, z);
-			return rho - spher;
+			return rho + cores(mapped_idx) - spher;
 		});
 
 	_time_point end = get_time();
@@ -385,6 +418,7 @@ void Calc_Hirshfeld(
 		atoms.emplace_back(wavy.get_atom_charge(a));
 	const double radius_bohr = constants::ang2bohr(radius);
 	const vector<atom> focus_atom{ wavy.get_atoms()[ignore_atom] };
+	const auto cores = ecp_cores_on_grid(Cubes[cube_type::Rho], wavy, radius_bohr, wrap, file, ignore_atom);
 
 	evaluate_cube_in_radius_mapped(
 		Cubes[cube_type::HDEF],
@@ -406,7 +440,7 @@ void Calc_Hirshfeld(
 			if (std::abs(dens_all) < 1E-20)
 				return 0.0;
 
-			const double rho = Cubes[cube_type::Rho].get_value(mapped_idx[0], mapped_idx[1], mapped_idx[2]);
+			const double rho = Cubes[cube_type::Rho].get_value(mapped_idx[0], mapped_idx[1], mapped_idx[2]) + cores(mapped_idx);
 			return dens_choice / dens_all * rho - dens_choice;
 		});
 
@@ -428,6 +462,7 @@ void Calc_Hirshfeld(
 	_time_point start = get_time();
 	Thakkar atom_model(wavy.get_atom_charge(ignore_atom));
 	const double radius_bohr = constants::ang2bohr(radius);
+	const auto cores = ecp_cores_on_grid(CubeRho, wavy, radius_bohr, wrap, file, ignore_atom);
 
 	evaluate_cube_near_atom_mapped(
 		CubeHDEF,
@@ -444,7 +479,7 @@ void Calc_Hirshfeld(
 				return 0.0;
 
 			const double dens_choice = atom_model.get_radial_density(dist);
-			return (dens_choice / spherical * CubeRho.get_value(x, y, z)) - dens_choice;
+			return (dens_choice / spherical * (CubeRho.get_value(x, y, z) + cores(mapped_idx))) - dens_choice;
 		});
 
 	_time_point end = get_time();
@@ -834,7 +869,8 @@ bool find_frontier_orbitals(
 	const WFN &wavy,
 	int &homo,
 	int &lumo,
-	bool &unrestricted)
+	bool &unrestricted,
+	std::string *why)
 {
 	homo = -1;
 	lumo = -1;
@@ -854,17 +890,36 @@ bool find_frontier_orbitals(
 		}
 	}
 
-	// An occupation of exactly zero marks a virtual orbital. Use a small
-	// threshold so that near-zero natural-orbital occupations from correlated
-	// methods are still treated as occupied rather than virtual.
-	constexpr double occ_threshold = 1.0e-6;
+	// Natural orbitals have no HOMO or LUMO, and their "energies" mean nothing.
+	// The tolerance lets the rounded occupations of an SCF file pass.
+	constexpr double occ_tolerance = 1.0e-3;
+	int fractional = 0;
+	double lowest = wavy.get_MO_energy(0), highest_occupied = -1.0;
+	for (int i = 0; i < n; i++) {
+		const double occ = wavy.get_MO_occ(i);
+		if (std::abs(occ - std::clamp(std::round(occ), 0.0, 2.0)) > occ_tolerance)
+			fractional++;
+		lowest = std::min(lowest, wavy.get_MO_energy(i));
+		if (occ > 0.5)
+			highest_occupied = std::max(highest_occupied, wavy.get_MO_energy(i));
+	}
+	// An fchk stores no occupations: one of natural orbitals has them in place of the energies (0 to 2, no core level below 0)
+	const bool occupations_as_energies = lowest > -0.05 && highest_occupied > 0.5 && highest_occupied < 2.05;
+	if (fractional > 0 || occupations_as_energies) {
+		if (why)
+			*why = "The Fukui functions need the orbitals of an SCF calculation (HF or DFT) with whole occupations: "
+			+ (fractional > 0 ? std::to_string(fractional) + " of the " + std::to_string(n) + " orbitals have a fractional occupation"
+				: std::string("the orbital energies of this file are occupations"))
+			+ ", as the natural orbitals of CASSCF, MP2 or CC or a smeared SCF have. These have no HOMO and LUMO.";
+		return false;
+	}
 
 	double best_occ_energy = 0.0;
 	double best_vir_energy = 0.0;
 	for (int i = 0; i < n; i++) {
 		const double occ = wavy.get_MO_occ(i);
 		const double ener = wavy.get_MO_energy(i);
-		if (occ > occ_threshold) {
+		if (occ > 0.5) {
 			if (homo == -1 || (have_energies ? (ener > best_occ_energy) : (i > homo))) {
 				homo = i;
 				best_occ_energy = ener;
@@ -1137,8 +1192,14 @@ void fukui_analysis(options &opt, std::ostream &log2)
 
 	int homo = -1, lumo = -1;
 	bool unrestricted = false;
-	if (!find_frontier_orbitals(wavy, homo, lumo, unrestricted))
+	std::string why;
+	if (!find_frontier_orbitals(wavy, homo, lumo, unrestricted, &why))
 	{
+		if (!why.empty())
+		{
+			log2 << "\nERROR: " << why << endl;
+			return;
+		}
 		log2 << "\nERROR: no HOMO/LUMO pair found (HOMO index " << homo
 			 << ", LUMO index " << lumo << ")." << endl;
 		if (lumo == -1)
@@ -1183,7 +1244,7 @@ void fukui_analysis(options &opt, std::ostream &log2)
 					continue;
 				const double o = wavy.get_MO_occ(i);
 				const double e = wavy.get_MO_energy(i);
-				if (o > 1.0e-6) {
+				if (o > 0.5) {
 					if (h == -1 || e > he) { h = i; he = e; }
 				}
 				else {

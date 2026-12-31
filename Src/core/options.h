@@ -146,7 +146,7 @@ struct options
 		return items_within_budget(n_refl, item, static_cast<size_t>(mem * 1024.0 * 1024.0));
 	}
 	//DUSK's memory_mb (stored integrals, RI tensor, post-HF blocks; beyond it DUSK streams from dusk-*.tmp in the
-	//working directory): half of -mem, else of what the job can have
+	//working directory, XCW recomputes the integrals): half of -mem, else of what the job can have
 	double dusk_memory_mb() const
 	{
 		return (mem_given ? mem : available_memory_bytes() / 1048576.0) / 2;
@@ -248,7 +248,7 @@ struct options
 	struct XCW_settings : SF_settings, SCF_settings {
 		//`df_basis <name>`: density fitting of the Fock build with this auxiliary basis
 		std::string df_basis_name;
-		//`hessian_df_basis <name>`: density fitting of the second-order Hessian products only (`none`: exact)
+		//`hessian_df_basis <name>`: density fitting of the second-order Hessian products only (`none`: exact; unset: def2-universal-jkfit when the integrals exceed the memory)
 		std::string hessian_df_basis_name;
 		//`scf_backend dusk` (or -scf_backend): the SCF of the fit (dusk_scf.h), the only one
 		std::string scf_backend = "dusk";

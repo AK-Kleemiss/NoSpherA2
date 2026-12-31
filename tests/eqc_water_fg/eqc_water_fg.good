@@ -21,15 +21,15 @@ This Software is published with BSD-2 clause license.
 EQC analysis, Mode 1: water.gbw, charge 0, multiplicity 1, 67 basis functions (from the gbw), 2 fragments, method hf
 
 Parent: E(ORCA) n/a (no water.out), E(DUSK) at the gbw orbitals -76.059090445, E(DUSK) converged -76.059090445 hartree
-        E(DUSK, gbw orbitals) - E(DUSK) -4.761e-12, nX(DUSK) - nX(ORCA) 1.607e-07
-        gbw max|C^T S C - 1| 1.488e-14, 6 iterations to re-converge
-Mode 1 (seeded): parent from the ORCA gbw re-converged in DUSK, fragments converged in DUSK from the parent's density block; SCF iterations parent 6 fragment 1 19 fragment 2 5
+        E(DUSK, gbw orbitals) - E(DUSK) -6.693e-12, nX(DUSK) - nX(ORCA) 1.533e-07
+        gbw max|C^T S C - 1| 1.443e-14, 4 iterations to re-converge
+Mode 1 (seeded): parent from the ORCA gbw re-converged in DUSK, fragments converged in DUSK from the parent's density block; SCF iterations parent 4 fragment 1 17 fragment 2 6
 
 Terms per wavefunction (eV; Eee = Vnn - (E - nX))
                 n                 E                nX               Vnn               Eee   iter   cold  source
-parent         10      -2069.673197      -1290.413011        246.421508       1025.681694      6      -  ORCA gbw, re-converged in DUSK HF
-fragment 1      9      -2052.409175      -1276.576573        119.678141        895.510743     19      -  DUSK HF, seeded from the parent
-fragment 2      1        -13.586057        -13.586057          0.000000          0.000000      5      -  DUSK HF, seeded from the parent
+parent         10      -2069.673197      -1290.413011        246.421508       1025.681694      4      -  ORCA gbw, re-converged in DUSK HF
+fragment 1      9      -2052.409175      -1276.576573        119.678141        895.510743     17      -  DUSK HF, seeded from the parent
+fragment 2      1        -13.586057        -13.586057          0.000000          0.000000      6      -  DUSK HF, seeded from the parent
 
 Fragments -> parent, products minus reactants (eV), as X-analysis -m 2 prints it
   Delta E               -3.677965
@@ -42,8 +42,8 @@ Fragments -> parent, products minus reactants (eV), as X-analysis -m 2 prints it
   Delta(Vnn-Eee)/n      -0.342758
   Q                     -0.863848
   Delta|Eee/E| (%)       6.212417
-  Covalency (%)          6.807585
-  Ionicity (%)          93.192415
+  Covalency (%)          6.807595
+  Ionicity (%)          93.192405
 
 ================================================================================
   End of eqc results

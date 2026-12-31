@@ -1,6 +1,7 @@
 #include "pch.h"
 
 #include "core/nbo/nao.h"
+#include "core/wfn/fchk.h"
 #include "core/wfn/wfn_class.h"
 
 //NAO/NPA checks.  The numbers come from NBO 7.0.9 run on the same wavefunction.
@@ -335,4 +336,55 @@ TEST(NaoPrintTests, NoOccupancyIsPrintedAsANegativeZero)
 		   "flips when the molecule is translated, so it says nothing and reads as a negative population";
 	EXPECT_NE(out.find("0.00000"), std::string::npos)
 		<< "the nearly empty NAO rows have gone missing entirely, which is not what the clamp does";
+}
+
+//-fchk writes the d and f shells of a pure basis cartesian; read back, the orbitals return to the pure functions, so the file
+//gives the charges of the .gbw it came from. Epoxide has d, HgI2 f shells and ECPs
+TEST(NaoReaderConsistencyTests, AnFchkWrittenFromAPureBasisGivesTheGbwsCharges)
+{
+	const auto tmp = std::filesystem::temp_directory_path() / "nosphera2_nao_pure.fchk";
+	for (const auto& p : { fixture("epoxide_gbw", "epoxide.gbw"), fixture("ECP_HgI2", "HgI2_def2.gbw"), fixture("esp_g_ref", "g_ref.gbw") }) {
+		ASSERT_FALSE(p.empty());
+		std::ostringstream log;
+		WFN gbw(p), out(p);
+		out.assign_charge(out.calculate_charge());
+		ASSERT_TRUE(out.guess_multiplicity(log));
+		ASSERT_TRUE(free_fchk(log, tmp, "", out, false, true));
+		std::ostringstream read;
+		WFN fchk(e_origin::NOT_YET_DEFINED);
+		ASSERT_TRUE(fchk.read_fchk(tmp, read, false));
+		EXPECT_FALSE(fchk.get_d_f_switch()) << p;
+		EXPECT_EQ(read.str().find("WARNING"), std::string::npos) << read.str();
+		EXPECT_NEAR(trace_PS(fchk), trace_PS(gbw), 1e-5) << p;
+		const NPAResult a = natural_population_analysis(gbw), b = natural_population_analysis(fchk);
+		ASSERT_EQ(a.total.atoms.size(), b.total.atoms.size());
+		for (size_t i = 0; i < a.total.atoms.size(); i++)
+			EXPECT_NEAR(b.total.atoms[i].charge, a.total.atoms[i].charge, 1e-5) << p << " atom " << i + 1;
+	}
+	std::filesystem::remove(tmp);
+}
+
+//The refusal names the reason that holds: no basis set in a .wfn, cartesian d shells in a file of a 6D calculation
+TEST(NaoRefusalTests, TheReasonFitsTheFile)
+{
+	const WFN fchk(nos_test_repo_root() / "tests" / "NiP3_fchk" / "good.fchk"), wfn(nos_test_repo_root() / "tests" / "molden_file" / "f_ref.wfn");
+	EXPECT_TRUE(fchk.get_d_f_switch());
+	EXPECT_EQ(fchk.get_dm().extent(0), 0u);
+	const auto refuse = [](const WFN& w) {
+		std::cout.rdbuf(std::cerr.rdbuf());  //EXPECT_EXIT matches stderr
+		natural_population_analysis(w);
+	};
+	EXPECT_EXIT(refuse(fchk), ::testing::ExitedWithCode(ERROR_CHECK_EXIT_CODE), "Cartesian d/f shells");
+	EXPECT_EXIT(refuse(wfn), ::testing::ExitedWithCode(ERROR_CHECK_EXIT_CODE), "primitive-only source");
+}
+
+//A molden file without [5D] is cartesian, which makes no difference to s and p shells
+TEST(NaoReaderConsistencyTests, AnSpMoldenNeedsNoPureFlag)
+{
+	const auto p = fixture("molden_file", "epoxide.molden");
+	ASSERT_FALSE(p.empty());
+	const WFN w(p);
+	EXPECT_FALSE(w.get_d_f_switch());
+	EXPECT_NEAR(trace_PS(w), 18.0, 1e-5) << "GFN-xTB keeps the valence electrons only";
+	EXPECT_NEAR(natural_population_analysis(w).total.population, 18.0, 1e-5);
 }

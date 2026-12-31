@@ -25,6 +25,7 @@
 #include <dusk/d3.hpp>
 #include <dusk/d4.hpp>
 #include <dusk/solvent.hpp>
+#include <dusk/symmetry.hpp>
 
 //"key = value" lines, [table] headers, # comments and double-quoted strings: the part of TOML the -occ inputs use
 static std::map<std::string, std::string> read_toml(const std::filesystem::path& file, std::ostream& log) {
@@ -324,7 +325,6 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 			in.options.ri_occ_k_from = 1000;
 			in.options.xc_coarse_level = 1;
 			in.options.xc_grid_final = 1e-5;
-			in.options.symmetry = nosym == "false" && in.options.reference == dusk::Reference::Restricted;  //an open shell may have a lower state without it
 		}
 		//parameters of the functional (DUSK knows the D3 and D4 sets of HF too); an unknown one stops here, before the SCF
 		dusk::D3Parameters d3p;
@@ -334,6 +334,7 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 		std::ofstream out(scf_log);
 		out << "DUSK SCF of " << toml.string() << ": " << in.options.method << ", " << name << (in.options.jk == dusk::JKMethod::RI ? ", RI with " + df : "") << ", grid level " << in.options.grid_level << "\n";
 		if (!extra.empty()) out << "DUSK options: " << extra.substr(2) << "\n";
+		if (!cosx && BasisSetLibrary::check_basis_set_exists(name, true)) integral_cost_table(in, in.options.jk == dusk::JKMethod::RI ? df : "", *BasisSetLibrary::get_basis_set(name), false, log);
 		std::filesystem::path stem = toml;
 		stem.replace_extension("");
 		const auto xyz_block = [&](const dusk::Molecule& g, const std::string& title) {
@@ -385,11 +386,26 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 			for (int a = 0; a < static_cast<int>(mol.atoms.size()); a++) mol.atoms[a].position = in.positions[a] = o.molecule.atoms[a].position;
 			if (o.scf) in.start = o.scf->wfn;
 		}
+		//the point group of a closed shell without transition metals (the others may have a lower state without it, and the check for that costs more
+		//than the symmetry saves); its atoms are moved onto it, at most 1e-4 bohr
+		std::vector<dusk::SymmetryOperation> group;
+		double moved = 0.0;
+		if (task == "energy" && !corr && !ci && !td && nosym == "false" && in.options.reference == dusk::Reference::Restricted) {
+			dusk::Molecule m = dusk::molecule(in);
+			try { group = dusk::find_symmetry(m, 1e-5, &moved); }
+			catch (const std::invalid_argument&) { group.clear(); }
+			bool metal = false;
+			for (int a = 0; a < static_cast<int>(m.atoms.size()); a++) metal = metal || (m.atoms[a].Z > 20 && m.atoms[a].Z < 31) || (m.atoms[a].Z > 38 && m.atoms[a].Z < 49) || (m.atoms[a].Z > 56 && m.atoms[a].Z < 81) || m.atoms[a].Z > 88;
+			if (group.size() > 3 && moved <= 1e-4 && !metal)  //with 2 the early iterations on the coarse grid, which symmetry has not, are worth more
+				for (int a = 0; a < static_cast<int>(m.atoms.size()); a++) in.positions[a] = m.atoms[a].position;
+			else group.clear();
+		}
 		dusk::SCF scf = dusk::make_scf(in);
+		if (!group.empty()) scf.set_symmetry(group);
 		if (in.start) scf.set_guess(*in.start);
 		scf.set_iteration_callback([&](const dusk::IterationInfo& i) {
 			out << std::setw(4) << i.iteration << std::fixed << std::setprecision(10) << std::setw(20) << i.energy << std::scientific << std::setprecision(3)
-				<< std::setw(12) << i.energy_change << std::setw(12) << i.commutator << (i.second_order ? " TRAH" : "") << std::defaultfloat << "\n";
+				<< std::setw(12) << i.energy_change << std::setw(12) << i.commutator << (i.second_order ? " TRAH" : "") << std::defaultfloat << std::endl;
 		});
 		//HAR: the SCF orbitals a previous cycle wrote for this input (same basis and electrons; the geometry may have moved)
 		//start the SCF instead of the SAD guess. Correlated, CI and TD outputs hold natural orbitals: not used.
@@ -413,7 +429,24 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 				scf.set_guess(w);
 			}
 		}
+		//CI and correlation start from the solution DIIS finds: quasi-Newton steps may leave it for a lower one of broken symmetry (stretched N2)
+		if (ci || (corr && !dh)) {
+			const dusk::Options safe = scf.options();
+			scf.options().second_order = dusk::SecondOrder::Off;
+			r = scf.run();
+			scf.options() = safe;
+		}
 		if (!r.converged) r = scf.run();
+		if (!group.empty()) {
+			out << "symmetry: " << r.symmetry_order << " operations, atoms moved by at most " << moved << " bohr (nosym = true switches it off)\n";
+			if (r.lowest_hessian_eigenvalue < -1e-4) {
+				out << "the symmetric solution is a saddle point: once more without symmetry\n";
+				scf.set_symmetry({ group.front() });
+				scf.set_guess(r.wfn);
+				scf.options().stability_check = true;
+				r = scf.run();
+			}
+		}
 		out << (r.converged ? "converged" : "NOT converged") << " in " << r.iterations << " iterations, E = " << std::fixed << std::setprecision(10) << r.energy << std::endl;
 		err_checkf(r.converged, "-occ: the DUSK SCF of " + toml.string() + " did not converge in " + std::to_string(r.iterations) + " iterations", log);
 		//the reaction-field energy is part of the SCF energy, the dispersion is not

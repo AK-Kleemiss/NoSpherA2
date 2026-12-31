@@ -220,6 +220,39 @@ TEST(Pda, WaterMaximaAreMaximaAndReadAsLewisStructure)
 	EXPECT_NEAR(sum, 1.0, 1e-12);
 }
 
+//The unpaired electron above the plane of CH3 is as close to every C-H bond, and in the plane through the carbon,
+//to rounding: it stays with the carbon. So it does when it leans to a hydrogen's far side, between the other two
+TEST(Pda, AnElectronAsCloseToSeveralBondsIsInNone)
+{
+	const WFN w(nos_test_repo_root() / "tests" / "ch3_occ" / "ch3.owf.fchk");
+	const ivec2 bonds = { { 0, 1 }, { 0, 2 }, { 0, 3 } };
+	d3 C, a, b;
+	for (int x = 0; x < 3; x++) {
+		C[x] = w.get_atom_coordinate(0, x);
+		a[x] = w.get_atom_coordinate(1, x) - w.get_atom_coordinate(3, x);
+		b[x] = w.get_atom_coordinate(2, x) - w.get_atom_coordinate(3, x);
+	}
+	d3 up = { a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0] };
+	const double l = std::hypot(up[0], up[1], up[2]);
+	vec R(18);
+	for (int x = 0; x < 3; x++) {
+		R[x] = R[3 + x] = C[x];
+		R[6 + x] = C[x] + 0.6 * up[x] / l;
+		R[9 + x] = C[x] + 0.4 * (w.get_atom_coordinate(2, x) - C[x]);
+		R[12 + x] = C[x] + 0.6 * up[x] / l + 1e-6 * (w.get_atom_coordinate(3, x) - C[x]);
+		R[15 + x] = C[x] + 0.6 * up[x] / l - 0.06 * (w.get_atom_coordinate(3, x) - C[x]);
+	}
+	const std::vector<pda::site> s = pda::sites(w, bonds, R.data(), 6);
+	EXPECT_EQ(s[0].kind, pda::site::core);
+	EXPECT_EQ(s[1].kind, pda::site::core);
+	for (const int e : { 2, 4, 5 }) {
+		EXPECT_EQ(s[e].kind, pda::site::lone) << e;
+		EXPECT_EQ(s[e].atom, 0) << e;
+	}
+	EXPECT_EQ(s[3].kind, pda::site::shared);
+	EXPECT_EQ(s[3].bond, 1);
+}
+
 //The water CASCI(8,6) of ci_virtuals = "valence" lies between the one on canonical virtuals and ORCA 6.1.1's CASSCF(8,6)
 TEST(Pda, ValenceVirtualsMakeABetterActiveSpace)
 {

@@ -237,6 +237,10 @@ void WFN::declare_ECPs_if_core_electrons_are_missing(std::ostream &file)
 	if (table_core == 0)
 		return;
 	const long long missing = static_cast<long long>(get_nr_electrons()) - std::llround(occupied);
+	//no molecule has lost half its cores: NoSpherA2 wrote the ECP core into the charge of its fchk files until December 2026
+	if (missing == 0 && 2 * charge > table_core)
+		file << "\nWARNING: the file gives the molecule a charge of +" << charge << ", so its orbitals lack the core electrons of an ECP."
+			<< " Charges, form factors and potentials are wrong unless -ECP 1 is given; better convert the original wavefunction again.\n";
 	if (missing != table_core)
 		return;
 	//Newline first: this runs between the caller's "Reading: x" and its " done!"
@@ -292,6 +296,22 @@ void WFN::push_back_spherical_shell(const int mo, const int l, const vec2& shell
 			for (int s = 0; s < size; s++)
 				c[cart][s] += constants::sph2cart(l)[cart * nsph + m] * shell[m][s];
 	push_back_cartesian_shell(mo, l, c, prims, start, size);
+}
+vec cart_to_pure(const int l, const vec& cart)
+{
+	const int n = constants::n_spher(l);
+	const double* T = constants::sph2cart(l);
+	vec2 normal(n, vec(n, 0.0));
+	vec pure(n, 0.0);
+	for (int c = 0; c < constants::n_cart(l); c++)
+		for (int i = 0; i < n; i++)
+		{
+			pure[i] += T[c * n + i] * cart[c];
+			for (int j = 0; j < n; j++)
+				normal[i][j] += T[c * n + i] * T[c * n + j];
+		}
+	solve_linear_system(normal, pure);
+	return pure;
 }
 //the neglected tail of c x^a y^b z^c exp(-ar^2) is bounded by c (u/a)^(l/2) exp(-u) for u = a r^2 beyond l/2,
 //so the cutoff on -a r^2 alone loses 1e-3 electrons per l = 10 orbital; three fixed-point steps per primitive, the minimum wins
@@ -443,7 +463,12 @@ bool WFN::read_molden(const std::filesystem::path &filename, std::ostream &file,
 		g9 |= flag.find("9G") != string::npos;
 		read_line_or_fail(rf, line, "[MO]", file);
 	}
-	const bool spherical = d5 && f7 && g9;
+	//s and p shells are the same functions either way
+	int highest = 0;
+	for (int a = 0; a < ncen; a++)
+		for (unsigned int s = 0; s < atoms[a].get_basis_set_size(); s++)
+			highest = std::max(highest, static_cast<int>(atoms[a].get_basis_set_type(s)) - 1);
+	const bool spherical = (d5 && f7 && g9) || highest < 2;
 	err_checkf(spherical || (!d5 && !f7 && !g9), "Mixed cartesian and spherical shells in molden file are not supported", file);
 	d_f_switch = !spherical;
 	auto nfunc = [spherical](const int l) { return spherical ? constants::n_spher(l) : constants::n_cart(l); };
@@ -2026,7 +2051,42 @@ bool WFN::read_fchk(const std::filesystem::path &filename, std::ostream &log, co
 		if (shell_types[a] > 0 && l > 1)
 			cartesian_shells++;
 	}
-	if (spherical_nbf != nbas)
+	//-fchk writes the shells of a pure basis cartesian: their orbitals hold no x^2 + y^2 + z^2 and go back exactly
+	vec2 pure(2);
+	double lost = 0.0;
+	for (int i = 0; i < 2 && cartesian_shells > 0; i++)
+	{
+		pure[i].resize(MOocc[i].size() * spherical_nbf, 0.0);
+		for (int j = 0; j < static_cast<int>(MOocc[i].size()); j++)
+		{
+			if (MOocc[i][j] == 0.0)
+				continue;
+			const double* from = coef[i].data() + static_cast<size_t>(j) * nbas;
+			double* to = pure[i].data() + static_cast<size_t>(j) * spherical_nbf;
+			for (size_t s = 0; s < shell_types.size(); s++)
+			{
+				const int l = abs(shell_types[s]), n = constants::n_spher(l);
+				if (shell_types[s] < 2)
+				{
+					to = std::copy(from, from + n, to);
+					from += n;
+					continue;
+				}
+				vec cart = cart_norm(l);
+				for (int c = 0; c < static_cast<int>(cart.size()); c++)
+					cart[c] *= from[l == 3 ? gaussian_f_order[c] : c];
+				const vec p = cart_to_pure(l, cart);
+				for (int c = 0; c < static_cast<int>(cart.size()); c++)
+					lost = std::max(lost, std::abs(cart[c] - std::inner_product(p.begin(), p.end(), constants::sph2cart(l) + c * n, 0.0)));
+				for (int m = 0; m < n; m++)
+					*to++ = orca_pure_sign_flips((m + 1) / 2) ? -p[m] : p[m];
+				from += cart.size();
+			}
+		}
+	}
+	const vec2& pure_coef = cartesian_shells > 0 ? pure : coef;
+	d_f_switch = cartesian_shells > 0 ? lost > 1E-5 : spherical_nbf != nbas;
+	if (d_f_switch)
 		log << "WARNING: this fchk declares " << nbas << " basis functions and " << cartesian_shells
 			<< " of its shells are cartesian, so the basis kept for integrals - " << spherical_nbf
 			<< " spherical functions - is not the space the file's MO coefficients are written in."
@@ -2062,8 +2122,8 @@ bool WFN::read_fchk(const std::filesystem::path &filename, std::ostream &log, co
 	}
 	//DM over Int_Params' basis (per atom all s, then p, ...; libcint m order), which RGBI, NPA/NBO and Mulliken pair with
 	//their own overlap. Pure fchk components already carry the libcint phase, so only the order changes, as in the molden
-	//reader. A cartesian d/f/g shell has no place in that basis, so those files keep DM empty (warned above).
-	if (spherical_nbf == nbas)
+	//reader. A cartesian d/f/g shell that holds more has no place in that basis, so those files keep DM empty (warned above).
+	if (!d_f_switch)
 	{
 		ivec file_off(shell_types.size());
 		std::vector<ivec> atom_shells(ncen);
@@ -2073,7 +2133,7 @@ bool WFN::read_fchk(const std::filesystem::path &filename, std::ostream &log, co
 			o += constants::n_spher(abs(shell_types[s]));
 			atom_shells[shell2atom[s] - 1].push_back(s);
 		}
-		ivec perm(nbas, -1);
+		ivec perm(spherical_nbf, -1);
 		for (int a = 0, internal = 0; a < ncen; a++)
 			for (int l = 0; l <= 10; l++)
 				for (const int s : atom_shells[a])
@@ -2088,18 +2148,18 @@ bool WFN::read_fchk(const std::filesystem::path &filename, std::ostream &log, co
 		for (int i = 0; i < 2 && MOocc[i].size() > 0; i++)
 		{
 			const int nmo = static_cast<int>(MOocc[i].size());
-			dMatrix2 C(nmo, nbas);
+			dMatrix2 C(nmo, spherical_nbf);
 			for (int j = 0; j < nmo; j++)
-				for (int k = 0; k < nbas; k++)
-					C(j, perm[k]) = coef[i][j * nbas + k];
+				for (int k = 0; k < spherical_nbf; k++)
+					C(j, perm[k]) = pure_coef[i][j * spherical_nbf + k];
 			dMatrix2 D = dot(diag_dot(C, MOocc[i], true), C);
 			if (i == 0)
 				DM = D;
 			else
 			{
 				DM_beta = D;
-				for (int r = 0; r < nbas; r++)
-					for (int c = 0; c < nbas; c++)
+				for (int r = 0; r < spherical_nbf; r++)
+					for (int c = 0; c < spherical_nbf; c++)
 						DM(r, c) += D(r, c);
 			}
 		}

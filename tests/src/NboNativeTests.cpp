@@ -363,6 +363,15 @@ TEST(NboNativeTests, ClosedShellNboCubesKeepOneUnlabelledBlock)
 	const vec lost = norms_lost(cube_log.str());
 	ASSERT_EQ(lost.size(), 1u) << cube_log.str();
 	EXPECT_LT(std::abs(lost[0]), 1e-8) << cube_log.str();
+
+	//a label names the bond whichever atom comes first
+	const NboOrbital& o = *std::find_if(r.orbitals.begin(), r.orbitals.end(), [&](const NboOrbital& x) { return x.index == c; });
+	const std::string first = o.hybrids[0].element + std::to_string(o.hybrids[0].center), second = o.hybrids[1].element + std::to_string(o.hybrids[1].center);
+	for (const std::string& label : { "BD:" + first + "-" + second, "BD:" + second + "-" + first }) {
+		nbo_cube_wfn(wavy, r, space, label + ",lewis", false, picked, cube_log);
+		ASSERT_EQ(picked.size(), static_cast<size_t>(space.lewis[0].n_lewis) + 1) << label;
+		EXPECT_EQ(picked[0].first, c) << label;
+	}
 }
 
 //Allyl, `occ scf` B3LYP(VWN5)/def2-SVP at the geometry of tests/nbo_reference_v2/data/allyl made exactly C2v:

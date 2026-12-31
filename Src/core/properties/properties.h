@@ -174,12 +174,13 @@ void Calc_MO(
 	bool wrap);
 // HOMO = highest-energy occupied MO, LUMO = lowest-energy virtual (-1 if none); with all orbital energies zero
 // it falls back to MO order. Unrestricted: one pair across both spins, a simplification flagged by unrestricted.
-// Returns true if both exist
+// Returns true if both exist. Natural orbitals and smeared occupations have neither: false, both -1, the reason in why
 bool find_frontier_orbitals(
 	const WFN &wavy,
 	int &homo,
 	int &lumo,
-	bool &unrestricted);
+	bool &unrestricted,
+	std::string *why = nullptr);
 // Frozen-orbital Fukui functions into the loaded cubes, one grid pass: f+ = |psi_LUMO|^2 (nucleophilic attack),
 // f- = |psi_HOMO|^2 (electrophilic attack), f0 = (f+ + f-)/2, dual descriptor f+ - f- (> 0 electrophilic).
 // Calc_MO gives the amplitude psi, squared here; values accumulate (+=) for the wrapped grid. radius in Angstrom

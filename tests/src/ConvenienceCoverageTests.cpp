@@ -870,6 +870,10 @@ TEST(ConvenienceCoverageDeathTest, PropertyOptionsDie)
 {
 	EXPECT_EXIT(parse({ "-cube_density", "no_such.cube" }), ::testing::ExitedWithCode(ERROR_CHECK_EXIT_CODE), ".*");
 	EXPECT_EXIT(parse({ "-calc_dens_1D", "0", "1", "10", "2.0" }), ::testing::ExitedWithCode(ERROR_CHECK_EXIT_CODE), ".*");
+	for (const char* length : { "0,3", "0", "-1", "abc" }) {
+		EXPECT_EXIT(parse({ "-resolution", length }), ::testing::ExitedWithCode(ERROR_CHECK_EXIT_CODE), ".*");
+		EXPECT_EXIT(parse({ "-radius", length }), ::testing::ExitedWithCode(ERROR_CHECK_EXIT_CODE), ".*");
+	}
 	EXPECT_EXIT(parse({ "-eli_analysis", "a.wfn" }), ::testing::ExitedWithCode(ERROR_CHECK_EXIT_CODE), ".*");
 	EXPECT_EXIT(parse({ "-qtaim_eli" }), ::testing::ExitedWithCode(ERROR_CHECK_EXIT_CODE), ".*");
 	EXPECT_EXIT(parse({ "-qtaim_eli", "a.wfn", ",,," }), ::testing::ExitedWithCode(ERROR_CHECK_EXIT_CODE), ".*");
