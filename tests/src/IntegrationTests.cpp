@@ -15,6 +15,9 @@ struct UT_Result {
 static const std::regex kNumberPattern(R"([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)");
 static const std::regex kGpuBackend(R"( on (CUDA|HIP)\b)");
 static const std::regex kSweepCount(R"(^(E?MBIS (?:NOT )?converged) after \d+ iterations)");
+static const std::regex kEqcConverge(R"(, \d+ iterations to re-converge$)");
+static const std::regex kEqcMode(R"((; SCF iterations parent )\d.*$)");
+static const std::regex kEqcRow(R"(\d+(\s+\S+\s+(?:ORCA gbw, re-converged in DUSK|DUSK \S+, seeded)))");
 static const std::regex kFieldCount(R"(^(Quadrature points sent along the field: )\d+)");
 
 static std::vector<std::string> read_lines_stripped(const std::filesystem::path& path)
@@ -43,6 +46,10 @@ static std::vector<std::string> read_lines_stripped(const std::filesystem::path&
 		// "MBIS converged after 64 iterations ...": the sweep count of the SQUAREM fixed point
 		// moves with the thread count (reduction order) while the charges agree, so only it is masked.
 		line = std::regex_replace(line, kSweepCount, "$1 after <n> iterations");
+		// the same for the SCF iterations in an EQC log (16 or 17 for a water fragment, by processor)
+		line = std::regex_replace(line, kEqcConverge, ", <n> iterations to re-converge");
+		line = std::regex_replace(line, kEqcMode, "$1<n>");
+		line = std::regex_replace(line, kEqcRow, "<n>$1");
 		// which points count as near a basin boundary turns on the last bits of the density, so the
 		// count differs between ISAs (38500 vs 38938 for uh6) while the populations agree
 		line = std::regex_replace(line, kFieldCount, "$1<n>");
