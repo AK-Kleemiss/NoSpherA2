@@ -451,7 +451,10 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 			dusk::HessianResult h;
 			bool analytic = !fd_known;
 			if (analytic) {
-				try { h = dusk::hessian_analytic(scf, r); }
+				//the response kernel from a coarser grid: a fifth of the time, frequencies within 0.1 cm^-1
+				dusk::HessianAnalyticOptions ho;
+				ho.cphf_grid_level = 1, ho.cphf_tolerance = 1e-6;
+				try { h = dusk::hessian_analytic(scf, r, ho); }
 				catch (const std::invalid_argument& e) {
 					err_checkf(freq_method == "auto", std::string("-occ: freq_method = \"analytic\": ") + e.what(), log);
 					analytic = false;

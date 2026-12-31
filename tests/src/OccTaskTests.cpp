@@ -433,7 +433,7 @@ TEST(OccTaskTests, PathFromHcnToHnc)
 	EXPECT_NE(r.log.find("Route 1, barrier "), std::string::npos) << r.log;
 	EXPECT_NE(r.log.find("forms N2-H3; breaks C1-H3"), std::string::npos) << r.log;
 	EXPECT_NE(r.log.find("the wavefunction is the one of transition state 0"), std::string::npos) << r.log;
-	EXPECT_NE(r.scf_log.find("path: 1 energies and gradients, "), std::string::npos) << r.scf_log;
+	EXPECT_NE(r.scf_log.find("path: transition state 0, E "), std::string::npos) << r.scf_log;
 	EXPECT_GE(frames(tmp_dir() / "hcn.path.xyz"), 5);
 	EXPECT_EQ(frames(tmp_dir() / "hcn.ts.xyz"), 1);
 	for (const char* f : { "hcn.min0.freq.molden", "hcn.min1.freq.molden", "hcn.ts0.freq.molden" })

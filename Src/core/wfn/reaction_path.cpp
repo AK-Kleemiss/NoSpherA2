@@ -193,10 +193,7 @@ dusk::Molecule run_reaction_task(const reaction_task& t, const dusk::Input& in, 
 			s.options() = dusk::rough_options(s.options());
 			return s;
 		};
-	int points = 0;
-	po.on_point = [&](const dusk::Molecule&, const dusk::EnergyGradient& e) {
-		progress << "path: " << ++points << " energies and gradients, the last E = " << std::fixed << std::setprecision(8) << e.energy << std::defaultfloat << std::endl;
-	};
+	po.log = [&](const std::string& line) { progress << line << std::flush; };
 	//the threads and the memory are shared among the workers; the search's own work takes all threads
 	const int threads = omp_get_max_threads();
 	if (in.options.threads > 0) omp_set_num_threads(in.options.threads);
