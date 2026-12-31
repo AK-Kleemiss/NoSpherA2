@@ -361,6 +361,15 @@ TEST(OccTaskTests, CosxReproducesExactExchange)
 	std::filesystem::remove_all(tmp_dir());
 }
 
+//closed-shell runs use the symmetry of the molecule: the energy is that of nosym = true
+TEST(OccTaskTests, NosymGivesTheSameEnergy)
+{
+	const run sym = occ(toml("sym", "pbe", "def2-svp", "")), nosym = occ(toml("nosym", "pbe", "def2-svp", "nosym = true\n"));
+	EXPECT_NEAR(sym.wfn.get_total_energy(), nosym.wfn.get_total_energy(), 1e-7);
+	std::cout << "E(symmetry) - E(nosym) " << sym.wfn.get_total_energy() - nosym.wfn.get_total_energy() << std::endl;
+	std::filesystem::remove_all(tmp_dir());
+}
+
 //sets the library has only fitting sets for: they come from DUSK's files (ORCA 6.1.1, HF NoRI VeryTightSCF, same geometry)
 TEST(OccTaskTests, OrbitalBasisIsNeverAFittingSet)
 {
@@ -423,6 +432,7 @@ TEST(OccTaskDeathTest, RefusedCombinations)
 	refused(toml("ri_no_df", "hf", "sto-3g", "jk = \"ri\"\n"), "needs a df-basis");
 	refused(toml("ccsd_cosx", "ccsd", "sto-3g", "jk = \"cosx\"\n"), "needs exact exchange");
 	refused(toml("grid_only", "hf", "sto-3g", "cosx_grid = 2\n"), "cosx_grid needs jk");
+	refused(toml("nosym", "hf", "sto-3g", "nosym = maybe\n"), "nosym must be true or false");
 	refused(toml("grid_range", "hf", "sto-3g", "jk = \"cosx\"\ncosx_grid = 6\n"), "cosx_grid must be 1..5");
 	refused(toml("cosx_opt", "hf", "sto-3g", "task = \"opt\"\njk = \"cosx\"\ncosx_grid = 1\n"), "needs cosx_grid >= 2");
 	refused(toml("cosx_hess", "hf", "sto-3g", "task = \"freq\"\njk = \"cosx\"\nfreq_method = \"analytic\"\n"), "has no analytic Hessian");
