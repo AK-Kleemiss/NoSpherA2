@@ -60,13 +60,17 @@ static std::vector<std::string> read_lines_stripped(const std::filesystem::path&
 	return lines;
 }
 
-static std::vector<double> extract_floats(const std::string& line)
+//the numbers of a line, each with one unit in its last printed digit
+static std::vector<std::pair<double, double>> extract_floats(const std::string& line)
 {
-	std::vector<double> result;
+	std::vector<std::pair<double, double>> result;
 	for (auto it = std::sregex_iterator(line.begin(), line.end(), kNumberPattern);
 		 it != std::sregex_iterator();
 		 ++it) {
-		result.push_back(std::stod((*it).str()));
+		const std::string t = it->str();
+		const size_t e = t.find_first_of("eE"), end = e == std::string::npos ? t.size() : e, dot = t.find('.');
+		const int decimals = dot == std::string::npos ? 0 : static_cast<int>(end - dot) - 1, exponent = e == std::string::npos ? 0 : std::stoi(t.substr(e + 1));
+		result.emplace_back(std::stod(t), std::pow(10.0, exponent - decimals));
 	}
 	return result;
 }
@@ -94,7 +98,8 @@ static std::string make_skeleton(const std::string& line)
 
 static bool numeric_line_matches(const std::string& expected,
 	const std::string& actual,
-	double rtol)
+	double rtol,
+	double atol)
 {
 	const auto exp_nums = extract_floats(expected);
 	const auto act_nums = extract_floats(actual);
@@ -105,8 +110,10 @@ static bool numeric_line_matches(const std::string& expected,
 		return false;
 	}
 	for (size_t i = 0; i < exp_nums.size(); ++i) {
-		const double diff = std::abs(exp_nums[i] - act_nums[i]);
-		const double allowed = std::max(rtol, std::abs(act_nums[i]) * rtol);
+		//one unit in the last digit is rounding; an integer without a unit to spare (a count, an index) has to be equal
+		const double unit = std::max(exp_nums[i].second, act_nums[i].second);
+		const double diff = std::abs(exp_nums[i].first - act_nums[i].first);
+		const double allowed = std::max({ unit < 1.0 ? 1.01 * unit : 0.0, std::abs(act_nums[i].first) * rtol, atol });
 		if (diff > allowed) {
 			return false;
 		}
@@ -116,7 +123,8 @@ static bool numeric_line_matches(const std::string& expected,
 
 static std::string compare_files_numeric(const std::filesystem::path& good_path,
 	const std::filesystem::path& actual_path,
-	double rtol)
+	double rtol,
+	double atol)
 {
 	const auto expected = read_lines_stripped(good_path);
 	const auto actual = read_lines_stripped(actual_path);
@@ -136,7 +144,7 @@ static std::string compare_files_numeric(const std::filesystem::path& good_path,
 		else if (expected[i] == actual[i]) {
 			continue;
 		}
-		else if (numeric_line_matches(expected[i], actual[i], rtol)) {
+		else if (numeric_line_matches(expected[i], actual[i], rtol, atol)) {
 			continue;
 		}
 		else {
@@ -153,6 +161,8 @@ struct TomlTestDef {
 	std::string directory;
 	std::string goodFile;
 	std::string actualFile;
+	double rtol = 1e-4;  //relative; `rtol` and `atol` in tests.toml loosen it for one test, with the reason beside them
+	double atol = 0.0;
 	bool full = false;
 	// Each entry is a flat list of CLI tokens to append after "-key".
 	// For scalar args this is a single value; for array args this is N values.
@@ -369,6 +379,12 @@ static std::optional<TomlTestDef> load_test_def_from_toml(const std::filesystem:
 				def.goodFile = unquote_if_needed(value);
 			} else if (key == "actual") {
 				def.actualFile = unquote_if_needed(value);
+			}
+			else if (key == "rtol") {
+				def.rtol = std::stod(value);
+			}
+			else if (key == "atol") {
+				def.atol = std::stod(value);
 			} else if (key == "full") {
 				auto v = unquote_if_needed(value);
 				def.full = (v == "true" || v == "True" || v == "1");
@@ -460,7 +476,7 @@ static UT_Result run_inprocess_test(const std::filesystem::path& repo_root,
 		return UT_Result{false, "Good file does not exist: " + good_path.string()};
 	}
 
-	const auto diff = compare_files_numeric(good_path, out_file, 0.01);
+	const auto diff = compare_files_numeric(good_path, out_file, def_opt->rtol, def_opt->atol);
 	if (!diff.empty()) {
 		return UT_Result{false, "Logfile location: " + out_file.string() + "\nFiles differ: " + diff};
 	}
