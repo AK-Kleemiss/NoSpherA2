@@ -25,6 +25,7 @@
 #include <dusk/d3.hpp>
 #include <dusk/d4.hpp>
 #include <dusk/solvent.hpp>
+#include <dusk/symmetry.hpp>
 
 //"key = value" lines, [table] headers, # comments and double-quoted strings: the part of TOML the -occ inputs use
 static std::map<std::string, std::string> read_toml(const std::filesystem::path& file, std::ostream& log) {
@@ -246,6 +247,8 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 	//`guess = "sad"` switches the start from a previous cycle's .owf.fchk off
 	const std::string guess = to_lower(take("scf.guess", "auto"));
 	err_checkf(guess == "auto" || guess == "sad", "-occ: guess must be auto or sad", log);
+	const std::string nosym = to_lower(take("scf.nosym", "false"));
+	err_checkf(nosym == "true" || nosym == "false", "-occ: nosym must be true or false", log);
 	//the level follows the largest Lebedev rule; radial precision and smallest angular rule are read and ignored
 	take("scf.dft_grid_min_angular", "");
 	take("scf.dft_grid_radial_precision", "");
@@ -383,7 +386,22 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 			for (int a = 0; a < static_cast<int>(mol.atoms.size()); a++) mol.atoms[a].position = in.positions[a] = o.molecule.atoms[a].position;
 			if (o.scf) in.start = o.scf->wfn;
 		}
+		//the point group of a closed shell without transition metals (the others may have a lower state without it, and the check for that costs more
+		//than the symmetry saves); its atoms are moved onto it, at most 1e-4 bohr
+		std::vector<dusk::SymmetryOperation> group;
+		double moved = 0.0;
+		if (task == "energy" && !corr && !ci && !td && nosym == "false" && in.options.reference == dusk::Reference::Restricted) {
+			dusk::Molecule m = dusk::molecule(in);
+			try { group = dusk::find_symmetry(m, 1e-5, &moved); }
+			catch (const std::invalid_argument&) { group.clear(); }
+			bool metal = false;
+			for (int a = 0; a < static_cast<int>(m.atoms.size()); a++) metal = metal || (m.atoms[a].Z > 20 && m.atoms[a].Z < 31) || (m.atoms[a].Z > 38 && m.atoms[a].Z < 49) || (m.atoms[a].Z > 56 && m.atoms[a].Z < 81) || m.atoms[a].Z > 88;
+			if (group.size() > 3 && moved <= 1e-4 && !metal)  //with 2 the early iterations on the coarse grid, which symmetry has not, are worth more
+				for (int a = 0; a < static_cast<int>(m.atoms.size()); a++) in.positions[a] = m.atoms[a].position;
+			else group.clear();
+		}
 		dusk::SCF scf = dusk::make_scf(in);
+		if (!group.empty()) scf.set_symmetry(group);
 		if (in.start) scf.set_guess(*in.start);
 		scf.set_iteration_callback([&](const dusk::IterationInfo& i) {
 			out << std::setw(4) << i.iteration << std::fixed << std::setprecision(10) << std::setw(20) << i.energy << std::scientific << std::setprecision(3)
@@ -419,6 +437,16 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 			scf.options() = safe;
 		}
 		if (!r.converged) r = scf.run();
+		if (!group.empty()) {
+			out << "symmetry: " << r.symmetry_order << " operations, atoms moved by at most " << moved << " bohr (nosym = true switches it off)\n";
+			if (r.lowest_hessian_eigenvalue < -1e-4) {
+				out << "the symmetric solution is a saddle point: once more without symmetry\n";
+				scf.set_symmetry({ group.front() });
+				scf.set_guess(r.wfn);
+				scf.options().stability_check = true;
+				r = scf.run();
+			}
+		}
 		out << (r.converged ? "converged" : "NOT converged") << " in " << r.iterations << " iterations, E = " << std::fixed << std::setprecision(10) << r.energy << std::endl;
 		err_checkf(r.converged, "-occ: the DUSK SCF of " + toml.string() + " did not converge in " + std::to_string(r.iterations) + " iterations", log);
 		//the reaction-field energy is part of the SCF energy, the dispersion is not
