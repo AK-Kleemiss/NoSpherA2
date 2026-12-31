@@ -244,6 +244,8 @@ radius = 2.0
 directory = "eqc_ethane"
 good = "eqc_ethane.good"
 actual = "ethane.eqc_log"
+# differences that are zero but for rounding: 1e-12 Eh, 1e-15 in C^T S C - 1
+atol = 1e-10
 
 [eqc_ethane.args]
 eqc = "ethane.gbw"
@@ -257,6 +259,8 @@ eqc_frag = ["0,2-4", 0, 2, "1,5-7", 0, 2]
 directory = "eqc_water_fg"
 good = "eqc_water_fg.good"
 actual = "water.eqc_log"
+# differences that are zero but for rounding: 1e-12 Eh, 1e-15 in C^T S C - 1
+atol = 1e-10
 
 [eqc_water_fg.args]
 eqc = "water.gbw"
@@ -266,6 +270,8 @@ eqc_frag = ["0,1", 0, 2, 2, 0, 2]
 directory = "eqc_ch3f_pbe0"
 good = "eqc_ch3f_pbe0.good"
 actual = "parent.eqc_log"
+# differences that are zero but for rounding: 1e-12 Eh, 1e-15 in C^T S C - 1
+atol = 1e-10
 
 [eqc_ch3f_pbe0.args]
 eqc = "parent.gbw"
@@ -675,6 +681,8 @@ rgbi_basis = "nao"
 [ELI_NH3Li]
 directory = "RGBI"
 good = "nh3li_eli.good"
+# Linux aarch64 keeps 63237 of 66074 grid points, the others 63224
+rtol = 5e-4
 
 [ELI_NH3Li.args]
 eli_analysis = "../RGBI_groups/nh3li.gbw"
@@ -692,6 +700,8 @@ rgbi_basis = "nao"
 [QTAIM_NH3Li]
 directory = "RGBI"
 good = "nh3li_qtaim.good"
+# Linux aarch64 keeps 63237 of 66074 grid points, the others 63224
+rtol = 5e-4
 
 [QTAIM_NH3Li.args]
 qtaim = "../RGBI_groups/nh3li.gbw"
@@ -701,6 +711,8 @@ qtaim = "../RGBI_groups/nh3li.gbw"
 [ELI_NH3Li_RI]
 directory = "RGBI"
 good = "nh3li_eli_ri.good"
+# Linux aarch64 keeps 63237 of 66074 grid points, the others 63224
+rtol = 5e-4
 
 [ELI_NH3Li_RI.args]
 ri_fit = "def2-universal-jkfit"
@@ -788,6 +800,8 @@ no_date = ""
 directory = "P1_test"
 good = "P1_test_XCW_full.good"
 full = true
+# residual sums of the curve fits to chi2(lambda) differ by up to 2e-4 between processors
+rtol = 5e-4
 
 [P1_test_XCW_full.args]
 do_XCW = ""
@@ -1169,6 +1183,8 @@ laplacian_bond_paths = "epoxide.gbw"
 [topology_energy_densities]
 directory = "epoxide_gbw"
 actual = "epoxide.topology.json"
+# gradient norms at critical points, 1e-13
+atol = 1e-10
 
 [topology_energy_densities.args]
 topology = "epoxide.gbw"
