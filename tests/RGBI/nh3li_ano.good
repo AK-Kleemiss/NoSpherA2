@@ -24,7 +24,7 @@ Population of atom 1: 1.44886
 Population of atom 2: 1.44887
 Population of atom 3: 1.44888
 Population of atom 4: 3.1098
-Atomic projector population outside selected ANO cutoff of atom 0: 0.89674
+Atomic projector population outside selected ANO cutoff of atom 0: 0.896872
 Atomic projector population outside selected ANO cutoff of atom 1: 1.03092
 Atomic projector population outside selected ANO cutoff of atom 2: 1.0309
 Atomic projector population outside selected ANO cutoff of atom 3: 1.03088
@@ -40,7 +40,7 @@ Roby-Gould Bond Indices (RGBI) Analysis
 ----------------------------------------------
 Number of electrons in system:         13
 Number of electrons in Roby Analysis:  12.8482
-Number of cutoff electrons:            0.151758
+Number of cutoff electrons:            0.151866
 Number after cutoff projection:        13
 Percentage of electrons accounted for: 98.83 %
 Percentage after cutoff projection:    100 %
@@ -49,8 +49,8 @@ Percentage after cutoff projection:    100 %
 
 Atom Nr        Els       n_A     n_B    n_AB    s_AB    Cov.    Ion.    Tot.   Pyth.   Arak.
 --------------------------------------------------------------------------------------------
-   0 -   4    N - Li   9.374   3.110  12.325   0.159   0.217   0.409   0.463  22.038  31.110
-   0 -   1    N -  H   9.374   1.449   9.581   1.241   0.885   0.295   0.933  89.985  79.501
-   0 -   2    N -  H   9.374   1.449   9.581   1.241   0.885   0.295   0.933  89.985  79.501
-   0 -   3    N -  H   9.374   1.449   9.581   1.241   0.885   0.295   0.933  89.986  79.501
+   0 -   4    N - Li   9.374   3.110  12.325   0.159   0.217   0.409   0.463  22.081  31.142
+   0 -   1    N -  H   9.374   1.449   9.581   1.241   0.885   0.295   0.933  90.004  79.521
+   0 -   2    N -  H   9.374   1.449   9.581   1.241   0.885   0.295   0.933  90.004  79.521
+   0 -   3    N -  H   9.374   1.449   9.581   1.241   0.885   0.295   0.933  90.005  79.522
 --------------------------------------------------------------------------------------------
