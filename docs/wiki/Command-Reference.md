@@ -284,6 +284,7 @@ path_workers = 4
 | `path_max_evaluations` | `1500`; `ts` `4000`; `explore` `20000` | Energies and gradients after which the search ends. |
 | `path_max_minima` | `8`; `ts` `40`; `explore` `200` | The same for minima. |
 | `path_rough` | `true` | A functional is searched on DFT grid level 1 and what is shown refined with the settings of the toml. |
+| `path_external` | | A command line: this program gives the energies and forces of the search, a machine-learned potential for example (DUSK's `tools/dusk_forces.py` for MACE and ASE calculators); minima, transition states, barriers and frequencies of the result are computed with the settings of the toml. The program runs with your rights: do not run a toml of unknown origin that has this key. |
 | `path_frequencies` | `true` | Frequencies and free energies (`freq_temperature`) of the transition states shown and of the minima beside them. |
 | `ts_max_barrier` | `60` | kcal/mol above the start; higher transition states are not looked for (`ts`, `explore`). |
 | `ts_directions` | `16` | Pairs of atoms pushed together, besides every rotation about a bond (`ts`, `explore`). |
@@ -294,6 +295,7 @@ path_workers = 4
 | `scan_atoms` | | `"1,2"` a bond, `"1,2,3"` an angle, `"1,2,3,4"` a dihedral; atoms from 1. |
 | `scan_from`, `scan_to` | | Angstrom or degrees; both required. |
 | `scan_points` | `11` | Points with both ends. |
+| `scan_relax` | `true` | `false`: nothing is minimised, one energy per point. The part beyond the bond, angle or dihedral moves as a whole; in a ring and for an inversion (ammonia: H,N,H,H, planar at 180) the bond lengths stay. |
 | `scan_back` | `false` | Also back from the end, the lower energy of each point kept. |
 
 `opt_convergence` holds for the minima and transition states. The SCF converges tightly in all of these tasks. A key of another task is refused.

@@ -553,6 +553,28 @@ TEST(OccTaskTests, ScanOfHydrogenPeroxidesDihedral)
 	std::filesystem::remove_all(tmp_dir());
 }
 
+//scan_relax = false: one calculation per point, the N-H bonds of ammonia keep their length through the inversion, flat half way
+TEST(OccTaskTests, UnrelaxedScanOfAmmoniasInversion)
+{
+	const run r = occ(toml("nh3", "hf", "sto-3g", "task = \"scan\"\nscan_atoms = \"2,1,3,4\"\nscan_from = 120\nscan_to = 240\nscan_points = 5\nscan_relax = false\n",
+		structure("nh3.xyz", "N 0 0 0.116\nH 0 0.9397 -0.2707\nH 0.8138 -0.4698 -0.2707\nH -0.8138 -0.4698 -0.2707\n")));
+	const std::string j = whole_json(tmp_dir() / "nh3.scan.json");
+	EXPECT_NE(j.find("\"values\": [120, 150, 180, 210, 240]"), std::string::npos) << j;
+	EXPECT_NE(r.scf_log.find("scan: point 5 of 5, step 0"), std::string::npos) << r.scf_log;
+	EXPECT_EQ(r.scf_log.find(", step 1,"), std::string::npos) << r.scf_log;
+	std::istringstream e(j.substr(j.find("\"energies\": [") + 13));
+	double E[5];
+	char comma;
+	for (int k = 0; k < 5; k++) e >> E[k] >> comma;
+	EXPECT_GT(E[2], E[1]);
+	EXPECT_GT(E[2], E[3]);
+	EXPECT_GT(E[1], E[0]);
+	for (int a = 1; a < 4; a++)
+		EXPECT_NEAR(std::sqrt(std::pow(r.wfn.get_atom_coordinate(a, 0) - r.wfn.get_atom_coordinate(0, 0), 2) + std::pow(r.wfn.get_atom_coordinate(a, 1) - r.wfn.get_atom_coordinate(0, 1), 2)
+			+ std::pow(r.wfn.get_atom_coordinate(a, 2) - r.wfn.get_atom_coordinate(0, 2), 2)), constants::ang2bohr(1.0162), 1e-3);
+	std::filesystem::remove_all(tmp_dir());
+}
+
 //path_start takes element symbols in any case, as input and xyz_end do
 TEST(OccTaskTests, PathStartTakesSymbolsInAnyCase)
 {
@@ -618,6 +640,9 @@ TEST(OccTaskDeathTest, RefusedCombinations)
 	uff_refused(toml("uff_one_step", "uff", "", "task = \"opt\"\nopt_max_steps = 1\n"), "did not converge");
 	refused(toml("uff_part", "uff", "", "task = \"opt\"\n"), "a force field without a wavefunction");
 	refused(toml("hf_bonds", "hf", "sto-3g", "bonds = \"1-2:1, 1-3:1\"\n"), "key 'scf.bonds' .* is not read");
+	refused(toml("rigid_back", "hf", "sto-3g", "task = \"scan\"\nscan_atoms = \"1,2\"\nscan_from = 0.9\nscan_to = 1.2\nscan_back = true\nscan_relax = false\n"), "scan_relax must be true for scan_back");
+	refused(toml("external_none", "hf", "sto-3g", "task = \"ts\"\npath_external = \" \"\n"), "path_external must be the command line");
+	refused(toml("external_gone", "hf", "sto-3g", "task = \"ts\"\npath_external = \"no-such-program-of-nospher-a2\"\n"), "external forces");
 	refused(toml("no_basis", "hf", "def2-svpp", ""), "there is no orbital basis set called \"def2-svpp\"");
 	refused(toml("guessed_basis", "hf", "cc-pv5z", ""), "there is no orbital basis set called \"cc-pv5z\"");
 	refused(toml("no_iodine", "hf", "aug-cc-pvtz", "", hi), "has no functions for I");
