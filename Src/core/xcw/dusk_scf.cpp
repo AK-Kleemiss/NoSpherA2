@@ -2,6 +2,7 @@
 #include "dusk_scf.h"
 #include "dense_la.h"
 #include "eri_jk.h"
+#include <bite/grid.hpp>
 #if defined(NOSPHERA2_USE_GPU) || defined(NOSPHERA2_USE_METAL)
 #include "itensor_gpu.h"
 #endif
@@ -70,6 +71,126 @@ dusk::Options scf_options(const options::SCF_settings& s, std::ostream& log) {
 	}
 	if (s.rohf) log << "dusk: rohf is HIGHLY EXPERIMENTAL, not for use yet (dusk::Reference::RestrictedOpen)\n";
 	return o;
+}
+
+cluster_symmetry::cluster_symmetry(cell c, const dusk::Input& in, const bite::Basis& ao) {
+	const int na = static_cast<int>(in.positions.size());
+	//fractional to Cartesian, upper triangular
+	const vec A[3] = { c.get_coords_cartesian(1, 0, 0), c.get_coords_cartesian(0, 1, 0), c.get_coords_cartesian(0, 0, 1) };
+	const auto frac = [&](const double x, const double y, const double z) {
+		const double w = z / A[2][2], v = (y - A[2][1] * w) / A[1][1];
+		return vec{ (x - A[1][0] * v - A[2][0] * w) / A[0][0], v, w };
+		};
+	vec2 f(na);
+	for (int a = 0; a < na; a++) f[a] = frac(in.positions[a][0], in.positions[a][1], in.positions[a][2]);
+	std::vector<ivec> shells(na);
+	int lmax = 0;
+	for (int s = 0; s < static_cast<int>(ao.nshell()); s++) {
+		shells[ao.shell(s).atom].push_back(s);
+		lmax = std::max(lmax, ao.shell(s).l);
+	}
+	for (const cell::cluster_operation& o : c.cluster_operations(in.atomic_numbers, f)) {
+		const int op = o.op;
+		const ivec& image = o.image;
+		const vec origin = c.apply_symmetry({ 0.0, 0.0, 0.0 }, op);
+		//the Cartesian rotation, column by column
+		double R[3][3];
+		for (int x = 0; x < 3; x++) {
+			const vec g = c.apply_symmetry(frac(x == 0, x == 1, x == 2), op), r = c.get_coords_cartesian(g[0] - origin[0], g[1] - origin[1], g[2] - origin[2]);
+			for (int y = 0; y < 3; y++) R[y][x] = r[y];
+		}
+		//D(m', m) with chi_m(R^T r) = sum_m' D(m', m) chi_m'(r), from the functions themselves at more points than functions
+		vec2 D(lmax + 1);
+		for (int l = 0; l <= lmax; l++) {
+			bite::Shell sh;
+			sh.l = l, sh.exponents = { 0.5 }, sh.coefficients = { 1.0 };
+			const bite::Basis one({ sh }, ao.angular());
+			const int m = static_cast<int>(one.nbf()), np = 4 * m + 8;
+			vec p(3 * np), q(3 * np), X(np * m), Y(np * m), XX(m * m, 0.0), XY(m * m, 0.0);
+			for (int k = 0; k < np; k++) {
+				const double z = 1 - (2.0 * k + 1) / np, s = std::sqrt(1 - z * z);
+				p[3 * k] = s * std::cos(2.399963229728653 * k), p[3 * k + 1] = s * std::sin(2.399963229728653 * k), p[3 * k + 2] = z;
+				for (int x = 0; x < 3; x++) q[3 * k + x] = R[0][x] * p[3 * k] + R[1][x] * p[3 * k + 1] + R[2][x] * p[3 * k + 2];
+			}
+			bite::ao_values(one, np, p.data(), 0, X.data());
+			bite::ao_values(one, np, q.data(), 0, Y.data());
+			for (int k = 0; k < np; k++)
+				for (int i = 0; i < m; i++)
+					for (int j = 0; j < m; j++) XX[i * m + j] += X[k * m + i] * X[k * m + j], XY[i * m + j] += X[k * m + i] * Y[k * m + j];
+			err_checkf(solve_linear_systems(XX, m, XY, m) == 0, "cluster_symmetry: no rotation of the functions of l = " + std::to_string(l), std::cout);
+			D[l] = XY;
+		}
+		std::vector<std::vector<std::pair<int, double>>> t(ao.nbf());
+		for (int a = 0; a < na; a++)
+			for (int k = 0; k < static_cast<int>(shells[a].size()); k++) {
+				const bite::ShellView from = ao.shell(shells[a][k]), to = ao.shell(shells[image[a]][k]);
+				const int m = from.nfunc_per_contr;
+				for (int i = 0; i < from.nfunc; i++)
+					for (int j = 0; j < m; j++) {
+						const double d = D[from.l][(i % m) * m + j];
+						if (std::abs(d) > 1e-13) t[to.offset + i].push_back({ static_cast<int>(from.offset) + i - i % m + j, d });
+					}
+			}
+		T.push_back(std::move(t));
+		operations += "  " + c.symop_string(op);
+	}
+}
+
+void cluster_symmetry::add_image(const int g, const double* A, double* B) const {
+	const int n = static_cast<int>(T[g].size());
+#pragma omp parallel for schedule(dynamic, 8)
+	for (int i = 0; i < n; i++) {
+		vec row(n, 0.0);
+		for (const auto& [k, d] : T[g][i]) cblas_daxpy(n, d, A + static_cast<size_t>(k) * n, 1, row.data(), 1);
+		for (int j = 0; j < n; j++)
+			for (const auto& [k, d] : T[g][j]) B[static_cast<size_t>(i) * n + j] += d * row[k];
+	}
+}
+
+//The largest difference of two matrices, B scaled
+static double largest_difference(const double* A, const double* B, const size_t n, const double scale = 1.0) {
+	double d = 0.0;
+	for (size_t i = 0; i < n; i++) d = std::max(d, std::abs(A[i] - scale * B[i]));
+	return d;
+}
+
+double cluster_symmetry::average(dMatrix2& A) const {
+	dMatrix2 B(A.extent(0), A.extent(1));
+	std::fill(B.data(), B.data() + B.size(), 0.0);
+	for (int g = 0; g < order(); g++) add_image(g, A.data(), B.data());
+	for (size_t i = 0; i < B.size(); i++) B.data()[i] /= order();
+	const double change = largest_difference(A.data(), B.data(), A.size());
+	A = std::move(B);
+	return change;
+}
+
+void cluster_symmetry::choose_swap(const std::vector<dusk::Matrix>& F) {
+	const size_t n = F[0].a.size();
+	if (largest_difference(F[0].data(), F[1].data(), n) < 1e-8) return;
+	swap.assign(order(), 0);
+	for (int g = 0; g < order(); g++) {
+		vec image(n, 0.0);
+		add_image(g, F[0].data(), image.data());
+		swap[g] = largest_difference(image.data(), F[1].data(), n) < 0.75 * largest_difference(image.data(), F[0].data(), n);
+	}
+	//swaps that do not follow the group make no projection: all spins kept then
+	std::vector<dusk::Matrix> once = F;
+	project(once);
+	std::vector<dusk::Matrix> twice = once;
+	if (project(twice) > 1e-10) swap.assign(order(), 0);
+}
+
+double cluster_symmetry::project(std::vector<dusk::Matrix>& F) {
+	if (may_swap && swap.empty() && F.size() == 2) choose_swap(F);
+	const std::vector<dusk::Matrix> A = F;
+	double change = 0.0;
+	for (int s = 0; s < static_cast<int>(F.size()); s++) {
+		std::fill(F[s].a.begin(), F[s].a.end(), 0.0);
+		for (int g = 0; g < order(); g++) add_image(g, A[!swap.empty() && F.size() == 2 && swap[g] ? 1 - s : s].data(), F[s].data());
+		for (double& x : F[s].a) x /= order();
+		change = std::max(change, largest_difference(A[s].data(), F[s].data(), F[s].a.size()));
+	}
+	return change;
 }
 
 double xcw_perturbation::evaluate(const dusk::Matrix& D, dusk::Matrix& F) {
@@ -170,12 +291,38 @@ dusk_solver::~dusk_solver() {
 	release_device_jk();
 }
 
+void dusk_solver::hold_symmetry(cluster_symmetry* cluster) {
+	cluster_ = cluster;
+	if (!cluster) return scf.set_fock_projector({});
+	cluster->may_swap = in.options.reference == dusk::Reference::Unrestricted && in.multiplicity == 1;
+	scf.set_fock_projector([cluster](std::vector<dusk::Matrix>& F) { cluster->project(F); });
+}
+
 bool dusk_solver::run(const double lambda, dusk::Wavefunction& wfn, const bool use_guess) {
 	writer_->start_lambda(lambda);
 	scf.set_strength(index_, lambda);
 	if (use_guess) scf.set_guess(wfn);
 	const int evaluations = xcw->evaluations;
 	last = scf.run();
+	if (cluster_ && last.converged) {
+		std::vector<dusk::Matrix> D;
+		for (int s = 0; s < (last.wfn.unrestricted ? 2 : 1); s++) {
+			const dusk::Matrix& C = last.wfn.C[s];
+			const int n = static_cast<int>(C.rows), m = static_cast<int>(C.cols), nocc = s ? last.wfn.nbeta : last.wfn.nalpha;
+			D.emplace_back(n, n);
+			cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, n, n, nocc, 1.0, C.data(), m, C.data(), m, 0.0, D[s].data(), n);
+		}
+		const double off = cluster_->project(D);
+		writer_->log << "Cluster symmetry: spin densities within " << std::scientific << std::setprecision(1) << off << std::defaultfloat << " of it";
+		if (std::count(cluster_->swap.begin(), cluster_->swap.end(), 1)) writer_->log << ", alpha and beta swapped by " << std::count(cluster_->swap.begin(), cluster_->swap.end(), 1) << " of its operations";
+		writer_->log << std::endl;
+		if (off > 1e-3) {
+			writer_->log << "Cluster symmetry: a degenerate level is partly filled, the orbitals are left free from here on" << std::endl;
+			hold_symmetry(nullptr);
+			scf.set_guess(last.wfn);
+			last = scf.run();
+		}
+	}
 	const dusk::Result& r = last;
 	wfn = r.wfn;
 	const double E = r.energy - r.components.at("perturbation");

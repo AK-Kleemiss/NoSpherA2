@@ -2332,7 +2332,8 @@ void options::digest_options()
 void options::loadXCWsettings() {
 	std::string conv_preset = "normal";
 	bool check_hessian = false, use_diis = true, use_soscf = true, use_trah = true, stability_check = false;
-	double broken_symmetry = 0;
+	double broken_symmetry = -1; //unset
+	bool cluster_symmetry = true;
 	int diis_size = 8;
 	std::string speed_preset = "normal_conv";
 
@@ -2582,6 +2583,8 @@ void options::loadXCWsettings() {
 		handlers["nososcf"] = [&](std::istream&) { use_soscf = false; };
 		handlers["notrah"] = [&](std::istream&) { use_trah = false; };
 		handlers["stability_check"] = [&](std::istream&) { stability_check = true; };
+		handlers["cluster_symmetry"] = [&](std::istream&) { cluster_symmetry = true; };
+		handlers["nocluster_symmetry"] = [&](std::istream&) { cluster_symmetry = false; };
 		//`broken_symmetry [angle]`: a number after it is the angle, the next settings keyword is read as usual
 		handlers["broken_symmetry"] = [&](std::istream& is) {
 			broken_symmetry = 45.0;
@@ -2594,8 +2597,8 @@ void options::loadXCWsettings() {
 			}
 			try { broken_symmetry = std::stod(token); }
 			catch (const std::exception&) { throw std::runtime_error("Could not read '" + token + "' after 'broken_symmetry'"); }
-			if (!(broken_symmetry > 0 && broken_symmetry <= 90))
-				throw std::runtime_error("Expected an angle above 0 and at most 90 degrees after 'broken_symmetry'");
+			if (!(broken_symmetry >= 0 && broken_symmetry <= 90))
+				throw std::runtime_error("Expected an angle of 0 (off) to 90 degrees after 'broken_symmetry'");
 			};
 		handlers["diis_size"] = [&](std::istream& is) {
 			if (!(is >> diis_size) || diis_size < 1)
@@ -2769,7 +2772,10 @@ void options::loadXCWsettings() {
 	xcw_settings.use_soscf = use_soscf;
 	xcw_settings.use_trah = use_trah;
 	xcw_settings.stability_check = stability_check;
+	//a singlet asked for as uhf: the smallest push off the spin-restricted saddle point found to reach the lower state
+	if (broken_symmetry < 0) broken_symmetry = hf_type == spin_kind::unrestricted && !rohf && xcw_settings.multiplicity == 1 ? 5.0 : 0.0;
 	xcw_settings.broken_symmetry = broken_symmetry;
+	xcw_settings.cluster_symmetry = cluster_symmetry;
 	xcw_settings.xcw_gaussian_halt = xcw_gaussian_halt;
 	xcw_settings.xcw_strong_cutoff = xcw_strong_cutoff;
 }
