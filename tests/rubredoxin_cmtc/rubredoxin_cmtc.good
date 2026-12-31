@@ -66,7 +66,7 @@ Atom   0: -0.712272
 Atom   1: 0.447840
 Atom   2: 0.457726
 Atom   3: 0.463193
-Atom   4: 0.082164
+Atom   4: 0.082183
 Atom   5: 0.186741
 Atom   6: -0.498975
 Atom   7: 0.193869
@@ -121,7 +121,7 @@ GridManager: Setting up prototype grids for atom types...
 GridManager: Generating integration grids for atoms...
 GridManager: Generated total of 69008 grid points.
 Starting MBIS iterations...
-MBIS converged with max charge change: 8.224527e-08, max sig change: 5.891435e-09, residual: 8.554404e-08 and L: -218.5217655
+MBIS converged with max charge change: 8.224527e-08, max sig change: 5.891435e-09, residual: 8.554404e-08 and L: -218.4559488
 Promolecular charges:
 Atom   0: -0.556460
 Atom   1: 0.638122
@@ -158,7 +158,7 @@ Atom  31: 0.133543
 Atom  32: 0.116670
 Atom  33: 0.120049
 Starting EMBIS iterations...
-EMBIS converged with max charge change: 8.534599e-09, max alpha change: 1.156025e-07, residual: 8.598858e-09 and L: -218.4713867
+EMBIS converged with max charge change: 8.534599e-09, max alpha change: 1.156025e-07, residual: 8.598858e-09 and L: -218.4047603
 Promolecular charges:
 Atom   0: -0.535126
 Atom   1: 0.382289
@@ -288,7 +288,7 @@ Atom   0: -0.695289
 Atom   1: 0.447560
 Atom   2: -0.484087
 Atom   3: 0.431929
-Atom   4: 0.021798
+Atom   4: 0.021805
 Atom   5: 0.217495
 Atom   6: -0.230251
 Atom   7: 0.129033
@@ -366,7 +366,7 @@ GridManager: Setting up prototype grids for atom types...
 GridManager: Generating integration grids for atoms...
 GridManager: Generated total of 63226 grid points.
 Starting MBIS iterations...
-MBIS converged with max charge change: 9.195941e-08, max sig change: 6.159551e-09, residual: 9.389580e-08 and L: -204.7024667
+MBIS converged with max charge change: 9.195941e-08, max sig change: 6.159551e-09, residual: 9.389580e-08 and L: -204.6818602
 Promolecular charges:
 Atom   0: -0.563930
 Atom   1: 0.389254
@@ -400,7 +400,7 @@ Atom  28: 0.117601
 Atom  29: 0.135128
 Atom  30: 0.126852
 Starting EMBIS iterations...
-EMBIS converged with max charge change: 2.294075e-07, max alpha change: 1.781776e-06, residual: 2.297680e-07 and L: -204.6546918
+EMBIS converged with max charge change: 2.294075e-07, max alpha change: 1.781776e-06, residual: 2.297680e-07 and L: -204.6312154
 Promolecular charges:
 Atom   0: -0.574674
 Atom   1: 0.386821
