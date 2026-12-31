@@ -219,7 +219,7 @@ code outside the target writes `core/<folder>/<file>`. The root keeps the CLI fr
 - `base/`: typedefs and helpers (`convenience.cpp/h`, `nos_types.h`, `constants.cpp/h`, `nos_math.cpp/h`, `tuning.cpp/h`,
   `citations.cpp/h`, `sphere_lebedev_rule.cpp/h`, `hkl.h`, ...)
 - `wfn/`: wavefunction and its readers/writers (`wfn_*.cpp`, `wfn_class.h`, `atoms.cpp/h`, `fchk.cpp/h`, `basis_set.cpp/h`,
-  `ccsd_density.cpp/h` (the `-occ` driver), `wfn_dusk.cpp/h`, `density_source.h`)
+  `ccsd_density.cpp/h` (the `-occ` driver), `reaction_path.cpp/h` (its tasks path, saddle, ts, explore, scan), `wfn_dusk.cpp/h`, `density_source.h`)
 - `integration/`: grids and integrals (`AtomGrid.cpp/h`, `GridManager.cpp/h`, `integrator.cpp/h`, `integration_params.cpp/h`,
   `gto_integrals.cpp/h` (the RI and partition integrals on BITE), `aux_density*`)
 - `tsc/`: scattering factors and tables (`scattering_factors.cpp/h`, `sf_*.cpp`, `tsc_block.h`, `tshb_block.h`, `cif.cpp/h`,

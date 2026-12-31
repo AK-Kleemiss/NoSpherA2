@@ -1,4 +1,5 @@
-//-occ's SCF tasks and options on DUSK: task = opt / freq / opt+freq, dispersion (D3, D4), the implicit solvent, X2C and COSX.
+//-occ's SCF tasks and options on DUSK: task = opt / freq / opt+freq, dispersion (D3, D4), the implicit solvent, X2C and COSX;
+//task = path / ts / scan.
 //Water HF/STO-3G against the literature minimum (r(OH) 0.989 A, HOH 100.0 deg, -74.965901 Eh) and harmonic frequencies (2170,
 //4140, 4391 cm^-1, CCCBDB); analytic Hessians against central differences of gradients; dispersion energies against DUSK's own
 //D3/D4 at the same geometry; and every refusal the keys bring.
@@ -14,6 +15,7 @@
 #include <dusk/scf.hpp>
 #undef I
 
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <filesystem>
@@ -115,6 +117,33 @@ namespace
 		int n = 0;
 		while (std::getline(in, line))
 			if (line == "3") n++;
+		return n;
+	}
+
+	//an xyz file (angstrom) in the test's folder
+	std::filesystem::path structure(const std::string& name, const std::string& atoms)
+	{
+		const std::filesystem::path f = tmp_dir() / name;
+		std::ofstream(f) << std::count(atoms.begin(), atoms.end(), '\n') << "\n" << name << "\n" << atoms;
+		return f;
+	}
+
+	const std::string hcn = "C 0 0 0\nN 0 0 1.15\nH 0 0.05 -1.07\n", hnc = "C 0 0 0\nN 0 0 1.17\nH 0 0.05 2.16\n";
+
+	//a file of a search, whole: every brace and bracket closed
+	std::string whole_json(const std::filesystem::path& f)
+	{
+		const std::string t = read_text(f);
+		EXPECT_FALSE(t.empty()) << f;
+		EXPECT_EQ(std::count(t.begin(), t.end(), '{'), std::count(t.begin(), t.end(), '}')) << f;
+		EXPECT_EQ(std::count(t.begin(), t.end(), '['), std::count(t.begin(), t.end(), ']')) << f;
+		return t;
+	}
+
+	int count_of(const std::string& text, const std::string& what)
+	{
+		int n = 0;
+		for (size_t at = text.find(what); at != std::string::npos; at = text.find(what, at + 1)) n++;
 		return n;
 	}
 
@@ -397,6 +426,141 @@ TEST(OccTaskTests, ThermochemistryTakesTheTemperature)
 	std::filesystem::remove_all(tmp_dir());
 }
 
+//HCN to HNC over one transition state with one imaginary frequency; the files the program that shows them reads; the wavefunction is the one of the
+//transition state. ORCA 7.0 (HF/def2-SVP, NoRI, VeryTightSCF, OptTS and Opt): barrier 0.07998825 Eh, -1199.75 cm^-1
+TEST(OccTaskTests, PathFromHcnToHnc)
+{
+	structure("hnc.xyz", hnc);
+	const run r = occ(toml("hcn", "hf", "def2-svp", "task = \"path\"\nxyz_end = \"hnc.xyz\"\npath_workers = 4\noutput = \"fchk\"\n", structure("hcn.xyz", hcn)));
+	const std::string j = whole_json(tmp_dir() / "hcn.path.json");
+	EXPECT_NE(j.find("\"format\": \"dusk-path-1\""), std::string::npos);
+	EXPECT_NE(j.find("\"connected\": true"), std::string::npos) << r.log;
+	EXPECT_NEAR(number_after(j, "\"barrier\": "), 0.07998825, 2e-5) << r.log;
+	EXPECT_EQ(count_of(j, "\"imaginary\": 1"), 1) << j;
+	EXPECT_EQ(count_of(j, "\"imaginary\": 0"), 2) << j;
+	EXPECT_NEAR(number_after(j, "\"imaginary_frequency\": "), -1199.75, 5.0);
+	EXPECT_NE(r.log.find("Route 1, barrier "), std::string::npos) << r.log;
+	EXPECT_NE(r.log.find("forms N2-H3; breaks C1-H3"), std::string::npos) << r.log;
+	EXPECT_NE(r.log.find("the wavefunction is the one of transition state 0"), std::string::npos) << r.log;
+	EXPECT_NE(r.scf_log.find("path: transition state 0, E "), std::string::npos) << r.scf_log;
+	EXPECT_GE(frames(tmp_dir() / "hcn.path.xyz"), 5);
+	EXPECT_EQ(frames(tmp_dir() / "hcn.ts.xyz"), 1);
+	for (const char* f : { "hcn.min0.freq.molden", "hcn.min1.freq.molden", "hcn.ts0.freq.molden" })
+		EXPECT_NE(read_text(tmp_dir() / f).find("[FR-NORM-COORD]"), std::string::npos) << f;
+	EXPECT_NEAR(r.wfn.get_total_energy(), number_after(j.substr(j.find("\"transition_states\"")), "\"energy\": "), 1e-7);
+	EXPECT_NEAR(WFN(tmp_dir() / "hcn.owf.fchk").get_total_energy(), r.wfn.get_total_energy(), 1e-6);
+	std::cout << r.log << std::endl;
+	std::filesystem::remove_all(tmp_dir());
+}
+
+//the same in PBE with D3 and a fitting basis: the coarse search and its refinement, two calculations at a time, the correction in every energy
+TEST(OccTaskTests, PathOfAFunctionalIsRefined)
+{
+	structure("hnc.xyz", hnc);
+	const run r = occ(toml("pbe", "pbe", "def2-svp", "df-basis = \"def2-universal-jkfit\"\ndispersion = \"d3bj\"\ntask = \"path\"\nxyz_end = \"hnc.xyz\"\npath_workers = 2\npath_frequencies = false\n", structure("hcn.xyz", hcn)));
+	const std::string j = whole_json(tmp_dir() / "pbe.path.json");
+	EXPECT_NE(j.find("\"connected\": true"), std::string::npos) << r.log;
+	EXPECT_NE(j.find("\"imaginary\": null"), std::string::npos);
+	EXPECT_NEAR(r.wfn.get_total_energy() + number_after(r.log, "E(dispersion D3BJ) = "), number_after(j.substr(j.find("\"transition_states\"")), "\"energy\": "), 1e-6) << r.log;
+	std::cout << r.log << std::endl;
+	std::filesystem::remove_all(tmp_dir());
+}
+
+//Out of formaldehyde without naming a bond: to hydroxycarbene (100.7 kcal/mol) and to H2 + CO (103.5), as DUSK's own test finds them
+TEST(OccTaskTests, TransitionStatesOutOfFormaldehyde)
+{
+	const run r = occ(toml("h2co", "hf", "def2-svp", "task = \"ts\"\nts_max_barrier = 110\nts_directions = 4\npath_explore = 1\npath_workers = 4\n",
+		structure("h2co.xyz", "C 0 0 0\nO 0 0 1.2\nH 0 0.93 -0.55\nH 0 -0.93 -0.55\n")));
+	const std::string j = whole_json(tmp_dir() / "h2co.path.json");
+	EXPECT_NE(j.find("\"task\": \"ts\""), std::string::npos);
+	EXPECT_NE(j.find("\"routes\": []"), std::string::npos);
+	EXPECT_EQ(j.find("\"selection\": []"), std::string::npos) << r.log;
+	const size_t at = r.log.find("what happens\n");
+	ASSERT_NE(at, std::string::npos) << r.log;
+	std::istringstream rows(r.log.substr(at + 13));
+	double barriers[2] = { 0.0, 0.0 };
+	for (int i = 0; i < 2; i++) {
+		int ts, from, to;
+		std::string line;
+		rows >> ts >> from >> to >> barriers[i];
+		std::getline(rows, line);
+	}
+	EXPECT_NEAR(barriers[0], 100.7, 0.2) << r.log;
+	EXPECT_NEAR(barriers[1], 103.5, 0.2) << r.log;
+	EXPECT_EQ(count_of(r.log, "no transition state)"), 0) << r.log;
+	std::cout << r.log << std::endl;
+	std::filesystem::remove_all(tmp_dir());
+}
+
+//The dihedral of hydrogen peroxide from 90 degrees to trans; the wavefunction is the one of the last point
+TEST(OccTaskTests, ScanOfHydrogenPeroxidesDihedral)
+{
+	const run r = occ(toml("h2o2", "hf", "def2-svp", "task = \"scan\"\nscan_atoms = \"1,2,3,4\"\nscan_from = 90\nscan_to = 180\nscan_points = 3\n",
+		structure("h2o2.xyz", "H 0.9 0.3 0.1\nO 0 0 0\nO 0 0 1.4\nH -0.2 0.9 1.6\n")));
+	const std::string j = whole_json(tmp_dir() / "h2o2.scan.json");
+	EXPECT_NE(j.find("\"format\": \"dusk-scan-1\""), std::string::npos);
+	EXPECT_NE(j.find("\"unit\": \"degree\""), std::string::npos);
+	EXPECT_NE(j.find("\"scan_atoms\": [0, 1, 2, 3]"), std::string::npos);
+	EXPECT_NE(j.find("\"converged\": [true, true, true]"), std::string::npos) << j;
+	EXPECT_NE(j.find("\"values\": [90, 135, 180]"), std::string::npos) << j;
+	EXPECT_NE(r.scf_log.find("scan: point 3 of 3, step "), std::string::npos) << r.scf_log;
+	std::istringstream e(j.substr(j.find("\"energies\": [") + 13));
+	double E[3];
+	char comma;
+	e >> E[0] >> comma >> E[1] >> comma >> E[2];
+	EXPECT_NEAR(r.wfn.get_total_energy(), E[2], 1e-7);
+	for (int a = 0; a < 4; a++)
+		for (int b = 0; b < a; b++) EXPECT_GT(std::hypot(r.wfn.get_atom_coordinate(a, 0) - r.wfn.get_atom_coordinate(b, 0), r.wfn.get_atom_coordinate(a, 1) - r.wfn.get_atom_coordinate(b, 1), r.wfn.get_atom_coordinate(a, 2) - r.wfn.get_atom_coordinate(b, 2)), 1.7);
+	std::cout << r.log << std::endl;
+	std::filesystem::remove_all(tmp_dir());
+}
+
+//path_start takes element symbols in any case, as input and xyz_end do
+TEST(OccTaskTests, PathStartTakesSymbolsInAnyCase)
+{
+	structure("hnc.xyz", hnc);
+	std::ofstream(tmp_dir() / "way.xyz") << "3\n\nc 0 0 0\nn 0 0 1.15\nh 0 0.05 -1.07\n3\n\nc 0 0 0\nn 0 0 1.19\nh 0 1.15 0.4\n3\n\nc 0 0 0\nn 0 0 1.17\nh 0 0.05 2.16\n";
+	const run r = occ(toml("start", "hf", "sto-3g", "task = \"path\"\nxyz_end = \"hnc.xyz\"\npath_start = \"way.xyz\"\npath_workers = 4\npath_frequencies = false\n", structure("hcn.xyz", hcn)));
+	EXPECT_NE(r.log.find("the wavefunction is the one of transition state 0"), std::string::npos) << r.log;
+	std::filesystem::remove_all(tmp_dir());
+}
+
+//HCN in PBE/STO-3G: the barrier (65.6 kcal/mol) is above ts_max_barrier, but within what the search on the coarse grid keeps for the refinement to
+//decide. A run whose only transition state is dropped there is no success
+TEST(OccTaskDeathTest, TransitionStateDroppedInTheRefinement)
+{
+	const std::filesystem::path f = toml("dropped", "pbe", "sto-3g", "task = \"ts\"\nts_max_barrier = 65\npath_workers = 4\npath_frequencies = false\n", structure("hcn.xyz", hcn));
+	EXPECT_EXIT(wavefunction_from_toml(f, 0, tmp_dir() / "dropped_scf.log", std::cerr), ::testing::ExitedWithCode(ERROR_CHECK_EXIT_CODE), "above ts_max_barrier after the refinement; what was found is in");
+	const std::string j = whole_json(tmp_dir() / "dropped.path.json");
+	EXPECT_NE(j.find("\"connected\": false"), std::string::npos) << j;
+	EXPECT_NE(j.find("\"selection\": []"), std::string::npos) << j;
+	EXPECT_EQ(j.find("\"transition_states\": []"), std::string::npos) << j;
+	std::filesystem::remove_all(tmp_dir());
+}
+
+//The hydrogens of water pushed onto each other: the last point has linearly dependent functions and no gradient. The points before it are those of a
+//scan that ends there
+TEST(OccTaskDeathTest, FailedScanKeepsThePointsBefore)
+{
+	const std::string scan = "task = \"scan\"\nscan_atoms = \"2,3\"\nscan_from = 1.5\n";
+	const std::filesystem::path f = toml("fails", "hf", "def2-svp", scan + "scan_to = 0.0001\nscan_points = 4\n");
+	EXPECT_EXIT(wavefunction_from_toml(f, 0, tmp_dir() / "fails_scf.log", std::cerr), ::testing::ExitedWithCode(ERROR_CHECK_EXIT_CODE), "ended early: .*linear dependencies.* 3 of 4 points, is in");
+	occ(toml("whole", "hf", "def2-svp", scan + "scan_to = 0.50006666666666667\nscan_points = 3\n"));
+	const std::string a = whole_json(tmp_dir() / "fails.scan.json"), b = whole_json(tmp_dir() / "whole.scan.json");
+	EXPECT_NE(a.find("\"converged\": [true, true, true]"), std::string::npos) << a;
+	for (const char* key : { "\"energies\": [", "\"forces\": [" }) {
+		std::istringstream x(a.substr(a.find(key) + std::string(key).size())), y(b.substr(b.find(key) + std::string(key).size()));
+		for (int i = 0; i < 3; i++) {
+			double u = NAN, v = NAN;
+			char comma;
+			x >> u >> comma;
+			y >> v >> comma;
+			EXPECT_NEAR(u, v, 1e-6) << key << i;
+		}
+	}
+	std::filesystem::remove_all(tmp_dir());
+}
+
 //Every combination the new keys cannot run stops before the SCF with a message naming why
 TEST(OccTaskDeathTest, RefusedCombinations)
 {
@@ -407,7 +571,7 @@ TEST(OccTaskDeathTest, RefusedCombinations)
 	refused(toml("no_basis", "hf", "def2-svpp", ""), "there is no orbital basis set called \"def2-svpp\"");
 	refused(toml("guessed_basis", "hf", "cc-pv5z", ""), "there is no orbital basis set called \"cc-pv5z\"");
 	refused(toml("no_iodine", "hf", "aug-cc-pvtz", "", hi), "has no functions for I");
-	refused(toml("bad_task", "hf", "sto-3g", "task = \"irc\"\n"), "task must be energy, opt, freq or opt\\+freq");
+	refused(toml("bad_task", "hf", "sto-3g", "task = \"irc\"\n"), "task must be energy, opt, freq, opt\\+freq, path, saddle, ts, explore or scan");
 	refused(toml("ccsd_opt", "ccsd", "sto-3g", "task = \"opt\"\n"), "needs the gradient of an SCF energy");
 	refused(toml("bad_conv", "hf", "sto-3g", "task = \"opt\"\nopt_convergence = \"verytight\"\n"), "opt_convergence must be normal, tight or loose");
 	refused(toml("bad_freq", "hf", "sto-3g", "task = \"freq\"\nfreq_method = \"numerical\"\n"), "freq_method must be auto, analytic or fd");
@@ -435,6 +599,16 @@ TEST(OccTaskDeathTest, RefusedCombinations)
 	refused(toml("nosym", "hf", "sto-3g", "nosym = maybe\n"), "nosym must be true or false");
 	refused(toml("grid_range", "hf", "sto-3g", "jk = \"cosx\"\ncosx_grid = 6\n"), "cosx_grid must be 1..5");
 	refused(toml("cosx_opt", "hf", "sto-3g", "task = \"opt\"\njk = \"cosx\"\ncosx_grid = 1\n"), "needs cosx_grid >= 2");
+	refused(toml("no_end", "hf", "sto-3g", "task = \"path\"\n"), "xyz_end must be given");
+	structure("hcn.xyz", hcn);
+	refused(toml("two_molecules", "hf", "sto-3g", "task = \"path\"\nxyz_end = \"hcn.xyz\"\n"), "xyz_end must be a structure with the atoms of input");
+	refused(toml("zero_barrier", "hf", "sto-3g", "task = \"ts\"\nts_max_barrier = 0\n"), "ts_max_barrier must be positive");
+	refused(toml("one_atom", "hf", "sto-3g", "task = \"scan\"\nscan_atoms = \"1\"\nscan_from = 1\nscan_to = 2\n"), "scan_atoms must be 2, 3 or 4 atom numbers");
+	refused(toml("no_range", "hf", "sto-3g", "task = \"scan\"\nscan_atoms = \"1,2\"\n"), "needs scan_from and scan_to");
+	refused(toml("misplaced", "hf", "sto-3g", "task = \"ts\"\nscan_points = 3\n"), "scan_points' of .* is not read by the DUSK driver for task = \"ts\"");
+	refused(toml("search_steps", "hf", "sto-3g", "task = \"ts\"\nopt_max_steps = 3\n"), "does not use opt_max_steps");
+	refused(toml("mp2_path", "mp2", "sto-3g", "task = \"ts\"\n"), "needs the gradient of an SCF energy");
+	refused(toml("same_end", "hf", "sto-3g", "task = \"path\"\nxyz_end = \"" + water_xyz().generic_string() + "\"\n"), "both structures are the same minimum; what was found is in");
 	refused(toml("cosx_hess", "hf", "sto-3g", "task = \"freq\"\njk = \"cosx\"\nfreq_method = \"analytic\"\n"), "has no analytic Hessian");
 	std::filesystem::remove_all(tmp_dir());
 }
