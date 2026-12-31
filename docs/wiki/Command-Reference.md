@@ -200,7 +200,7 @@ electrons are the atoms' ECP cores in the wavefunction, as `-ECP 1` declares the
 | `ccsd_local` | `false` | `true`: local CCSD in clusters of local natural orbitals (`method = "ccsd"`, closed shell); with `lno_threshold = 0` it is canonical CCSD. |
 | `lno_threshold` | DUSK's `1e-6` | local CCSD: local natural orbitals with occupation below it are dropped. |
 | `guess` | `auto` | `auto`: start the SCF from the orbitals of the previous HAR cycle's `<stem>.owf.fchk` where it fits (same basis, atoms and electrons), else from SAD; `sad`: always SAD. |
-| `task` | `energy` | `opt`: minimise the SCF energy over the nuclear positions first (DUSK's RFO optimiser in redundant internals); writes `<stem>.opt.xyz` and `<stem>.opt_traj.xyz`, and the density is the one of the final geometry. `freq`: harmonic frequencies and RRHO thermochemistry at the geometry (log, and the normal modes in `<stem>.freq.molden`). `opt+freq`: both. HF and DFT only. |
+| `task` | `energy` | `opt`: minimise the SCF energy over the nuclear positions first (DUSK's RFO optimiser in redundant internals); writes `<stem>.opt.xyz` and `<stem>.opt_traj.xyz`, and the density is the one of the final geometry. `freq`: harmonic frequencies and RRHO thermochemistry at the geometry (log, and the normal modes in `<stem>.freq.molden`). `opt+freq`: both. `path`, `saddle`, `ts`, `explore`, `scan`: [reaction paths, transition states and relaxed scans](#reaction-paths-transition-states-and-relaxed-scans). HF and DFT only. |
 | `opt_convergence` | `normal` | `normal`, `tight` or `loose` (geomeTRIC's GAU sets). |
 | `opt_max_steps` | `100` | Energy and gradient evaluations of the optimisation; not converged within them stops the run. |
 | `freq_method` | `auto` | `analytic`: DUSK's analytic Hessian (RHF/UHF, LDA/GGA/hybrid RKS/UKS); `fd`: central differences of gradients; `auto`: analytic where DUSK has it; with `solvent`, `jk = "cosx"` or `relativistic = "x2c"`, and where DUSK refuses the analytic Hessian, differences with the SCF converged as for `fd`. |
@@ -223,6 +223,64 @@ electrons are the atoms' ECP cores in the wavefunction, as `-ECP 1` declares the
 - Unrelaxed MP-n densities (ORCA's) are poor for scattering factors: on water they close only a third to a half of the HF to
   CCSD(T) difference (max |Δf| on O against CCSD(T): HF 2.2e-2, MP2 1.5e-2, MP4 1.2e-2, CCSD 1.4e-3 e). Use the
   relaxed MP2 density, CCSD or CCSD(T).
+
+### Reaction paths, transition states and relaxed scans
+
+`task = "path"`, `"saddle"`, `"ts"`, `"explore"` and `"scan"` hand the SCF of the toml to DUSK's searches (HF and DFT with a gradient, so no
+double hybrid and no D4; D3, `solvent`, `x2c`, `jk` and an ECP work as for `opt`). The keys have the names of `dusk_cli`; how the searches work and
+what they miss is in DUSK's `docs/reaction-path.md`.
+
+| `task` | What it does | Keys |
+| --- | --- | --- |
+| `path` | the way from `input` to `xyz_end`: minima, transition states, barrier, images | `xyz_end` (required), `path_*` |
+| `ts` | uphill from the minimum `input` in every direction that suggests itself | `ts_*`, `saddle_along`, `path_*` |
+| `explore` | both: the network of minima and transition states around `input`, with `xyz_end` also the routes between the two | `xyz_end`, `explore_depth`, `ts_*`, `saddle_along`, `path_*` |
+| `saddle` | from a guess of one transition state, or from a minimum along named coordinates | `saddle_from`, `saddle_along`, `path_*` |
+| `scan` | the energy along a bond, an angle or a dihedral, all else minimised | `scan_*`, `opt_max_steps` (of each point) |
+
+```toml
+[scf]
+input = "a.xyz"
+method = "pbe"
+basis = "def2-svp"
+df-basis = "def2-universal-jkfit"
+task = "path"
+xyz_end = "b.xyz"      # the same atoms in the same order
+path_workers = 4
+```
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `xyz_end` | | The structure at the other end, its atoms in the order of `input`; relative to the toml. |
+| `path_workers` | `1` | Energies and gradients computed at the same time; `threads` and the memory are shared among them. The result depends slightly on their number: it decides how many points a round computes. |
+| `path_explore` | `1`; `2` for `ts`, `explore` | Starting paths; the softest modes followed uphill. |
+| `path_detour`, `path_seed` | `1.5`, `1` | Displacement (bohr) and random numbers of the starting paths after the first (`path`, `explore`). |
+| `path_start` | | The first starting path: an xyz file of 3 or more structures, relative to the toml (`path`). |
+| `path_images`, `path_error` | `11`, `1e-3` | Images of a path; how sure the model has to be of each, hartree (`path`, `explore`). |
+| `path_relax` | `false` | Minimise every image across the path, for computed energies in place of the model's (`path`). |
+| `path_optimize_ends` | `true` | Minimise the two structures first (`path`, `explore`). |
+| `path_max_evaluations` | `1500`; `ts` `4000`; `explore` `20000` | Energies and gradients after which the search ends. |
+| `path_max_minima` | `8`; `ts` `40`; `explore` `200` | The same for minima. |
+| `path_rough` | `true` | A functional is searched on DFT grid level 1 and what is shown refined with the settings of the toml. |
+| `path_frequencies` | `true` | Frequencies and free energies (`freq_temperature`) of the transition states shown and of the minima beside them. |
+| `ts_max_barrier` | `60` | kcal/mol above the start; higher transition states are not looked for (`ts`, `explore`). |
+| `ts_directions` | `16` | Pairs of atoms pushed together, besides every rotation about a bond (`ts`, `explore`). |
+| `ts_trivial` | `false` | `true`: also show methyl rotations and other exchanges of equivalent atoms below 10 kcal/mol (`ts`, `explore`). |
+| `explore_depth` | `1` | Minima so many steps away from the structures given are left uphill too. |
+| `saddle_from` | `guess` | `input` is a `guess` of a transition state, or a `minimum` to climb from (`saddle`). |
+| `saddle_along` | | Coordinates the reaction changes, 2 to 4 atom numbers from 1 each: `"1,7"`, `"1,7/3,7"`. |
+| `scan_atoms` | | `"1,2"` a bond, `"1,2,3"` an angle, `"1,2,3,4"` a dihedral; atoms from 1. |
+| `scan_from`, `scan_to` | | Angstrom or degrees; both required. |
+| `scan_points` | `11` | Points with both ends. |
+| `scan_back` | `false` | Also back from the end, the lower energy of each point kept. |
+
+`opt_convergence` holds for the minima and transition states. The SCF converges tightly in all of these tasks. A key of another task is refused.
+
+A search writes `<stem>.path.json` (everything: format `dusk-path-1`), `<stem>.path.xyz` (images), `<stem>.ts.xyz` (transition states) and the normal modes in
+`<stem>.min<k>.freq.molden` and `<stem>.ts<k>.freq.molden`; a scan `<stem>.scan.json` (`dusk-scan-1`) and `<stem>.scan.xyz`, all beside the toml. The log
+has the table of transition states (barrier and reaction energy, the free ones, imaginary frequency, bonds formed and broken) and the routes; `NoSpherA2_OCC.log` gets a line
+`path: ...` or `scan: ...` after every energy. The wavefunction (`output`, and what other options work with) is the one of the highest transition state of the best route (`path`,
+`explore`), of the lowest transition state found (`ts`, `saddle`, `explore` without `xyz_end`) or of the last point of the scan; the log names it.
 
 ## 3. Partitioning, grids and basis
 
