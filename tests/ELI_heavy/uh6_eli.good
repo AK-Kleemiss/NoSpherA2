@@ -165,11 +165,11 @@ QTAIM Analysis (atomic quadrature grids):
 
 Delocalization indices (49 occupied orbitals):
 [LI/DI] Fradera, Austen & Bader, J. Phys. Chem. A 103 (1999) 304, DOI 10.1021/jp983362q
-  sum over basins and outside of S^A - identity: 6.68e-05   (the quadrature's own error; AIMAll's integrations reach ~1e-3)
+  sum over basins and outside of S^A - identity: 7.59e-06   (the quadrature's own error; AIMAll's integrations reach ~1e-3)
 
   basin  label                 N(A)     lambda(A)   sum_B delta(A,B)/2   residual
   B includes the region beyond rho = 1e-04 e/bohr^3.
-      1  U0                    88.9945     86.5380            2.4563     -0.0002
+      1  U0                    88.9947     86.5383            2.4563     -0.0000
       2  H1                     1.4954      1.0440            0.4513     -0.0000
       3  H2                     1.4954      1.0440            0.4513     -0.0000
       4  H3                     1.4960      1.0446            0.4514     -0.0000
