@@ -123,6 +123,51 @@ vec cell::apply_symmetry(const vec& pos, const int sym_op) {
 	// closing function
 }
 
+std::vector<cell::cluster_operation> cell::cluster_operations(const ivec& types, const vec2& frac) {
+	const int na = static_cast<int>(types.size());
+	vec centre(3, 0.0);
+	for (int a = 0; a < na; a++)
+		for (int x = 0; x < 3; x++) centre[x] += frac[a][x] / na;
+	std::vector<cluster_operation> found;
+	for (int op = 0; op < static_cast<int>(trans[0].size()); op++) {
+		//the centre stays, but for a lattice translation
+		const vec moved = apply_symmetry(centre, op);
+		cluster_operation c{ op, vec(3), ivec(na, -1) };
+		for (int x = 0; x < 3; x++) c.shift[x] = std::round(centre[x] - moved[x]);
+		bool maps = true;
+		for (int a = 0; a < na && maps; a++) {
+			const vec g = apply_symmetry(frac[a], op);
+			for (int b = 0; b < na && c.image[a] < 0; b++) {
+				if (types[a] != types[b]) continue;
+				const vec d = get_coords_cartesian(g[0] + c.shift[0] - frac[b][0], g[1] + c.shift[1] - frac[b][1], g[2] + c.shift[2] - frac[b][2]);
+				if (std::hypot(d[0], d[1], d[2]) < 0.02) c.image[a] = b;
+			}
+			maps = c.image[a] >= 0;
+		}
+		if (maps) found.push_back(c);
+	}
+	return found;
+}
+
+void cell::symmetrise_cluster(std::vector<asym_atom>& atoms) {
+	ivec types;
+	vec2 frac, sum(atoms.size(), vec(3, 0.0));
+	for (int a = 0; a < static_cast<int>(atoms.size()); a++) {
+		types.push_back(atoms[a].type);
+		frac.push_back({ atoms[a].frac_pos[0], atoms[a].frac_pos[1], atoms[a].frac_pos[2] });
+	}
+	const std::vector<cluster_operation> ops = cluster_operations(types, frac);
+	for (int o = 0; o < static_cast<int>(ops.size()); o++)
+		for (int a = 0; a < static_cast<int>(atoms.size()); a++) {
+			const vec g = apply_symmetry(frac[a], ops[o].op);
+			for (int x = 0; x < 3; x++) sum[ops[o].image[a]][x] += (g[x] + ops[o].shift[x]) / ops.size();
+		}
+	for (int a = 0; a < static_cast<int>(atoms.size()); a++) {
+		const vec p = get_coords_cartesian(sum[a][0], sum[a][1], sum[a][2]);
+		for (int x = 0; x < 3; x++) atoms[a].frac_pos[x] = sum[a][x], atoms[a].pos[x] = p[x];
+	}
+}
+
 std::string cell::symop_string(const int sym_op) const {
 	std::string s;
 	for (int i = 0; i < 3; i++) {
@@ -264,53 +309,6 @@ bool cell::check_identity(const int& sym_op) {
 }
 
 // This function does not check for improperly applied symmetry operations anymore, hoping that the new symmetry resolution can handle such cases
-ivec cell::confirm_applied_symmetry(const std::vector<asym_atom>& asym_atoms) {
-	const int asymmetric_atoms = asym_atoms.size();
-	const int num_sym_ops = sym[0][0].size();
-	ivec applied_symmetry;
-
-	// Count how often a symmetry operation is applied (check if it is applied to all asymmetric atoms)
-	for (int sym_op = 0; sym_op < num_sym_ops; sym_op++) {
-		if (check_identity(sym_op)) {
-			continue;
-		}
-		int count = 0;
-		// This loop counts the asymmetric atoms whose image under the symmetry operation is in the model, either the atom itself
-		// (a special position) or a grown atom, whichever operation that grown atom was credited to in resolve_internal_symmetry
-		for (const asym_atom& asymm_atom : asym_atoms) {
-			if (asymm_atom.grown) {
-				continue;
-			}
-			const vec original_pos = { asymm_atom.frac_pos[0], asymm_atom.frac_pos[1], asymm_atom.frac_pos[2] };
-			const vec symmetry_generated_pos = apply_symmetry(original_pos, sym_op);
-			bool present = check_special(original_pos, symmetry_generated_pos, 1e-4);
-			for (const asym_atom& grown_atom : asym_atoms) {
-				if (present) {
-					break;
-				}
-				if (grown_atom.grown) {
-					present = check_special({ grown_atom.frac_pos[0], grown_atom.frac_pos[1], grown_atom.frac_pos[2] }, symmetry_generated_pos, 1e-2);
-				}
-			}
-			if (present) {
-				count++;
-			}
-		}
-		// Now we have counted the number of atoms in the model, for which the symmetry operation was applied
-		// If this number is equal to the number of asymmetric atoms, then the symmetry operation is fully applied
-		int original_ncen = 0;
-		for (const asym_atom& asym_atom : asym_atoms) {
-			if (!asym_atom.grown) {
-				original_ncen++;
-			}
-		}
-		if (count == original_ncen) {
-			applied_symmetry.push_back(sym_op);
-		}
-	}
-	return applied_symmetry;
-}
-
 void cell::asym_unit_cryst_mult(std::vector<asym_atom>& asym_atoms) {
 	for (asym_atom& a : asym_atoms) {
 		int counter = 1;
@@ -329,81 +327,7 @@ void cell::asym_unit_cryst_mult(std::vector<asym_atom>& asym_atoms) {
 }
 
 namespace {
-	// The subgroup the generators generate: every operation reached from the identity by applying them again and again
-	ivec generated_subgroup(const ivec2& product, const int identity, const ivec& generators) {
-		bvec member(product.size(), false);
-		member[identity] = true;
-		ivec subgroup = { identity };
-		for (int next = 0; next < subgroup.size(); next++)
-			for (int generator = 0; generator < generators.size(); generator++) {
-				const int op = product[subgroup[next]][generators[generator]];
-				if (!member[op]) {
-					member[op] = true;
-					subgroup.push_back(op);
-				}
-			}
-		std::sort(subgroup.begin(), subgroup.end());
-		return subgroup;
-	}
-
-	// Every subgroup: the cyclic ones, joined with each other until no join gives a new subgroup
-	ivec2 all_subgroups(const ivec2& product, const int identity) {
-		std::map<ivec, ivec> generators_of;
-		for (int op = 0; op < product.size(); op++)
-			generators_of.emplace(generated_subgroup(product, identity, { op }), ivec{ op });
-		const std::vector<std::pair<ivec, ivec>> cyclic(generators_of.begin(), generators_of.end());
-		std::vector<std::pair<ivec, ivec>> frontier = cyclic;
-		while (!frontier.empty()) {
-			std::vector<std::pair<ivec, ivec>> next_frontier;
-			for (int known = 0; known < frontier.size(); known++)
-				for (int added = 0; added < cyclic.size(); added++) {
-					const ivec& members = frontier[known].first;
-					if (std::includes(members.begin(), members.end(), cyclic[added].first.begin(), cyclic[added].first.end()))
-						continue;
-					ivec generators = frontier[known].second;
-					generators.insert(generators.end(), cyclic[added].second.begin(), cyclic[added].second.end());
-					const ivec joined = generated_subgroup(product, identity, generators);
-					if (generators_of.emplace(joined, generators).second)
-						next_frontier.push_back({ joined, generators });
-				}
-			frontier = next_frontier;
-		}
-		ivec2 subgroups;
-		for (const auto& [members, generators] : generators_of)
-			subgroups.push_back(members);
-		return subgroups;
-	}
-
-	// Each family needs a model atom that some operation of every right coset L.h of H puts on a model atom
-	bool families_fit(const ivec2& product, const ivec& coset_subgroup, const ivec& kept_subgroup, const std::vector<std::vector<bvec>>& lands_in_model) {
-		ivec2 right_cosets;
-		bvec assigned(product.size(), false);
-		for (int outer = 0; outer < coset_subgroup.size(); outer++) {
-			if (assigned[coset_subgroup[outer]]) continue;
-			ivec coset;
-			for (int inner = 0; inner < kept_subgroup.size(); inner++) {
-				coset.push_back(product[kept_subgroup[inner]][coset_subgroup[outer]]);
-				assigned[coset.back()] = true;
-			}
-			right_cosets.push_back(coset);
-		}
-		for (int family = 0; family < lands_in_model.size(); family++) {
-			bool fits = false;
-			for (int member = 0; member < lands_in_model[family].size() && !fits; member++) {
-				fits = true;
-				for (int coset = 0; coset < right_cosets.size() && fits; coset++) {
-					bool reaches_model = false;
-					for (int op = 0; op < right_cosets[coset].size(); op++)
-						reaches_model = reaches_model || lands_in_model[family][member][right_cosets[coset][op]];
-					fits = reaches_model;
-				}
-			}
-			if (!fits) return false;
-		}
-		return true;
-	}
-
-	// Branch and bound: every coset takes one footprint (the classes of its d.L), the union of all as small as possible
+	// Branch and bound: every coset takes one footprint (the class of its operation), the union of all as small as possible
 	void cover_classes(const std::vector<std::map<unsigned, int>>& options_per_coset, const unsigned covered, unsigned& best_covered, int& best_count) {
 		if (std::popcount(covered) >= best_count) return;
 		int open_coset = -1;
@@ -428,31 +352,20 @@ namespace {
 			cover_classes(options_per_coset, covered | footprints[option], best_covered, best_count);
 	}
 
-	// K = D.L with one d per left coset d.H, no d.L holding a forbidden operation, as few classes as possible; empty if none exists
-	ivec cheapest_kept_set(const ivec2& product, const ivec& rotation_class, const int identity, const ivec& coset_subgroup, const ivec& kept_subgroup, const bvec& forbidden) {
+	// One operation per left coset of the subgroup H, the identity for H itself, with as few rotation classes as possible
+	ivec cheapest_kept_set(const ivec2& product, const ivec& rotation_class, const int identity, const ivec& H) {
 		std::vector<std::map<unsigned, int>> options_per_coset;
 		bvec assigned(product.size(), false);
 		for (int start = 0; start < product.size(); start++) {
 			if (assigned[start]) continue;
 			ivec coset;
-			for (int outer = 0; outer < coset_subgroup.size(); outer++) {
-				coset.push_back(product[start][coset_subgroup[outer]]);
+			for (int h = 0; h < H.size(); h++) {
+				coset.push_back(product[start][H[h]]);
 				assigned[coset.back()] = true;
 			}
-			const bool holds_identity = std::find(coset.begin(), coset.end(), identity) != coset.end();
+			if (std::find(coset.begin(), coset.end(), identity) != coset.end()) coset = { identity };
 			std::map<unsigned, int> options;
-			for (int candidate = 0; candidate < coset.size(); candidate++) {
-				if (holds_identity && coset[candidate] != identity) continue;
-				unsigned footprint = 0;
-				bool allowed = true;
-				for (int inner = 0; inner < kept_subgroup.size(); inner++) {
-					const int op = product[coset[candidate]][kept_subgroup[inner]];
-					allowed = allowed && !forbidden[op];
-					footprint |= 1u << rotation_class[op];
-				}
-				if (allowed) options.emplace(footprint, coset[candidate]);
-			}
-			if (options.empty()) return {};
+			for (int i = 0; i < coset.size(); i++) options.emplace(1u << rotation_class[coset[i]], coset[i]);
 			options_per_coset.push_back(options);
 		}
 		unsigned best_covered = 0;
@@ -460,20 +373,19 @@ namespace {
 		cover_classes(options_per_coset, 0u, best_covered, best_count);
 		ivec kept;
 		for (int coset = 0; coset < options_per_coset.size(); coset++)
-			for (const auto& [footprint, representative] : options_per_coset[coset])
+			for (const auto& [footprint, op] : options_per_coset[coset])
 				if ((footprint & ~best_covered) == 0) {
-					for (int inner = 0; inner < kept_subgroup.size(); inner++)
-						kept.push_back(product[representative][kept_subgroup[inner]]);
+					kept.push_back(op);
 					break;
 				}
 		std::sort(kept.begin(), kept.end());
-		kept.erase(std::unique(kept.begin(), kept.end()), kept.end());
 		return kept;
 	}
 }
 
-// K = D.L for subgroups L inside H, D one operation per left coset of H: a model atom per right coset L.h of H gives a set C with K.C = D.H = G
-ivec cell::choose_kept_operations(const std::vector<asym_atom>& asym_atoms, const ivec& applied_symmetry) {
+// One operation per left coset of the operations H that map the whole cluster onto itself: the density has H, so sum_K k(rho) = 1/|H| sum_G g(rho).
+// An operation that only puts single atoms on atoms (the ions of a salt on different sites) stays in the sum, the density does not have it
+ivec cell::choose_kept_operations(const std::vector<asym_atom>& asym_atoms) {
 	const int num_sym_ops = static_cast<int>(sym[0][0].size());
 	int identity = 0;
 	while (!check_identity(identity)) identity++;
@@ -484,7 +396,7 @@ ivec cell::choose_kept_operations(const std::vector<asym_atom>& asym_atoms, cons
 		}
 	}
 	// Operations with equal or opposite rotations share one k-point after inversion screening: one class, the cost is the number of classes
-	ivec rotation_class(num_sym_ops, -1), rotation_sign(num_sym_ops, 1);
+	ivec rotation_class(num_sym_ops, -1);
 	int num_classes = 0;
 	for (int op = 0; op < num_sym_ops; op++) {
 		for (int earlier = 0; earlier < op && rotation_class[op] < 0; earlier++) {
@@ -495,112 +407,20 @@ ivec cell::choose_kept_operations(const std::vector<asym_atom>& asym_atoms, cons
 						same = sym[i][j][op] == sign * sym[i][j][earlier];
 					}
 				}
-				if (same) {
-					rotation_class[op] = rotation_class[earlier];
-					rotation_sign[op] = sign * rotation_sign[earlier];
-				}
+				if (same) rotation_class[op] = rotation_class[earlier];
 			}
 		}
 		if (rotation_class[op] < 0) rotation_class[op] = num_classes++;
 	}
 	err_checkf(num_classes <= 32, "More than 32 rotation classes in the symmetry operations", std::cout);
-	auto class_count = [&](const ivec& ops) {
-		unsigned classes = 0;
-		for (int op = 0; op < ops.size(); op++) classes |= 1u << rotation_class[ops[op]];
-		return std::popcount(classes);
-		};
-	// Kept operations whose opposite rotation is kept too: the pairs inversion screening integrates once
-	auto inversion_partners = [&](const ivec& ops) {
-		int partners = 0;
-		for (int op = 0; op < ops.size(); op++) {
-			bool has_partner = false;
-			for (int other = 0; other < ops.size() && !has_partner; other++)
-				has_partner = rotation_class[ops[other]] == rotation_class[ops[op]] && rotation_sign[ops[other]] != rotation_sign[ops[op]];
-			partners += has_partner;
-		}
-		return partners;
-		};
-	// Per family (an asymmetric atom and the atoms grown from it), which operations put each member on a member
-	bvec3 lands_in_model;
-	for (int parent = 0; parent < asym_atoms.size(); parent++) {
-		if (asym_atoms[parent].grown) continue;
-		ivec family = { parent };
-		for (int atom = 0; atom < asym_atoms.size(); atom++)
-			if (asym_atoms[atom].grown && asym_atoms[atom].grown_from == parent) family.push_back(atom);
-		bvec2 member_lands(family.size(), bvec(num_sym_ops, false));
-		for (int member = 0; member < family.size(); member++)
-			for (int op = 0; op < num_sym_ops; op++) {
-				const vec image = apply_symmetry({ asym_atoms[family[member]].frac_pos[0], asym_atoms[family[member]].frac_pos[1], asym_atoms[family[member]].frac_pos[2] }, op);
-				for (int target = 0; target < family.size() && !member_lands[member][op]; target++)
-					member_lands[member][op] = check_special({ asym_atoms[family[target]].frac_pos[0], asym_atoms[family[target]].frac_pos[1], asym_atoms[family[target]].frac_pos[2] }, image, 1e-2);
-			}
-		lands_in_model.push_back(member_lands);
+	ivec types, H;
+	vec2 frac;
+	for (int a = 0; a < asym_atoms.size(); a++) {
+		types.push_back(asym_atoms[a].type);
+		frac.push_back({ asym_atoms[a].frac_pos[0], asym_atoms[a].frac_pos[1], asym_atoms[a].frac_pos[2] });
 	}
-	// Pairs L inside H with the fewest classes any D.L can have: classes(G) * classes(L) / classes(H)
-	const ivec2 subgroups = all_subgroups(product, identity);
-	std::vector<std::tuple<double, int, int>> pairs;
-	for (int coset_subgroup = 0; coset_subgroup < subgroups.size(); coset_subgroup++)
-		for (int kept_subgroup = 0; kept_subgroup < subgroups.size(); kept_subgroup++)
-			if (std::includes(subgroups[coset_subgroup].begin(), subgroups[coset_subgroup].end(), subgroups[kept_subgroup].begin(), subgroups[kept_subgroup].end()))
-				pairs.push_back({ static_cast<double>(num_classes) * class_count(subgroups[kept_subgroup]) / class_count(subgroups[coset_subgroup]), coset_subgroup, kept_subgroup });
-	std::sort(pairs.begin(), pairs.end());
-	// A kept set is valid if its sym_facts count every position once and none is zero
-	std::set<ivec> seen;
-	auto valid = [&](const ivec& kept) {
-		std::string failed;
-		const vec weights = position_count_weights(asym_atoms, kept, num_sym_ops, failed);
-		bool nonzero = !weights.empty();
-		for (int atom = 0; atom < weights.size(); atom++) nonzero = nonzero && std::abs(weights[atom]) > 1e-6;
-		return nonzero;
-		};
-	// Kept sets ranked by fewest classes, then most inversion partners, then fewest operations; first every applied operation stays out,
-	// then only those whose powers are all applied, then none. The first valid one is kept, all operations if none is
-	bvec forbidden(num_sym_ops, false);
-	for (int op = 0; op < applied_symmetry.size(); op++) forbidden[applied_symmetry[op]] = true;
-	for (int attempt = 0; attempt < 3; attempt++) {
-		if (attempt == 1) {
-			const bvec applied = forbidden;
-			for (int op = 0; op < num_sym_ops; op++)
-				for (int power = op; power != identity && forbidden[op]; power = product[power][op])
-					forbidden[op] = applied[power];
-		}
-		if (attempt == 2) forbidden.assign(num_sym_ops, false);
-		ivec2 candidates;
-		std::set<std::tuple<int, int, int, int>> ranked;
-		// Hands out, best first, the kept sets found so far that no pair with a lowest cost of at least below can beat
-		auto first_valid = [&](const double below) {
-			while (!ranked.empty() && std::get<0>(*ranked.begin()) < below - 1e-9) {
-				const int candidate = std::get<3>(*ranked.begin());
-				ranked.erase(ranked.begin());
-				if (valid(candidates[candidate])) return candidates[candidate];
-			}
-			return ivec();
-			};
-		ivec chosen;
-		for (int pair = 0; pair < pairs.size() && chosen.empty(); pair++) {
-			const auto& [lowest_cost, coset_subgroup, kept_subgroup] = pairs[pair];
-			chosen = first_valid(lowest_cost);
-			bool deletes_none = true;
-			for (int op = 0; op < subgroups[kept_subgroup].size(); op++)
-				deletes_none = deletes_none && !forbidden[subgroups[kept_subgroup][op]];
-			if (!chosen.empty() || !deletes_none || !families_fit(product, subgroups[coset_subgroup], subgroups[kept_subgroup], lands_in_model)) continue;
-			const ivec kept = cheapest_kept_set(product, rotation_class, identity, subgroups[coset_subgroup], subgroups[kept_subgroup], forbidden);
-			if (kept.empty() || !seen.insert(kept).second) continue;
-			ranked.insert({ class_count(kept), -inversion_partners(kept), static_cast<int>(kept.size()), static_cast<int>(candidates.size()) });
-			candidates.push_back(kept);
-		}
-		if (chosen.empty()) chosen = first_valid(std::numeric_limits<double>::infinity());
-		if (chosen.empty()) continue;
-		if (attempt > 0)
-			std::cout << "No kept symmetry operations give nonzero sym_facts counting every position once with all applied operations deleted, some of them stay in the sum\n";
-		return chosen;
-	}
-	ivec all_operations(num_sym_ops);
-	std::iota(all_operations.begin(), all_operations.end(), 0);
-	if (!seen.insert(all_operations).second || !valid(all_operations))
-		throw std::runtime_error("A valid crystallographic model of the unit cell cannot be produced from the given species. Please check that symmetry operations are applied correctly.");
-	std::cout << "No subgroup of the symmetry operations gives nonzero sym_facts counting every position once, all operations stay in the sum\n";
-	return all_operations;
+	for (const cluster_operation& o : cluster_operations(types, frac)) H.push_back(o.op);
+	return cheapest_kept_set(product, rotation_class, identity, H);
 }
 
 // Deletes every operation not in kept and enlarges hkl by the kept rotations, the entries the grid integrates; applied_symmetry
@@ -877,10 +697,9 @@ ivec2 cell::generate_asym_lookup(const hkl_list& hkl, const hkl_list& hkl_enlarg
 }
 
 ivec cell::apply_grown(const hkl_list& hkl, hkl_list& hkl_enlarged, std::vector<asym_atom>& asym_atoms) {
-	// Check which symmetry operations are fully applied to the asymmetric unit, ONLY those can be deleted
-	ivec applied_symmetry = confirm_applied_symmetry(asym_atoms);
+	ivec applied_symmetry;
 	const int operations_before_deletion = static_cast<int>(sym[0][0].size());
-	keep_operations(choose_kept_operations(asym_atoms, applied_symmetry), applied_symmetry, hkl_enlarged, hkl);
+	keep_operations(choose_kept_operations(asym_atoms), applied_symmetry, hkl_enlarged, hkl);
 	set_sym_fact_from_position_counts(asym_atoms, operations_before_deletion);
 	return applied_symmetry;
 	// closing function
@@ -944,8 +763,9 @@ vec cell::position_count_weights(const std::vector<asym_atom>& asym_atoms, const
 			}
 		}
 		const vec one_per_position(npos, 1.0);
-		// When several weightings fulfil the conditions, the minimum norm solution shares the weight evenly between members
-		const vec solution = solve_least_squares_min_norm(landing_counts, npos, nfam, one_per_position);
+		// When several weightings fulfil the conditions, the minimum norm solution shares the weight evenly between members.
+		// The counts are integers: a singular value of 1e-16 is rounding, at the default rcond it can pass as rank and spoil that
+		const vec solution = solve_least_squares_min_norm(landing_counts, npos, nfam, one_per_position, 1, 1e-10);
 		double largest_deviation = 0.0;
 		for (size_t position_idx = 0; position_idx < npos; position_idx++) {
 			double s = -1.0;

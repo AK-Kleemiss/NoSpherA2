@@ -1046,7 +1046,8 @@ namespace
 		EXPECT_EQ(parse_error("basis_set sto-3g diis_size x"), "Expected a positive integer after 'DIIS_size'");
 	}
 
-	// `broken_symmetry` takes 45 degrees, or the number after it; the keyword after it is read as usual
+	// `broken_symmetry` takes 45 degrees, or the number after it, 0 for off; the keyword after it is read as usual. Unset it is 5 for
+	// a `uhf` singlet
 	TEST(XcwSettingsTests, BrokenSymmetryAngleAndStabilityCheck)
 	{
 		const options::XCW_settings d = parsed("basis_set sto-3g");
@@ -1057,8 +1058,18 @@ namespace
 		EXPECT_EQ(s.hf_type, options::spin_kind::unrestricted);
 		EXPECT_TRUE(s.stability_check);
 		EXPECT_EQ(parsed("basis_set sto-3g uhf broken_symmetry 30").broken_symmetry, 30.0);
-		EXPECT_EQ(parse_error("basis_set sto-3g broken_symmetry 0"), "Expected an angle above 0 and at most 90 degrees after 'broken_symmetry'");
+		EXPECT_EQ(parsed("basis_set sto-3g uhf mult 1").broken_symmetry, 5.0);
+		EXPECT_EQ(parsed("basis_set sto-3g uhf mult 1 broken_symmetry 0").broken_symmetry, 0.0);
+		EXPECT_EQ(parsed("basis_set sto-3g uhf mult 3").broken_symmetry, 0.0);
+		EXPECT_EQ(parse_error("basis_set sto-3g broken_symmetry -1"), "Expected an angle of 0 (off) to 90 degrees after 'broken_symmetry'");
 		EXPECT_EQ(parse_error("basis_set sto-3g broken_symmetry x"), "Could not read 'x' after 'broken_symmetry'");
+	}
+
+	TEST(XcwSettingsTests, ClusterSymmetryIsOnUnlessSwitchedOff)
+	{
+		EXPECT_TRUE(parsed("basis_set sto-3g grown").cluster_symmetry);
+		EXPECT_FALSE(parsed("basis_set sto-3g grown nocluster_symmetry").cluster_symmetry);
+		EXPECT_TRUE(parsed("basis_set sto-3g grown nocluster_symmetry cluster_symmetry").cluster_symmetry);
 	}
 
 	// `rohf` runs in the unrestricted containers; the last of rhf, uhf, rohf wins

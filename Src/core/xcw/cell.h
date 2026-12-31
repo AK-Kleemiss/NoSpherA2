@@ -44,12 +44,11 @@ private:
 	vec2 trans;
 
 	void convert_to_fracs(std::vector<asym_atom>& atoms, const std::string input_unit);
-	vec apply_symmetry(const vec& pos, const int sym_op);
 	bool check_special(const vec& pos1, const vec& pos2, const double& tolerance = 1e-10);
 	bool check_identity(const int& sym_op);
 
-	// Kept operations of a grown model: no applied operation if possible, nonzero weights counting every position once, fewest k-points
-	ivec choose_kept_operations(const std::vector<asym_atom>& asym_atoms, const ivec& applied_symmetry);
+	// Kept operations of a grown model: one per coset of those that map the whole cluster onto itself, fewest k-points
+	ivec choose_kept_operations(const std::vector<asym_atom>& asym_atoms);
 	// Per atom the weights with which the operations ops count every position once; empty if a family has none, failed says which
 	vec position_count_weights(const std::vector<asym_atom>& asym_atoms, const ivec& ops, const int operations_before_deletion, std::string& failed);
 	void keep_operations(const ivec& kept, ivec& applied_symmetry, hkl_list& hkl_enlarged, const hkl_list& hkl);
@@ -104,7 +103,6 @@ public:
 	//void get_asym_atoms(std::vector<asym_atom>& asym_atoms, svec& labels, ivec& atom_type_list, ivec& asym_atom_to_type_list, ivec& asym_atom_list);
 	void grow_asym_atoms(std::vector<asym_atom>& asym_atoms, std::vector<asym_atom>& xyz_atoms);
 	void resolve_internal_symmetry(std::vector<asym_atom>& asym_atoms);
-	ivec confirm_applied_symmetry(const std::vector<asym_atom>& asym_atoms);
 	// sym_fact of a grown model: every position the kept operations reach is counted exactly once
 	void set_sym_fact_from_position_counts(std::vector<asym_atom>& asym_atoms, const int operations_before_deletion);
 	// sym_fact of an ungrown model: 1 / (number of operations leaving the atom in place)
@@ -280,6 +278,16 @@ public:
 	double get_sym(const int& i, const int& j, const int& k) const { return sym[i][j][k]; };
 	ivec3 get_sym() const { return sym; };
 	vec2 get_trans() const { return trans; };
+	vec apply_symmetry(const vec& pos, const int sym_op);
+	// The operations that, with one lattice translation for all, put every atom of a cluster (types, fractional positions) on an atom of its type
+	struct cluster_operation {
+		int op;
+		vec shift;
+		ivec image;
+	};
+	std::vector<cluster_operation> cluster_operations(const ivec& types, const vec2& frac);
+	// Moves the atoms of a cluster by the rounding of their coordinates, onto positions its operations map onto each other exactly
+	void symmetrise_cluster(std::vector<asym_atom>& atoms);
 	double get_a() const { return a; };
 	double get_b() const { return b; };
 	double get_c() const { return c; };

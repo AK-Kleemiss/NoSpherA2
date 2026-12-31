@@ -1,6 +1,7 @@
 #pragma once
 #include "convenience.h"
 #include "SCF_log_writer.h"
+#include "cell.h"
 #include <dusk/input.hpp>
 
 // The crystallographic quantities of the current density, as the SCF prints and descends them
@@ -48,6 +49,34 @@ dMatrix2 half_density(const dusk::Wavefunction& w);
 // The SCF settings as dusk's options: NoSpherA2's criteria and measures, the ladder Roothaan < DIIS < SOSCF < TRAH, the
 // rescue, the confirmation iteration and the stability analysis
 dusk::Options scf_options(const options::SCF_settings& s, std::ostream& log);
+
+// The space-group operations that map a cluster onto itself, acting on its basis functions
+class cluster_symmetry {
+
+public:
+
+	cluster_symmetry() = default;
+	// c holds every operation of the space group
+	cluster_symmetry(cell c, const dusk::Input& in, const bite::Basis& ao);
+	int order() const { return static_cast<int>(T.size()); }
+	// A <- (1/h) sum_g T_g A T_g^T; returns the largest change of an element
+	double average(dMatrix2& A) const;
+	// The same for alpha and beta matrices (or the one of a restricted run), an operation that swaps the spins taking each from the
+	// other. swap says which do; unset, the first differing pair decides: a rotated singlet guess goes from one half to the
+	// other either with its spin or against it. Returns the largest change of an element
+	double project(std::vector<dusk::Matrix>& F);
+	bool may_swap = false;
+	ivec swap;
+	std::string operations;
+
+private:
+
+	// [g][function of the image]: the functions it takes and their coefficients
+	std::vector<std::vector<std::vector<std::pair<int, double>>>> T;
+	// B(i, :) += T_g A T_g^T, all rows
+	void add_image(const int g, const double* A, double* B) const;
+	void choose_swap(const std::vector<dusk::Matrix>& F);
+};
 
 // The XCW criterion as a perturbation of dusk's SCF: E_p = criterion, dE_p/dD from the coupling, strength lambda
 class xcw_perturbation : public dusk::Perturbation {
@@ -98,6 +127,9 @@ public:
 	// Gives the device's integrals back and restores dusk's builder
 	void release_device_jk();
 	bool device_jk() const { return device_jk_; }
+	// Holds the spin Fock matrices to the symmetry of the cluster, so the orbitals have it; a run whose density does not (a partly
+	// filled degenerate level) is repeated without
+	void hold_symmetry(cluster_symmetry* cluster);
 	~dusk_solver();
 	std::shared_ptr<xcw_perturbation> xcw;
 	// The input without the criterion: atoms, charge, multiplicity and basis of the WFN outputs
@@ -111,4 +143,5 @@ private:
 	XCW_log_writer* writer_;
 	size_t index_ = 0;
 	bool device_jk_ = false;
+	cluster_symmetry* cluster_ = nullptr;
 };
