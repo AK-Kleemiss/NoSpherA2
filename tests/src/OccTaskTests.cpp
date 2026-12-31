@@ -538,6 +538,29 @@ TEST(OccTaskDeathTest, TransitionStateDroppedInTheRefinement)
 	std::filesystem::remove_all(tmp_dir());
 }
 
+//The hydrogens of water pushed onto each other: the last point has linearly dependent functions and no gradient. The points before it are those of a
+//scan that ends there
+TEST(OccTaskDeathTest, FailedScanKeepsThePointsBefore)
+{
+	const std::string scan = "task = \"scan\"\nscan_atoms = \"2,3\"\nscan_from = 1.5\n";
+	const std::filesystem::path f = toml("fails", "hf", "def2-svp", scan + "scan_to = 0.0001\nscan_points = 4\n");
+	EXPECT_EXIT(wavefunction_from_toml(f, 0, tmp_dir() / "fails_scf.log", std::cerr), ::testing::ExitedWithCode(ERROR_CHECK_EXIT_CODE), "ended early: .*linear dependencies.* 3 of 4 points, is in");
+	occ(toml("whole", "hf", "def2-svp", scan + "scan_to = 0.50006666666666667\nscan_points = 3\n"));
+	const std::string a = whole_json(tmp_dir() / "fails.scan.json"), b = whole_json(tmp_dir() / "whole.scan.json");
+	EXPECT_NE(a.find("\"converged\": [true, true, true]"), std::string::npos) << a;
+	for (const char* key : { "\"energies\": [", "\"forces\": [" }) {
+		std::istringstream x(a.substr(a.find(key) + std::string(key).size())), y(b.substr(b.find(key) + std::string(key).size()));
+		for (int i = 0; i < 3; i++) {
+			double u = NAN, v = NAN;
+			char comma;
+			x >> u >> comma;
+			y >> v >> comma;
+			EXPECT_NEAR(u, v, 1e-6) << key << i;
+		}
+	}
+	std::filesystem::remove_all(tmp_dir());
+}
+
 //Every combination the new keys cannot run stops before the SCF with a message naming why
 TEST(OccTaskDeathTest, RefusedCombinations)
 {

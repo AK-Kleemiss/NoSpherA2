@@ -146,11 +146,31 @@ static std::string bond_list(const std::vector<std::pair<int, int>>& bonds, cons
 static dusk::Molecule run_scan(dusk::RelaxedScanOptions so, const dusk::Molecule& mol, const dusk::SCFFactory& make, const dusk::EnergyGradientFunction& add, const std::filesystem::path& stem, std::ostream& progress, std::ostream& log)
 {
 	int point = 0;
+	std::vector<dusk::EnergyGradient> seen;
 	so.optimization.on_step = [&](const dusk::OptStep& s) {
 		if (s.step == 0) point++;
+		seen.push_back({ s.energy, s.gradient });
 		progress << "scan: point " << point << " of " << (so.back ? 2 * so.points - 1 : so.points) << ", step " << s.step << ", E = " << std::fixed << std::setprecision(8) << s.energy << std::defaultfloat << std::endl;
 	};
-	const dusk::RelaxedScan r = dusk::relaxed_scan_scf(mol, make, so, add);
+	dusk::RelaxedScan r;
+	std::string failure;
+	try { r = dusk::relaxed_scan_scf(mol, make, so, add); }
+	catch (const std::exception& e) {
+		//the same scan over the energies and gradients it had, without the points that need more; shortcut: of scan_back only the way out
+		if (point == 0) throw;
+		failure = e.what();
+		dusk::RelaxedScanOptions again = so;
+		again.points = std::max(2, std::min(point, so.points));
+		again.to = so.from + (so.to - so.from) * (again.points - 1) / (so.points - 1);
+		again.back = false;
+		again.optimization.on_step = {};
+		int n = 0;
+		r = dusk::relaxed_scan(mol, [&](const dusk::Molecule& m) {
+			return n < static_cast<int>(seen.size()) ? seen[n++] : dusk::EnergyGradient{ seen.back().energy, dusk::Matrix(m.atoms.size(), 3) };
+		}, again);
+		for (; !r.points.empty() && r.evaluations > static_cast<int>(seen.size()); r.points.pop_back()) r.evaluations -= r.points.back().evaluations;
+		if (r.points.empty()) throw;
+	}
 	dusk::write_scan_files(stem.string(), r, so.atoms);
 	const bool bond = so.atoms.size() == 2;
 	double low = r.points[0].energy;
@@ -163,7 +183,8 @@ static dusk::Molecule run_scan(dusk::RelaxedScanOptions so, const dusk::Molecule
 		log << std::setprecision(4) << std::setw(12) << (bond ? constants::bohr2ang(p.value) : p.value * 180.0 / constants::PI) << std::setprecision(8) << std::setw(18) << p.energy
 			<< std::setprecision(2) << std::setw(12) << constants::kcal_mol_per_hartree * (p.energy - low) << (p.converged ? "" : "  not converged") << "\n";
 	}
-	log << std::defaultfloat << "  every structure in " << stem.filename().string() << ".scan.json and .scan.xyz; the wavefunction is the one of the last point" << std::endl;
+	log << std::defaultfloat << "  every structure in " << stem.filename().string() << ".scan.json and .scan.xyz" << (failure.empty() ? "; the wavefunction is the one of the last point" : "") << std::endl;
+	err_checkf(failure.empty(), "-occ: task = \"scan\" ended early: " + failure + "; what was computed before, " + std::to_string(r.points.size()) + " of " + std::to_string(so.points) + " points, is in " + stem.string() + ".scan.json", log);
 	return r.points.back().molecule;
 }
 

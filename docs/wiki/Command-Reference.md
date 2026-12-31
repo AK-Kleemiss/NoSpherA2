@@ -283,6 +283,10 @@ has the table of transition states (barrier and reaction energy, the free ones, 
 `path: ...` or `scan: ...` after every energy. The wavefunction (`output`, and what other options work with) is the one of the highest transition state of the best route (`path`,
 `explore`), of the lowest transition state found (`ts`, `saddle`, `explore` without `xyz_end`) or of the last point of the scan; the log names it.
 
+A `ts` run that finds nothing, or whose transition states all turn out trivial or above `ts_max_barrier` in the refinement, stops with an error; what it found is in
+`<stem>.path.json`. A scan that fails at a point (an SCF that does not converge, for example) stops as well and leaves the points before it in `<stem>.scan.json` and
+`<stem>.scan.xyz`; with `scan_back` these are the points of the way out only.
+
 ## 3. Partitioning, grids and basis
 
 How the molecular density is divided among atoms. This is the single choice that
