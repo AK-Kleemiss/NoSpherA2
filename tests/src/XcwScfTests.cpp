@@ -469,7 +469,7 @@ TEST(XcwScfTests, UnrestrictedClosedShellAgainstF2MatchesRestricted)
 {
 	if (p1_fixture().empty()) GTEST_SKIP() << "fixture tests/P1_test not found";
 	const auto dir = scratch_dir();
-	const p1_run run = run_on_p1(dir, common + "f2 uhf start 0 step_size 0.01 end 0" + read_shared_eri(dir));
+	const p1_run run = run_on_p1(dir, common + "f2 uhf broken_symmetry 0 start 0 step_size 0.01 end 0" + read_shared_eri(dir));
 
 	ASSERT_NE(run.log.find("***SCF converged in "), std::string::npos) << run.log;
 	const auto rows = lambda_rows(run.out);
@@ -500,19 +500,19 @@ TEST(XcwScfTests, ConvergedUhfDoubletReportsItsSpin)
 	std::filesystem::remove_all(dir);
 }
 
-//The closed shell in UHF starts from the spin-averaged guess with alpha = beta, which nothing in the SCF breaks: it ends on
+//The closed shell in UHF with `broken_symmetry 0` starts from the spin-averaged guess with alpha = beta, which nothing in the SCF breaks: it ends on
 //the RHF solution, here a saddle point of the UHF energy (lowest Hessian eigenvalue about -0.13), TRAH included.
 //`stability_check` finds it and follows it into a broken-symmetry minimum below the RHF energy, with TRAH and with SOSCF
-//alone; `broken_symmetry` starts from the alpha HOMO and LUMO rotated by 45 degrees and reaches that minimum directly.
-//Without either the run stays on the saddle point
+//alone; `broken_symmetry` starts from the alpha HOMO and LUMO rotated by 45 degrees and reaches that minimum directly,
+//and so do the 5 degrees a `uhf` singlet takes unasked
 TEST(XcwScfTests, ClosedShellUhfLeavesTheRhfSaddlePoint)
 {
 	if (p1_fixture().empty()) GTEST_SKIP() << "fixture tests/P1_test not found";
 	const auto dir = scratch_dir();
 	const std::string tail = " start 0 step_size 0.01 end 0" + read_shared_eri(dir);
-	double energy[3];
-	const std::string kinds[3] = { "f2 uhf stability_check", "f2 uhf notrah stability_check", "f2 uhf broken_symmetry" };
-	for (int k = 0; k < 3; k++) {
+	double energy[4];
+	const std::string kinds[4] = { "f2 uhf broken_symmetry 0 stability_check", "f2 uhf broken_symmetry 0 notrah stability_check", "f2 uhf broken_symmetry", "f2 uhf" };
+	for (int k = 0; k < 4; k++) {
 		const dusk::Result r = p1_scf(dir, common + kinds[k] + tail, 0.0);
 		ASSERT_TRUE(r.converged) << kinds[k];
 		if (k < 2) {
@@ -526,7 +526,8 @@ TEST(XcwScfTests, ClosedShellUhfLeavesTheRhfSaddlePoint)
 	}
 	EXPECT_NEAR(energy[1], energy[0], 1e-6);
 	EXPECT_NEAR(energy[2], energy[0], 1e-6);
-	const dusk::Result plain = p1_scf(dir, common + "f2 uhf" + tail, 0.0);
+	EXPECT_NEAR(energy[3], energy[0], 1e-6);
+	const dusk::Result plain = p1_scf(dir, common + "f2 uhf broken_symmetry 0" + tail, 0.0);
 	ASSERT_TRUE(plain.converged);
 	EXPECT_EQ(plain.stability_follows, 0);
 	EXPECT_LT(std::abs(plain.s_squared), 5e-5);
@@ -999,8 +1000,8 @@ TEST(XcwScfTests, MethodSwitchesReachTheSameSteps)
 TEST(XcwScfTests, HessianVectorProductMatchesFiniteDifference)
 {
 	if (p1_fixture().empty()) GTEST_SKIP() << "fixture tests/P1_test not found";
-	const std::pair<std::string, double> kinds[] = { { "f rhf", 1e-4 }, { "f2 uhf", 1e-4 },
-		{ "f rhf extinction bc_lorentzian fixed 0.05", 1e-8 }, { "f2 uhf extinction bc_gaussian 0.01", 1e-5 }, { "f2 rohf charge 1 mult 2", 1e-4 } };
+	const std::pair<std::string, double> kinds[] = { { "f rhf", 1e-4 }, { "f2 uhf broken_symmetry 0", 1e-4 },
+		{ "f rhf extinction bc_lorentzian fixed 0.05", 1e-8 }, { "f2 uhf broken_symmetry 0 extinction bc_gaussian 0.01", 1e-5 }, { "f2 rohf charge 1 mult 2", 1e-4 } };
 	for (const auto& [kind, tol] : kinds) {
 		const auto dir = scratch_dir();
 		const dusk::Result r = p1_scf(dir, common + kind + " start 0.02 step_size 0.01 end 0.02 i_double check_hessian" + read_shared_eri(dir), 0.02);
@@ -1049,7 +1050,7 @@ TEST(XcwScfTests, DuskUnrestrictedClosedShellMatchesRestricted)
 {
 	if (p1_fixture().empty()) GTEST_SKIP() << "fixture tests/P1_test not found";
 	const auto dir = scratch_dir();
-	const auto u = lambda_rows(run_on_p1(dir, common + "f2 uhf start 0.01 step_size 0.01 end 0.01").out);
+	const auto u = lambda_rows(run_on_p1(dir, common + "f2 uhf broken_symmetry 0 start 0.01 step_size 0.01 end 0.01").out);
 	const auto r = lambda_rows(run_on_p1(dir, common + "f2 rhf start 0.01 step_size 0.01 end 0.01").out);
 	ASSERT_EQ(u.size(), 1u);
 	ASSERT_EQ(r.size(), 1u);

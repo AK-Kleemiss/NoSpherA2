@@ -112,5 +112,7 @@ private:
 	// The lambda of the step being solved, for the share refits
 	double lambda_ = 0.0;
 	std::unique_ptr<dusk_solver> dusk_;
+	// Of a grown cluster with `cluster_symmetry`: densities on the way to the criterion and its derivatives on the way back are averaged
+	cluster_symmetry cluster_;
 
 };

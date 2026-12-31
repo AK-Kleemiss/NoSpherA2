@@ -477,7 +477,8 @@ namespace NoSpherA2UnitTests
 	}
 
 	// a salt in I-4 whose two ions sit on different -4 sites (PPh4+ UF6-, Z' = 1/4): every site of the cell has to be
-	// counted once, whichever operations the projection keeps (1/|stab| alone once gave R1 25 %)
+	// counted once, whichever operations the projection keeps (1/|stab| alone once gave R1 25 %). Each ion has its own -4 and
+	// the 2z of both needs another lattice translation per ion: the cluster has none of them, so all stay in the sum
 	TEST(CellMathIoTests, GrownSaltOnDifferentSitesWeighsByOrbit)
 	{
 		const std::filesystem::path p = write_text("i4bar.cif",
@@ -503,14 +504,14 @@ namespace NoSpherA2UnitTests
 			make_xyz(cl, "p", 15, 0.0, 0.5, 0.25),
 			make_xyz(cl, "c0", 6, 0.1, 0.57, 0.4), make_xyz(cl, "c1", 6, -0.1, 0.43, 0.4),
 			make_xyz(cl, "c2", 6, 0.07, 0.4, 0.1), make_xyz(cl, "c3", 6, -0.07, 0.6, 0.1) };
-		grow_and_project(cl, asym, xyz);
+		EXPECT_TRUE(grow_and_project(cl, asym, xyz).empty());
 		ASSERT_EQ(asym.size(), 10u);
+		for (int a = 0; a < 10; a++) EXPECT_NEAR(asym[a].sym_fact, 0.25, 1e-12) << a;
 		EXPECT_LT(cell_coverage_error(sym0, trans0, cl, asym), 1e-12);
 	}
 
-	// I-4, C1 grown by 2z and -4: keeping -4^3 would leave the -4 image weight 0, so 2z stays with I and I.2z, and the
-	// pair C1, its 2z image shares the weight 1/2 each
-	TEST(CellMathIoTests, GrownI4barChainGivesNoImageZeroWeight)
+	// I-4, C1 grown by 2z and -4: no operation maps the three atoms onto themselves, all stay and the atoms weigh 1/3 each
+	TEST(CellMathIoTests, GrownI4barChainKeepsAllOperations)
 	{
 		const std::filesystem::path p = write_text("i4bar_chain.cif",
 			"data_t\n_cell_length_a 10.0\n_cell_length_b 10.0\n_cell_length_c 11.0\n"
@@ -528,16 +529,46 @@ namespace NoSpherA2UnitTests
 			make_xyz(cl, "c_4bar", 6, 0.2, -0.1, -0.3) };
 		const ivec applied = grow_and_project(cl, asym, xyz);
 		ASSERT_EQ(asym.size(), 3u);
-		EXPECT_EQ(applied, (ivec{ 2, 3, 6, 7 }));
-		EXPECT_EQ(cl.get_trans()[0].size(), 4u);
-		EXPECT_NEAR(asym[0].sym_fact, 0.5, 1e-12);
-		EXPECT_NEAR(asym[1].sym_fact, 0.5, 1e-12);
-		EXPECT_NEAR(asym[2].sym_fact, 1.0, 1e-12);
+		EXPECT_TRUE(applied.empty());
+		EXPECT_EQ(cl.get_trans()[0].size(), 8u);
+		for (int a = 0; a < 3; a++) EXPECT_NEAR(asym[a].sym_fact, 1.0 / 3.0, 1e-12);
 		EXPECT_LT(cell_coverage_error(sym0, trans0, cl, asym), 1e-12);
 	}
 
-	// an atom whose multiplicity disagrees with the operations reaches too few positions under any kept set, all operations included
-	TEST(CellMathIoTests, NoValidKeptSetThrows)
+	// P6322, two units on neighbouring 32 sites that share one 2-fold: of the many weightings that count every position once,
+	// only the even one does not depend on which atoms are the asymmetric ones
+	TEST(CellMathIoTests, GrownPairOnThreefoldSitesWeighsEvenly)
+	{
+		const std::filesystem::path p = write_text("p6322.cif",
+			"data_t\n_cell_length_a 9.0\n_cell_length_b 9.0\n_cell_length_c 10.0\n"
+			"_cell_angle_alpha 90.0\n_cell_angle_beta 90.0\n_cell_angle_gamma 120.0\n_cell_volume 701.5\n"
+			"loop_\n_space_group_symop_operation_xyz\n"
+			"'x,y,z'\n'x-y,x,z+1/2'\n'y,-x+y,z+1/2'\n'-y,x-y,z'\n'-x+y,-x,z'\n'x-y,-y,-z'\n"
+			"'-x,-x+y,-z'\n'-x,-y,z+1/2'\n'y,x,-z'\n'-y,-x,-z+1/2'\n'-x+y,y,-z+1/2'\n'x,x-y,-z+1/2'\n");
+		std::ostringstream log;
+		const cell cl0(p, log, false, true);
+		std::filesystem::remove(p);
+		// Each atom with its images under 32: x,y,z  -y,x-y,z  -x+y,-x,z  -y,-x,-z+1/2  -x+y,y,-z+1/2  x,x-y,-z+1/2
+		const std::vector<d3> around_first = { { 0.16, 0.86, 0.33 }, { 0.14, 0.30, 0.33 }, { 0.70, 0.84, 0.33 },
+			{ 0.14, 0.84, 0.17 }, { 0.70, 0.86, 0.17 }, { 0.16, 0.30, 0.17 } };
+		const std::vector<d3> around_second = { { 0.52, 0.18, 0.15 }, { 0.82, 0.34, 0.15 }, { 0.66, 0.48, 0.15 },
+			{ 0.82, 0.48, 0.35 }, { 0.66, 0.18, 0.35 }, { 0.52, 0.34, 0.35 } };
+		for (int parent = 0; parent < 6; parent++) {
+			cell cl = cl0;
+			std::vector<asym_atom> asym = { make_asym("C1", 6, around_first[parent]), make_asym("F1", 9, around_second[parent]) }, xyz;
+			for (int a = 0; a < 6; a++) {
+				xyz.push_back(make_xyz(cl, "c", 6, around_first[a][0], around_first[a][1], around_first[a][2]));
+				xyz.push_back(make_xyz(cl, "f", 9, around_second[a][0], around_second[a][1], around_second[a][2]));
+			}
+			EXPECT_EQ(grow_and_project(cl, asym, xyz).size(), 6u);
+			ASSERT_EQ(asym.size(), 12u);
+			for (int a = 0; a < 12; a++) EXPECT_NEAR(asym[a].sym_fact, 1.0 / 3.0, 1e-12) << parent << " " << a;
+			EXPECT_LT(cell_coverage_error(cl0.get_sym(), cl0.get_trans(), cl, asym), 1e-12);
+		}
+	}
+
+	// an atom whose multiplicity disagrees with the operations reaches too few positions
+	TEST(CellMathIoDeathTest, WrongMultiplicityExits)
 	{
 		cell cl = p1bar_cell();
 		std::vector<asym_atom> asym = { make_asym("C1", 6, { 0.1, 0.2, 0.3 }) };
@@ -547,11 +578,13 @@ namespace NoSpherA2UnitTests
 		cl.resolve_internal_symmetry(asym);
 		asym[0].cryst_mult = 2;
 		hkl_list hkl = { { 1, 0, 0 } }, enlarged;
-		EXPECT_THROW(cl.apply_grown(hkl, enlarged, asym), std::runtime_error);
+		EXPECT_EXIT({ std::cout.rdbuf(std::cerr.rdbuf()); cl.apply_grown(hkl, enlarged, asym); },
+			::testing::ExitedWithCode(CELLMATH_ERROR_EXIT_CODE), "do not reach every position");
 	}
 
-	// I-4, C1 grown by 2z, -4 and I.-4, applied operations that do not form a group: 1 and I.2z put the four atoms on all eight positions once
-	TEST(CellMathIoTests, GrownI4barWithoutAGroupOfAppliedOperationsKeepsTwo)
+	// I-4, C1 grown by 2z, -4 and I.-4: 1 and I.2z would put the four atoms on all eight positions once, but the cluster has
+	// none of the operations left out, so the density would not be that of the crystal
+	TEST(CellMathIoTests, GrownI4barWithoutAClusterOperationKeepsAll)
 	{
 		const std::filesystem::path p = write_text("i4bar_open.cif",
 			"data_t\n_cell_length_a 10.0\n_cell_length_b 10.0\n_cell_length_c 11.0\n"
@@ -569,9 +602,9 @@ namespace NoSpherA2UnitTests
 			make_xyz(cl, "c_4bar", 6, 0.2, -0.1, -0.3), make_xyz(cl, "c_i4bar", 6, 0.7, 0.4, 0.2) };
 		const ivec applied = grow_and_project(cl, asym, xyz);
 		ASSERT_EQ(asym.size(), 4u);
-		EXPECT_EQ(applied, (ivec{ 1, 2, 3, 4, 6, 7 }));
+		EXPECT_TRUE(applied.empty());
 		for (int a = 0; a < 4; a++)
-			EXPECT_NEAR(asym[a].sym_fact, 1.0, 1e-12);
+			EXPECT_NEAR(asym[a].sym_fact, 0.25, 1e-12);
 		EXPECT_LT(cell_coverage_error(sym0, trans0, cl, asym), 1e-12);
 	}
 

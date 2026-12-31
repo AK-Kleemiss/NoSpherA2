@@ -282,7 +282,13 @@ static dMatrix2 spin_summed(const dusk::Wavefunction& w) {
 	return half_density(w);
 }
 
-void XCW_wrapper::evaluate_cryst_crit(const dMatrix2& dm_eff, const bool incremental) {
+void XCW_wrapper::evaluate_cryst_crit(const dMatrix2& dm, const bool incremental) {
+	dMatrix2 averaged;
+	if (cluster_.order() > 1) {
+		averaged = dm;
+		cluster_.average(averaged);
+	}
+	const dMatrix2& dm_eff = cluster_.order() > 1 ? averaged : dm;
 	//density-following shares refit at this evaluation only when NOSPHERA2_XCW_WEIGHT_UPDATE asks for it
 	sf.XG.refresh = sf.XG.ws && lambda_ != 0.0 && (weight_every_ > 0 ? weight_count_ % weight_every_ == 0 : weight_every_ == 0 && weight_count_ == 0);
 	weight_count_++;
@@ -316,10 +322,16 @@ void XCW_wrapper::perturbation_matrix(dMatrix2& perturb, const bool unrestricted
 	const char* pt = tuning("NOSPHERA2_XCW_GRID_PTOL");
 	const double ptol = pt && incremental && lambda != 0.0 ? std::atof(pt) / std::abs(lambda) : 0.0;
 	sf.perturbation(perturb, unrestricted, writer.log, ptol);
+	if (cluster_.order() > 1) cluster_.average(perturb);
 }
 
 dMatrix2 XCW_wrapper::perturbation_matrix_response(const dMatrix2& dD_eff, const double lambda) {
-	return sf.perturbation_response(dD_eff, lambda);
+	if (cluster_.order() < 2) return sf.perturbation_response(dD_eff, lambda);
+	dMatrix2 dD = dD_eff;
+	cluster_.average(dD);
+	dMatrix2 P = sf.perturbation_response(dD, lambda);
+	cluster_.average(P);
+	return P;
 }
 
 fit_quality XCW_wrapper::cryst_crit() const {
@@ -460,6 +472,7 @@ void XCW_wrapper::write_step_results(const dusk::Wavefunction& wfn, const double
 	sf_wave_vec.push_back(wfn_from_dusk(r, dusk_->in, occupations));
 	const _time_point fwd_t0 = get_time();
 	dMatrix2 D_total = half_density(wfn, occupations);
+	if (cluster_.order() > 1) cluster_.average(D_total);
 	//the scattering factor table of the converged density: by the tsc route at the first step, from the grid after it
 	const itsc_block result = sf.result_table(D_total, sf_wave_vec, writer.log, weight_every_ > 0 && lambda != 0.0);
 	//the atomic charges of density-following shares, from the partitioned rho of the table
@@ -561,6 +574,10 @@ bite::Basis XCW_wrapper::setup_system() {
 		o.jk = dusk::JKMethod::RI;
 	}
 	const bite::Basis ao = dusk_bite_basis(in);
+	if (xs.cluster_symmetry && xs.grown) {
+		cluster_ = cluster_symmetry(sf.full_cell, in, ao);
+		writer.log << "Cluster symmetry: " << cluster_.order() << " space-group operations map the cluster onto itself:" << cluster_.operations << std::endl;
+	}
 	std::string hessian_df = xs.hessian_df_basis_name;
 	if (hessian_df.empty() && xs.df_basis_name.empty() && eri.empty()) {
 		bite::ExecOptions e;
@@ -579,6 +596,7 @@ bite::Basis XCW_wrapper::setup_system() {
 	if (!eri.empty()) writer.log << "; integral file " << o.eri_file << (xs.df_basis_name.empty() ? "" : " (unused: df_basis fits them)");
 	writer.log << std::endl;
 	dusk_ = std::make_unique<dusk_solver>(std::move(in), writer, static_cast<SCF_coupling&>(*this));
+	if (cluster_.order() > 1) dusk_->hold_symmetry(&cluster_);
 	//GPU: J and K from the integrals the device holds when there is one; -tune NOSPHERA2_XCW_GPU_JK=0 keeps dusk's builder
 	const char* gpu_jk = tuning("NOSPHERA2_XCW_GPU_JK");
 	dusk_->use_device_jk(ao, opt->use_gpu && opt->gpu_itensor && !(gpu_jk && std::string(gpu_jk) == "0"), !opt->no_date);
@@ -596,6 +614,10 @@ void XCW_wrapper::report_lambda(const double lambda, const dusk::Wavefunction& w
 		sf.XG.refresh = false;
 		sf.eval_scale();
 		sf.calc_criteria();
+	}
+	if (cluster_.order() > 1) {
+		dMatrix2 D = spin_summed(wfn);
+		writer.log << "Cluster symmetry: largest element of D - its average " << std::scientific << std::setprecision(2) << 2.0 * cluster_.average(D) << std::defaultfloat << std::endl;
 	}
 	if (opt->xcw_settings.xcw_gaussian_halt)
 		evaluate_gaussian_halting(lambda);

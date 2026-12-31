@@ -293,6 +293,51 @@ TEST(DuskBackendTests, IntegralCostTableNamesTheRouteOfTheRun)
 	EXPECT_TRUE(hidden.empty()) << hidden;
 }
 
+//Ethylene on the inversion centre of its P-1 cell: the overlap is invariant, a singlet whose spins sit on opposite halves is
+//kept by the inversion with alpha and beta swapped and lost without, and orbitals held to it end at the free solution
+TEST(DuskBackendTests, ClusterSymmetryKeepsOrSwapsTheSpins)
+{
+	const std::filesystem::path dir = nos_test_repo_root() / "tests" / "xcw_chemspace" / "cases" / "031_centro_00";
+	std::ostringstream quiet;
+	const cell c(dir / "model.cif", quiet, false, true);
+	molecule ethylene{ {}, {}, 1 };
+	std::ifstream f(dir / "grown.xyz");
+	int n = 0;
+	std::string line, element;
+	f >> n;
+	d3 p;
+	while (f >> element >> p[0] >> p[1] >> p[2]) ethylene.Z.push_back(element == "C" ? 6 : 1), ethylene.pos.push_back(p);
+	ASSERT_EQ(static_cast<int>(ethylene.Z.size()), n);
+	dusk::Input in = input(ethylene, "def2-SVP");
+	const bite::Basis ao = dusk_bite_basis(in);
+	cluster_symmetry cluster(c, in, ao);
+	ASSERT_EQ(cluster.order(), 2);
+	const int nbf = static_cast<int>(ao.nbf());
+	dMatrix2 S(nbf, nbf);
+	const std::vector<double> overlap = bite::overlap(ao);
+	std::copy(overlap.begin(), overlap.end(), S.data());
+	EXPECT_LT(cluster.average(S), 1e-6);
+	//u odd under the inversion: what one spin has more of on one half
+	dMatrix2 u(nbf, nbf);
+	for (int i = 0; i < nbf; i++)
+		for (int j = 0; j < nbf; j++) u(i, j) = 0.1 * std::sin(1.0 + i + j) * S(i, j);
+	dMatrix2 even = u;
+	cluster.average(even);
+	std::vector<dusk::Matrix> F{ to_dusk(S), to_dusk(S) };
+	for (int i = 0; i < nbf; i++)
+		for (int j = 0; j < nbf; j++) F[0](i, j) += u(i, j) - even(i, j), F[1](i, j) -= u(i, j) - even(i, j);
+	std::vector<dusk::Matrix> kept = F, swapped = F;
+	EXPECT_GT(cluster.project(kept), 1e-3);
+	cluster.may_swap = true;
+	EXPECT_LT(cluster.project(swapped), 1e-6);
+	EXPECT_EQ(cluster.swap, (ivec{ 0, 1 }));
+	//the SCF held to the inversion ends where the free one does
+	const double free = dusk::make_scf(in).run().energy;
+	dusk::SCF scf = dusk::make_scf(in);
+	scf.set_fock_projector([&](std::vector<dusk::Matrix>& M) { cluster.project(M); });
+	EXPECT_NEAR(scf.run().energy, free, 1e-7);
+}
+
 //A lambda scan through dusk_solver: the criterion evaluated incrementally in DIIS iterations and in full in second-order
 //steps and the confirmation; the criterion falls as lambda grows
 TEST(DuskBackendTests, LambdaScanThroughTheXcwTerm)
