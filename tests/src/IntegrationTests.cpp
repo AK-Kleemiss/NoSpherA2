@@ -19,6 +19,7 @@ static const std::regex kEqcConverge(R"(, \d+ iterations to re-converge$)");
 static const std::regex kEqcMode(R"((; SCF iterations parent )\d.*$)");
 static const std::regex kEqcRow(R"(\d+(\s+\S+\s+(?:ORCA gbw, re-converged in DUSK|DUSK \S+, seeded)))");
 static const std::regex kResiduals(R"((E?MBIS (?:NOT )?converged .*with ).*?( and L:))");
+static const std::regex kFitQuality(R"((candidate fit: degree=\d+ )RSS=\S+( R\^2=\S+) AIC=[^ ]+)");
 static const std::regex kFieldCount(R"(^(Quadrature points sent along the field: )\d+)");
 
 static std::vector<std::string> read_lines_stripped(const std::filesystem::path& path)
@@ -49,6 +50,9 @@ static std::vector<std::string> read_lines_stripped(const std::filesystem::path&
 		line = std::regex_replace(line, kSweepCount, "$1 after <n> iterations");
 		// the residuals of its last sweep as well; the objective L stays
 		line = std::regex_replace(line, kResiduals, "$1<residuals>$2");
+		// residual sum of the curve fit to chi2(lambda) and its logarithm magnify the last digits of chi2,
+		// which differ between compilers; R^2, the degree chosen and lambda* stay
+		line = std::regex_replace(line, kFitQuality, "$1RSS=<rss>$2 AIC=<aic>");
 		// the same for the SCF iterations in an EQC log (16 or 17 for a water fragment, by processor)
 		line = std::regex_replace(line, kEqcConverge, ", <n> iterations to re-converge");
 		line = std::regex_replace(line, kEqcMode, "$1<n>");

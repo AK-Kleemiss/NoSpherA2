@@ -800,8 +800,6 @@ no_date = ""
 directory = "P1_test"
 good = "P1_test_XCW_full.good"
 full = true
-# residual sums of the curve fits to chi2(lambda) differ by up to 2e-4 between processors
-rtol = 5e-4
 
 [P1_test_XCW_full.args]
 do_XCW = ""
