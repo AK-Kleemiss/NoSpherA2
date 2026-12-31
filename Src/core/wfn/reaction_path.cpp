@@ -199,11 +199,17 @@ dusk::Molecule run_reaction_task(const reaction_task& t, const dusk::Input& in, 
 	if (in.options.threads > 0) omp_set_num_threads(in.options.threads);
 	if (po.workers > 1) one.options.threads = 0, one.options.memory_mb /= po.workers;
 	const double begin = omp_get_wtime();
-	const dusk::PathResult r = t.task == "path" ? dusk::find_path_scf(mol, *end, make, po, add)
+	dusk::PathResult r = t.task == "path" ? dusk::find_path_scf(mol, *end, make, po, add)
 		: t.task == "explore" ? dusk::explore_scf(mol, end, make, t.explore, po, add)
 		: dusk::find_saddles_scf(mol, make, t.explore.ways, po, add);
 	const double seconds = omp_get_wtime() - begin;
 	omp_set_num_threads(threads);
+	//DUSK decides on connected before its refinement, which may leave nothing of the selection
+	if (t.task == "ts" && r.connected && r.selection.empty()) {
+		const std::string found = "transition state found";
+		r.connected = false;
+		r.message = "every transition state found is trivial or above ts_max_barrier after the refinement" + (r.message.starts_with(found) ? r.message.substr(found.size()) : "; " + r.message);
+	}
 	err_checkf(!r.minima.empty() || !r.saddles.empty(), "-occ: task = \"" + t.task + "\": " + r.message, log);
 	dusk::write_path_files(stem.string(), r, { t.task, in.options.method, basis, seconds });
 	constexpr double kcal = constants::kcal_mol_per_hartree;

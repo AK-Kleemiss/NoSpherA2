@@ -525,6 +525,19 @@ TEST(OccTaskTests, PathStartTakesSymbolsInAnyCase)
 	std::filesystem::remove_all(tmp_dir());
 }
 
+//HCN in PBE/STO-3G: the barrier (65.6 kcal/mol) is above ts_max_barrier, but within what the search on the coarse grid keeps for the refinement to
+//decide. A run whose only transition state is dropped there is no success
+TEST(OccTaskDeathTest, TransitionStateDroppedInTheRefinement)
+{
+	const std::filesystem::path f = toml("dropped", "pbe", "sto-3g", "task = \"ts\"\nts_max_barrier = 65\npath_workers = 4\npath_frequencies = false\n", structure("hcn.xyz", hcn));
+	EXPECT_EXIT(wavefunction_from_toml(f, 0, tmp_dir() / "dropped_scf.log", std::cerr), ::testing::ExitedWithCode(ERROR_CHECK_EXIT_CODE), "above ts_max_barrier after the refinement; what was found is in");
+	const std::string j = whole_json(tmp_dir() / "dropped.path.json");
+	EXPECT_NE(j.find("\"connected\": false"), std::string::npos) << j;
+	EXPECT_NE(j.find("\"selection\": []"), std::string::npos) << j;
+	EXPECT_EQ(j.find("\"transition_states\": []"), std::string::npos) << j;
+	std::filesystem::remove_all(tmp_dir());
+}
+
 //Every combination the new keys cannot run stops before the SCF with a message naming why
 TEST(OccTaskDeathTest, RefusedCombinations)
 {
