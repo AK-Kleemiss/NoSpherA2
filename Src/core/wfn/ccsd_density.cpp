@@ -217,7 +217,8 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 	err_checkf(opt_steps > 0 && freq_T > 0, "-occ: opt_max_steps and freq_temperature must be positive", log);
 	const std::string disp = to_lower(take("scf.dispersion", "none")), solvent = take("scf.solvent", ""), solvent_model = to_lower(take("scf.solvent_model", solvent.empty() ? "" : "cpcm")),
 		rel = to_lower(take("scf.relativistic", "none")), jk = to_lower(take("scf.jk", "auto"));
-	const bool use_d3 = disp == "d3bj" || disp == "d3zero", cosx = jk == "cosx", cosx_grid_given = keys.count("scf.cosx_grid");
+	//COSX unless asked otherwise: the energy run of an SCF with a df-basis (its J by RI-J); without one the integrals stay exact
+	const bool use_d3 = disp == "d3bj" || disp == "d3zero", cosx = jk == "cosx" || (jk == "auto" && task == "energy" && !df.empty() && !corr && !ci && !td), cosx_grid_given = keys.count("scf.cosx_grid");
 	const int cosx_grid = integer("scf.cosx_grid", task == "energy" ? "1" : "2");
 	err_checkf(use_d3 || disp == "none" || disp == "d4", "-occ: dispersion must be none, d3bj, d3zero or d4", log);
 	err_checkf(disp == "none" || !((corr && !dh) || ci || td), "-occ: dispersion is a correction to an SCF energy (HF, a functional or a double hybrid); method = \"" + method + "\" takes none", log);
@@ -232,7 +233,9 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 	err_checkf(solvent.empty() || !(corr || ci), "-occ: solvent: DUSK's correlated and CI densities do not carry the reaction field; method = \"" + method + "\" runs without it", log);
 	err_checkf(rel == "none" || rel == "x2c", "-occ: relativistic must be none or x2c", log);
 	err_checkf(rel == "none" || !freq || freq_method != "analytic", "-occ: relativistic = \"x2c\" has no analytic Hessian in DUSK; freq_method = \"fd\" or \"auto\"", log);
-	err_checkf(jk == "auto" || cosx, "-occ: jk must be auto or cosx", log);
+	err_checkf(jk == "auto" || jk == "cosx" || jk == "ri" || jk == "exact", "-occ: jk must be auto, cosx, ri or exact", log);
+	err_checkf(jk != "ri" || !df.empty(), "-occ: jk = \"ri\" needs a df-basis (e.g. def2-universal-jkfit)", log);
+	err_checkf(jk != "ri" || !(corr || ci), "-occ: jk = \"ri\" fits the integrals of an SCF; method = \"" + method + "\" needs exact ones", log);
 	err_checkf(!cosx || !(corr || ci || td), "-occ: jk = \"cosx\" is semi-numerical exchange for the SCF of HF and hybrid functionals; method = \"" + method + "\" needs exact exchange", log);
 	err_checkf(!cosx_grid_given || cosx, "-occ: cosx_grid needs jk = \"cosx\"", log);
 	err_checkf(cosx_grid >= 1 && cosx_grid <= 5, "-occ: cosx_grid must be 1..5", log);
@@ -288,7 +291,7 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 		if (memory_mb > 0) in.options.memory_mb = memory_mb;
 		if (ci && ci_memory > 0) in.options.memory_mb = ci_memory;
 		in.options.verbosity = 0;
-		if (!df.empty() && !corr && !ci) {
+		if (!df.empty() && !corr && !ci && jk != "exact") {
 			in.aux_basis = dusk_basis(*BasisSetLibrary::get_basis_set(df), Z);
 			in.options.jk = dusk::JKMethod::RI;
 		}
@@ -312,6 +315,13 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 			in.options.cosx_grid_level = cosx_grid;
 			extra += ", cosx grid " + std::to_string(cosx_grid) + (in.options.cosx_overlap_fit ? "" : " without overlap fit") + (in.options.jk == dusk::JKMethod::RI ? ", RI-J with " + df : "");
 			in.options.jk = dusk::JKMethod::COSX;
+		}
+		//early iterations with K in single precision and Vxc on the coarsest grid; the last ones, and so the density, are those of the full settings
+		if (task == "energy" && !corr && !ci && !td) {
+			in.options.ri_mixed_precision = true;
+			in.options.ri_occ_k_from = 1000;
+			in.options.xc_coarse_level = 1;
+			in.options.xc_grid_final = 1e-5;
 		}
 		//parameters of the functional (DUSK knows the D3 and D4 sets of HF too); an unknown one stops here, before the SCF
 		dusk::D3Parameters d3p;
@@ -400,6 +410,13 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 				out << "DIIS alone did not converge, again with second-order steps\n";
 				scf.set_guess(w);
 			}
+		}
+		//CI and correlation start from the solution DIIS finds: quasi-Newton steps may leave it for a lower one of broken symmetry (stretched N2)
+		if (ci || (corr && !dh)) {
+			const dusk::Options safe = scf.options();
+			scf.options().second_order = dusk::SecondOrder::Off;
+			r = scf.run();
+			scf.options() = safe;
 		}
 		if (!r.converged) r = scf.run();
 		out << (r.converged ? "converged" : "NOT converged") << " in " << r.iterations << " iterations, E = " << std::fixed << std::setprecision(10) << r.energy << std::endl;
