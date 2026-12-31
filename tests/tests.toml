@@ -758,7 +758,7 @@ rgbi = ""
 # P1_subset.hkl is every 8th reflection of P1_test.hkl (402 of 3215), the same subset
 # XcwScfTests builds, and the five non-full cases below run on it: the Hartree-Fock energy at
 # lambda 0 is unchanged, the GooFs and the lambda trajectory are those of the subset. The
-# RUN_FULL_TEST scans keep the full hkl - their goldens record the halting criterion on the
+# *_full scans keep the full hkl - their goldens record the halting criterion on the
 # real data set. The goldens carry the -all_charges default, so the TFVC pass in each tscb
 # creation is part of them.
 # P1_test_XCW saves the stored two-electron integrals to p1_eri.bin (save_eri); the other subset
@@ -782,8 +782,7 @@ XCW_settings = "test_settings_save.txt"
 no_date = ""
 
 # Longer lambda scan exercising the Gaussian halting criterion over a real
-# trajectory. Slow (several minutes); only run with RUN_FULL_TEST=1, see
-# tests/src/IntegrationTests.cpp.
+# trajectory. Some seconds on 16 threads.
 
 [P1_test_XCW_full]
 directory = "P1_test"
@@ -1382,6 +1381,8 @@ laplacian_bond_paths = "epoxide.gbw"
 [convert_to_47_orca7]
 directory = "epoxide_gbw_orca7/NBO"
 actual = "epoxide.47"
+# overlap elements that are zero by symmetry print as some 1e-17
+atol = 1e-12
 
 [convert_to_47_orca7.args]
 convert_to_47 = "epoxide.gbw"

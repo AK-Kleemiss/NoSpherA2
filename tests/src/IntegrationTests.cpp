@@ -18,6 +18,7 @@ static const std::regex kSweepCount(R"(^(E?MBIS (?:NOT )?converged) after \d+ it
 static const std::regex kEqcConverge(R"(, \d+ iterations to re-converge$)");
 static const std::regex kEqcMode(R"((; SCF iterations parent )\d.*$)");
 static const std::regex kEqcRow(R"(\d+(\s+\S+\s+(?:ORCA gbw, re-converged in DUSK|DUSK \S+, seeded)))");
+static const std::regex kResiduals(R"((E?MBIS (?:NOT )?converged .*with ).*?( and L:))");
 static const std::regex kFieldCount(R"(^(Quadrature points sent along the field: )\d+)");
 
 static std::vector<std::string> read_lines_stripped(const std::filesystem::path& path)
@@ -46,6 +47,8 @@ static std::vector<std::string> read_lines_stripped(const std::filesystem::path&
 		// "MBIS converged after 64 iterations ...": the sweep count of the SQUAREM fixed point
 		// moves with the thread count (reduction order) while the charges agree, so only it is masked.
 		line = std::regex_replace(line, kSweepCount, "$1 after <n> iterations");
+		// the residuals of its last sweep as well; the objective L stays
+		line = std::regex_replace(line, kResiduals, "$1<residuals>$2");
 		// the same for the SCF iterations in an EQC log (16 or 17 for a water fragment, by processor)
 		line = std::regex_replace(line, kEqcConverge, ", <n> iterations to re-converge");
 		line = std::regex_replace(line, kEqcMode, "$1<n>");
@@ -574,9 +577,7 @@ static void ensure_p1_eri()
 // (tests/P1_test/XCW_plan.md) gets exercised against a real trajectory
 // instead of two points; A^2 still falls at 0.05 in the F-weighted cases, so
 // those extend themselves to twelve steps. Tens of seconds per case (a fresh
-// SCF plus warm-started XCW steps), so they only run when RUN_FULL_TEST is
-// set, matching the python harness's convention documented in
-// UNIT_TESTS_STATUS.md.
+// SCF plus warm-started XCW steps): some seconds each on 16 threads.
 // GPU variants run whenever the runtime finds a device, not behind an environment variable, so a path is never left untested.
 static bool gpu_device_present()
 {
@@ -629,9 +630,6 @@ TEST(TomlIntegrationTests, P1_test_XCW_gpu)
 
 TEST(TomlIntegrationTests, P1_test_XCW_full)
 {
-	if (const char* env = std::getenv("RUN_FULL_TEST"); !env || std::string(env) == "0" || std::string(env) == "false") {
-		GTEST_SKIP() << "Set RUN_FULL_TEST=1 to run the full P1 XCW lambda scan (several minutes)";
-	}
 	const UT_Result result = run_inprocess_test(get_repo_root(), "P1_test_XCW_full");
 	EXPECT_TRUE(result.success) << result.message;
 }
@@ -646,12 +644,9 @@ TEST(TomlIntegrationTests, P1_test_XCW_h2)
 	EXPECT_TRUE(result.success) << result.message;
 }
 
-// `weighted` variant of P1_test_XCW_full. Slow, same RUN_FULL_TEST gating as P1_test_XCW_full.
+// `weighted` variant of P1_test_XCW_full.
 TEST(TomlIntegrationTests, P1_test_XCW_h2_full)
 {
-	if (const char* env = std::getenv("RUN_FULL_TEST"); !env || std::string(env) == "0" || std::string(env) == "false") {
-		GTEST_SKIP() << "Set RUN_FULL_TEST=1 to run the full P1 XCW H2-weighted lambda scan (several minutes)";
-	}
 	const UT_Result result = run_inprocess_test(get_repo_root(), "P1_test_XCW_h2_full");
 	EXPECT_TRUE(result.success) << result.message;
 }
@@ -696,9 +691,6 @@ TEST(TomlIntegrationTests, ci_xcw_h2_excited)
 
 TEST(TomlIntegrationTests, P1_F2_test_XCW_full)
 {
-	if (const char* env = std::getenv("RUN_FULL_TEST"); !env || std::string(env) == "0" || std::string(env) == "false") {
-		GTEST_SKIP() << "Set RUN_FULL_TEST=1 to run the full P1 XCW lambda scan (several minutes)";
-	}
 	const UT_Result result = run_inprocess_test(get_repo_root(), "P1_F2_test_XCW_full");
 	EXPECT_TRUE(result.success) << result.message;
 }
@@ -712,9 +704,6 @@ TEST(TomlIntegrationTests, P1_F2_test_XCW_h2)
 
 TEST(TomlIntegrationTests, P1_F2_test_XCW_h2_full)
 {
-	if (const char* env = std::getenv("RUN_FULL_TEST"); !env || std::string(env) == "0" || std::string(env) == "false") {
-		GTEST_SKIP() << "Set RUN_FULL_TEST=1 to run the full P1 XCW H2-weighted lambda scan (several minutes)";
-	}
 	const UT_Result result = run_inprocess_test(get_repo_root(), "P1_F2_test_XCW_h2_full");
 	EXPECT_TRUE(result.success) << result.message;
 }

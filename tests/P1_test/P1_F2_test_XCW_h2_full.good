@@ -19,22 +19,23 @@ XCW orbital basis set: sto-3g-basis
 Screened out 1802 unique pairs of mu, nu (33.64%) 
 GridManager: Setting up prototype grids for atom types...
 GridManager: Generating integration grids for atoms...
-GridManager: Generated total of 80442 grid points.
-Total number of grid points after pruning: 80442
+GridManager: Generated total of 99070 grid points.
+GridManager: Grid pruned from 99070 to 96629 points (98%)
+Total number of grid points after pruning: 96629
 AO values calculated for all grids.
-XCW grid transform: Fourier-Bessel, L 12, 193 table nodes, 6 prototypes
+XCW grid transform: Fourier-Bessel, L 15, 276 table nodes, 6 prototypes
 More detailed output in SCF.log file...
 XCW: fitting against the 1/|H|^2-weighted residual self-energy criterion Criterion below is the square of this weighted quantity, not the classical GooF^2.
 ____________________________________________________________________________________________________________________________
  Lambda		Criterion	GooF(F2)	R1(gt)		Total Energy		Perturbation	Target quantity		Crit(all)	R1(all)		wR2		wR2(all)		A^2 (halt)
 									(%)			(Eh)				(a. u.)			(a. u.)
 ____________________________________________________________________________________________________________________________
- 0.00000	104.0754		4.9840		0.02503		-1961.925585145		0.000			-1961.925585145		101.7222		0.02557		0.05274		0.05277		195.2364
- 0.01000	37.7794		3.7635		0.02379		-1961.756439390		0.378			-1961.378645084		36.9314		0.02433		0.03983		0.03986		124.0315
- 0.02000	29.8781		3.5431		0.02349		-1961.644952711		0.598			-1961.047390405		29.2092		0.02402		0.03750		0.03753		126.1818
+ 0.00000	104.2785		4.9882		0.02504		-1961.925589591		0.000			-1961.925589591		101.9207		0.02558		0.05279		0.05281		195.4735
+ 0.01000	37.8267		3.7656		0.02380		-1961.756032098		0.378			-1961.377765234		36.9776		0.02433		0.03985		0.03988		124.4346
+ 0.02000	29.9050		3.5445		0.02350		-1961.644256906		0.598			-1961.046157256		29.2354		0.02403		0.03751		0.03754		126.6090
 ____________________________________________________________________________
-Recommended halting lambda* = 0.01000 (A^2=124.0315) -- WARNING: binned <z^2> trend test flagged at this lambda; residuals may be spatially correlated, inspect before trusting lambda*.
+Recommended halting lambda* = 0.01000 (A^2=124.4346) -- WARNING: binned <z^2> trend test flagged at this lambda; residuals may be spatially correlated, inspect before trusting lambda*.
   candidate fit: degree=2 -- not enough points yet (need >= degree+3 evaluated lambda steps)
   candidate fit: degree=4 -- not enough points yet (need >= degree+3 evaluated lambda steps)
-XCW final model: lambda 0.02000 R1 0.02349 wR2 0.03750 R1(all) 0.02402 wR2(all) 0.03753 GooF 3.5431 scale 5.224048 weight sigma
+XCW final model: lambda 0.02000 R1 0.02350 wR2 0.03751 R1(all) 0.02403 wR2(all) 0.03754 GooF 3.5445 scale 5.224095 weight sigma
 Finished XCW fitting procedure.
