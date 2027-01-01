@@ -16,6 +16,7 @@ struct IAOBasis {
 	dMatrix2 Cocc;           //(AO, k) the columns of C named by mos
 	dMatrix2 A;              //(AO, IAO), A^T S A = 1
 	dMatrix2 B;              //(IAO, k) = A^T S Cocc, orthonormal columns
+	dMatrix2 Bw;             //(IAO, k) the same over occupancy-weighted IAOs, for the charges only
 	bvec flip;               //AOs whose sign is opposite to BITE's
 };
 

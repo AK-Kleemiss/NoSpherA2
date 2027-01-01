@@ -103,6 +103,9 @@ CobiResult cobi_matrices(const WFN &wavy, const CobiBasis basis)
 			}
 		}
 	}
+	r.charge.assign(ncen, 0.0);
+	for (int a = 0; a < ncen; a++) r.charge[a] = wavy.get_atom_charge(a) - wavy.get_atom_ECP_electrons(a);
+	if (r.basis == CobiBasis::IAO) r.charge_w = r.charge;
 	const bool energies = eli_family::noon_summary(wavy).idempotent;
 	for (int s = 0; s < ns; s++) {
 		ivec mos;
@@ -111,6 +114,8 @@ CobiResult cobi_matrices(const WFN &wavy, const CobiBasis basis)
 			const IAOBasis iao = intrinsic_atomic_orbitals(wavy, s);
 			S = iao.S, T = iao.A, Cao = iao.C;
 			r.atom = iao.iao_atom, r.l = iao.iao_l;
+			for (int m = 0; m < nrows(iao.Bw); m++)
+				for (int k = 0; k < ncols(iao.Bw); k++) r.charge_w[r.atom[m]] -= r.weight * iao.Bw(m, k) * iao.Bw(m, k);
 			for (int i = 0; i < wavy.get_nmo(); i++)
 				if (wavy.get_MO_op(i) == s) mos.push_back(i);
 		}
@@ -146,8 +151,6 @@ CobiResult cobi_matrices(const WFN &wavy, const CobiBasis basis)
 		if (max_abs(add(mm(C, C, false, true), identity(nf), -1.0)) < 1e-6) r.H.push_back(mm(Ce, C, false, true));
 	}
 	if (static_cast<int>(r.H.size()) < ns) r.H.clear();
-	r.charge.assign(ncen, 0.0);
-	for (int a = 0; a < ncen; a++) r.charge[a] = wavy.get_atom_charge(a) - wavy.get_atom_ECP_electrons(a);
 	for (int s = 0; s < ns; s++)
 		for (int m = 0; m < static_cast<int>(r.atom.size()); m++) r.charge[r.atom[m]] -= r.weight * r.P[s](m, m);
 	return r;
@@ -229,11 +232,14 @@ void cobi_report(const WFN &wavy, const CobiOptions &opt, const std::filesystem:
 			for (int s = 0; s < ns; s++) norm(s * ncen + a, b) = std::sqrt(frob2(pair_block(r.P[s], functions_of(r, a), functions_of(r, b))));
 			for (int s = 0; s < ns; s++) pair(a, b) += 2.0 * r.weight * std::pow(norm(s * ncen + a, b), 2);
 		}
-	out << "\nAtom        charge   sum of ICOBI\n" << fixed << setprecision(4);
+	if (!r.charge_w.empty()) out << "  weighted charge: d and f shells count by their occupation, for d0 metals and lanthanides\n";
+	out << "\nAtom        charge   sum of ICOBI" << (r.charge_w.empty() ? "" : "   weighted charge") << "\n" << fixed << setprecision(4);
 	for (int a = 0; a < ncen; a++) {
 		double v = 0.0;
 		for (int b = 0; b < ncen; b++) v += pair(a, b);
-		out << "  " << left << setw(6) << label(wavy, a) << right << setw(10) << r.charge[a] << setw(15) << v << "\n";
+		out << "  " << left << setw(6) << label(wavy, a) << right << setw(10) << r.charge[a] << setw(15) << v;
+		if (!r.charge_w.empty()) out << setw(18) << r.charge_w[a];
+		out << "\n";
 	}
 	ivec2 shown;
 	out << "\nTwo-centre indices >= 0.05: ICOBI (bond order)" << (r.H.empty() ? "" : ", ICOHP (eV, negative = bonding; every pair once and both spins added, as LOBSTER lists a run without spin)") << ", and the ICOBI between shells of angular momentum l-l' (>= 0.02)\n"
