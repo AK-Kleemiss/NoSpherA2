@@ -228,7 +228,7 @@ that both spread over both basins.
   as the bond to its nearest bonded atom, `C1-H2 bond`.
 * The orbital columns need a closed-shell wavefunction with occupations 0 or 2. An open shell prints the
   QTAIM column only, and each skipped column says why.
-* The IBO columns need ORCA orbital phases and every element in the MINAO reference basis (it has no U, for example);
+* The IBO columns need a `.gbw`, spherical `.molden` or `-occ` and every element in the MINAO reference basis (it has no U, for example);
   the NLMO column a spherical basis on every atom. `-eli_only` skips the QTAIM column. Boys orbitals of a
   symmetric molecule (HgI<sub>2</sub>, Ni(CO)<sub>4</sub>) may not converge; their column is then skipped.
 * With ECPs the core electrons are in the ELI-D core populations but in no column's contributors.

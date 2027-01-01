@@ -1,9 +1,9 @@
 #include "pch.h"
 #include "ibo.h"
+#include "iao.h"
 #include "wfn_class.h"
 #include "integration_params.h"
 #include "gto_integrals.h"
-#include "basis_set.h"
 #include "constants.h"
 #include "citations.h"
 #include "dense_la.h"
@@ -12,14 +12,6 @@ using namespace la;
 
 namespace
 {
-	dMatrix2 inverse_sqrt(const dMatrix2 &M)
-	{
-		vec w;
-		dMatrix2 V;
-		sym_eig(M, w, V);
-		return sym_function(w, V, [](const double x) { return 1.0 / std::sqrt(x); });
-	}
-
 	//Givens rotation of columns i and j: (i, j) <- (c i + s j, -s i + c j)
 	void rotate_cols(dMatrix2 &M, const int i, const int j, const double c, const double s)
 	{
@@ -28,16 +20,6 @@ namespace
 			M(r, i) = c * mi + s * mj;
 			M(r, j) = -s * mi + c * mj;
 		}
-	}
-
-	//atom of every spherical function of an Int_Params basis, libcint order
-	ivec function_atoms(const Int_Params &p)
-	{
-		const ivec bas = p.get_bas();
-		ivec at;
-		for (int s = 0; s < static_cast<int>(p.get_nbas()); s++)
-			at.insert(at.end(), static_cast<size_t>(2 * bas[8 * s + 1] + 1) * bas[8 * s + 3], bas[8 * s]);
-		return at;
 	}
 
 	//Electrons in the closed shells under the valence of element Z: the noble-gas core plus filled d/f shells
@@ -67,103 +49,15 @@ IBOResult intrinsic_bond_orbitals(const WFN &wavy, const bool boys)
 {
 	err_checkf(!wavy.get_is_unrestricted(), "IBO: only closed-shell (RHF/RKS) wavefunctions are supported; this one is unrestricted. "
 				"Localise alpha and beta separately in the program that wrote it.", std::cout);
-	err_checkf(origin_has_orca_pure_phases(wavy.get_origin()), "IBO needs the contracted spherical basis and its MO coefficients: "
-				"read a .gbw or a .molden (spherical), not a .wfn/.wfx/.fchk.", std::cout);
+	const std::string refusal = iao_refusal(wavy);
+	err_checkf(refusal.empty(), "IBO: " + refusal, std::cout);
+	const IAOBasis iao_basis = intrinsic_atomic_orbitals(wavy);
 	IBOResult r;
-	for (int i = 0; i < wavy.get_nmo(); i++) {
-		const double occ = wavy.get_MO_occ(i);
-		if (occ < 1e-6) continue;
-		err_checkf(std::abs(occ - 2.0) < 1e-6, "IBO: MO " + std::to_string(i + 1) + " has occupation " + std::to_string(occ) +
-					"; only closed-shell wavefunctions with occupations 0 or 2 are supported.", std::cout);
-		r.mos.push_back(i);
-	}
-	const int nocc = static_cast<int>(r.mos.size()), ncen = wavy.get_ncen();
-	err_checkf(nocc > 0, "IBO: no occupied orbitals", std::cout);
-	//molecular basis + MINAO, one combined overlap: S1, S12 and S2 are its blocks
-	WFN minao(e_origin::NOT_YET_DEFINED);
-	minao.set_atoms(wavy.get_atoms());
-	minao.set_ncen(ncen);
-	minao.delete_basis_set();
-	const std::shared_ptr<BasisSet> mb = BasisSetLibrary::get_basis_set("minao");
-	for (int a = 0; a < ncen; a++)
-		err_checkf(mb->has_element(wavy.get_atom_charge(a)), std::string("IBO: the MINAO reference basis has no ") +
-					constants::atnr2letter(wavy.get_atom_charge(a)) + " (it lacks K, Rb, Sr, Cs, Ba, the lanthanides and Z > 86)", std::cout);
-	load_basis_into_WFN(minao, mb);
-	Int_Params pw(wavy), pm(minao);
-	Int_Params pc(pw, pm);
-	vec flat;
-	compute2C(Int2C::Overlap_SPH, pc, flat);
-	const int n1 = static_cast<int>(pw.get_nao()), n2 = static_cast<int>(pm.get_nao()), n = n1 + n2;
-	err_checkf(flat.size() == static_cast<size_t>(n) * n,"IBO: combined overlap has the wrong size", std::cout);
-	const ivec ao_atom = function_atoms(pw), iao_atom = function_atoms(pm);
-	err_checkf(static_cast<int>(ao_atom.size()) == n1 && static_cast<int>(iao_atom.size()) == n2, "IBO: shell layout does not match the AO count", std::cout);
-	//ORCA phases on the molecular rows only, as ao_overlap does it
-	bvec flip(n, false);
-	const ivec bas = pw.get_bas();
-	for (int s = 0, k = 0; s < static_cast<int>(pw.get_nbas()); s++)
-		for (int m = -bas[8 * s + 1]; m <= bas[8 * s + 1]; m++, k++)
-			flip[k] = orca_pure_sign_flips(m);
-	dMatrix2 S(n, n);
-	for (int i = 0; i < n; i++)
-	{
-		const double *row = flat.data() + static_cast<size_t>(i) * n;
-		for (int j = 0; j < n; j++)
-			S(i, j) = flip[i] != flip[j] ? -row[j] : row[j];
-	}
-	const dMatrix2 S1 = block(S, 0, 0, n1, n1), S12 = block(S, 0, n1, n1, n2), S2 = block(S, n1, n1, n2, n2);
-	//MO_sph rows are in file shell order (libcint m order); Int_Params groups an atom's shells by l
-	const dMatrix2 &sph = wavy.get_MO_sph();
-	err_checkf(static_cast<int>(sph.extent(0)) == n1 && static_cast<int>(sph.extent(1)) > r.mos.back(),
-				"IBO: this reader kept no spherical MO coefficients matching the basis (" + std::to_string(sph.extent(0)) + " rows, " +
-				std::to_string(n1) + " AOs); use a .gbw or a spherical .molden", std::cout);
-	ivec row(n1, -1);
-	const std::vector<atom> atoms = wavy.get_atoms();
-	for (int a = 0, file = 0, internal = 0; a < ncen; a++) {
-		const atom &at = atoms[a];
-		ivec shell_l, shell_off;
-		for (int s = 0, p = 0; s < static_cast<int>(at.get_shellcount_size()); p += at.get_shellcount(s), s++) {
-			shell_l.push_back(at.get_basis_set_entry(p).get_type() - 1);
-			shell_off.push_back(file);
-			file += 2 * shell_l.back() + 1;
-		}
-		for (int l = 0; l <= 20; l++)
-			for (int s = 0; s < static_cast<int>(shell_l.size()); s++)
-				if (shell_l[s] == l)
-					for (int m = 0; m <= 2 * l; m++)
-						row.at(internal++) = shell_off[s] + m;
-	}
-	err_checkf(*std::min_element(row.begin(), row.end()) >= 0 && *std::max_element(row.begin(), row.end()) < n1,
-				"IBO: the atoms' shells do not add up to the AO count", std::cout);
-	dMatrix2 C(n1, nocc);
-	for (int i = 0; i < n1; i++)
-		for (int k = 0; k < nocc; k++)
-			C(i, k) = sph(row[i], r.mos[k]);
-	err_checkf(max_abs(add(congruence(C, S1), identity(nocc), -1.0)) < 1e-5,
-				"IBO: the occupied MOs are not orthonormal over the AO overlap - basis and coefficients do not match", std::cout);
-	const dMatrix2 P = wavy.get_dm();
-	if (static_cast<int>(P.extent(0)) == n1) {
-		const dMatrix2 D = mm(C, C, false, true);
-		double dev = 0.0;
-		for (int i = 0; i < n1; i++)
-			for (int j = 0; j < n1; j++)
-				dev = std::max(dev, std::abs(2.0 * D(i, j) - P(i, j)));
-		err_checkf(dev < 1e-5, "IBO: the MO coefficients do not reproduce the density matrix (max dev " + std::to_string(dev) + ")", std::cout);
-	}
-	//IAOs, Knizia eq. 1 in the form of PySCF lo/iao.py
-	vec l1, l2;
-	err_checkf(cholesky(S1, l1) && cholesky(S2, l2), "IBO: the AO or MINAO overlap is not positive definite", std::cout);
-	const dMatrix2 P12 = spd_solve(l1, S12);
-	dMatrix2 Ct = spd_solve(l1, mm(S12, spd_solve(l2, mm(S12, C, true))));
-	Ct = mm(Ct, inverse_sqrt(congruence(Ct, S1)));
-	const dMatrix2 CCS = mm(C, mm(C, S1, true)), CtS = mm(Ct, mm(Ct, S1, true));
-	const dMatrix2 CCSP = mm(CCS, P12), CtSP = mm(CtS, P12);
-	dMatrix2 A = add(add(add(P12, mm(CCS, CtSP), 2.0), CCSP, -1.0), CtSP, -1.0);
-	A = mm(A, inverse_sqrt(congruence(A, S1)));
-	dMatrix2 B = mm(A, mm(S1, C), true);
-	const double span = max_abs(add(mm(A, B), C, -1.0));
-	err_checkf(n2 >= nocc && span < 1e-5, "IBO: the IAOs do not span the occupied space (max dev " + std::to_string(span) +
-				"); MINAO and the wavefunction disagree on the electrons per atom - an ECP calculation needs the PP MINAO "
-				"(Z > 38), an all-electron one Z <= 36", std::cout);
+	r.mos = iao_basis.mos;
+	const dMatrix2 &S1 = iao_basis.S, &C = iao_basis.Cocc;
+	const ivec &ao_atom = iao_basis.ao_atom, &iao_atom = iao_basis.iao_atom;
+	dMatrix2 B = iao_basis.B;
+	const int nocc = static_cast<int>(r.mos.size()), ncen = wavy.get_ncen(), n1 = nrows(C), n2 = nrows(B);
 	r.charge.assign(ncen, 0.0);
 	for (int a = 0; a < ncen; a++)
 		r.charge[a] = wavy.get_atom_charge(a) - wavy.get_atom_ECP_electrons(a);
@@ -183,14 +77,14 @@ IBOResult intrinsic_bond_orbitals(const WFN &wavy, const bool boys)
 	std::array<dMatrix2, 3> R;
 	if (boys) {
 		vec dflat;
-		compute2C(Int2C::Dipole_SPH, pw, dflat);
+		compute2C(Int2C::Dipole_SPH, Int_Params(wavy), dflat);
 		err_checkf(dflat.size() == 3 * static_cast<size_t>(n1) * n1, "Boys: dipole integrals have the wrong size", std::cout);
 		for (int c = 0; c < 3; c++) {
 			dMatrix2 D(n1, n1);
 			for (int j = 0; j < n1; j++)
 				for (int i = 0; i < n1; i++) {
 					const double v = dflat[i + static_cast<size_t>(j) * n1 + static_cast<size_t>(c) * n1 * n1];
-					D(i, j) = flip[i] != flip[j] ? -v : v;
+					D(i, j) = iao_basis.flip[i] != iao_basis.flip[j] ? -v : v;
 				}
 			R[c] = congruence(C, D);
 		}

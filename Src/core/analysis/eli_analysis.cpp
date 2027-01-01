@@ -12,6 +12,7 @@
 #include "citations.h"
 #include "section_log.h"
 #include "ibo.h"
+#include "iao.h"
 #include "nbo.h"
 #include "basis_set.h"
 #include <algorithm>
@@ -1081,12 +1082,7 @@ void ELI_analysis(const WFN &wavy, options &opt) {
 		if (!contrib_orbitals)
 			for (int c = 1; c < 4; c++) cols[c].skipped = orbital_skip;
 		else {
-			std::string ibo_skip;
-			if (!origin_has_orca_pure_phases(wavy.get_origin())) ibo_skip = "IBOs need ORCA's pure-function phases (.gbw or ORCA .molden)";
-			const std::shared_ptr<BasisSet> minao = BasisSetLibrary::get_basis_set("minao");
-			for (int a = 0; a < wavy.get_ncen() && ibo_skip.empty(); a++)
-				if (!minao->has_element(wavy.get_atom_charge(a)))
-					ibo_skip = std::string("the MINAO reference basis has no ") + constants::atnr2letter(wavy.get_atom_charge(a));
+			const std::string ibo_skip = iao_refusal(wavy);
 			for (const bool boys : { false, true }) {
 				contrib_column &col = cols[boys ? 2 : 1];
 				if (!ibo_skip.empty()) { col.skipped = ibo_skip; continue; }
