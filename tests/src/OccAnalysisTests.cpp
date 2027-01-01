@@ -168,6 +168,7 @@ TEST(OccAnalysisDeathTest, NaturalChargesThatDoNotAddUp)
 		if (mo && !done && std::regex_search(s, std::regex("^ *1 "))) s = "1 1.05", done = true;
 		out << s << "\n";
 	}
+	in.close(); //Windows runs the test again from its start for EXPECT_EXIT and has to write this file
 	out.close();
 	EXPECT_EXIT(run_nos(d, {"-npa_summary", "bad.molden", "-no_date"}), ::testing::ExitedWithCode(ERROR_CHECK_EXIT_CODE), "");
 	EXPECT_NE(results(d / "NoSpherA2.log").find("natural charges add up"), std::string::npos);
