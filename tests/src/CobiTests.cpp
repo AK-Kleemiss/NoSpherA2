@@ -9,12 +9,12 @@
 
 namespace
 {
-	WFN scf(const std::string& name, const std::string& atoms, const int n, const int charge, const int mult, const std::string& basis = "def2-svp")
+	WFN scf(const std::string& name, const std::string& atoms, const int n, const int charge, const int mult, const std::string& basis = "def2-svp", const std::string& method = "")
 	{
 		const std::filesystem::path d = std::filesystem::temp_directory_path() / ("nos_cobi_" + std::string(::testing::UnitTest::GetInstance()->current_test_info()->name()) + "_" + name);
 		std::filesystem::create_directories(d);
 		std::ofstream(d / "m.xyz") << n << "\n\n" << atoms;
-		std::ofstream(d / "m.toml") << "[scf]\ninput = \"m.xyz\"\nmethod = \"" << (mult > 1 ? "uhf" : "rhf") << "\"\nbasis = \"" << basis << "\"\ncharge = " << charge << "\nmultiplicity = " << mult << "\n";
+		std::ofstream(d / "m.toml") << "[scf]\ninput = \"m.xyz\"\nmethod = \"" << (!method.empty() ? method : mult > 1 ? "uhf" : "rhf") << "\"\nbasis = \"" << basis << "\"\ncharge = " << charge << "\nmultiplicity = " << mult << "\n";
 		std::ostringstream log;
 		WFN w = wavefunction_from_toml(d / "m.toml", 2000, d / "scf.log", log);
 		std::filesystem::remove_all(d);
@@ -52,7 +52,7 @@ TEST(CobiTests, MatchesPySCF)
 	EXPECT_NEAR(icobi(r, {0, 1}), 0.643843, 2e-5);
 	EXPECT_NEAR(icobi(r, {0, 2}), 0.480666, 2e-5);
 	EXPECT_NEAR(icobi(r, {0, 2, 1}), 0.395425, 2e-5);
-	EXPECT_NEAR(icohp(r, 0, 1), -17.46510, 2e-3);
+	EXPECT_NEAR(icohp(r, 0, 1), -8.73255, 1e-3);
 	r = cobi_matrices(b, CobiBasis::Loewdin);
 	EXPECT_NEAR(icobi(r, {0, 1}), 0.764980, 2e-5);
 	EXPECT_NEAR(icobi(r, {0, 2, 1}), 0.409128, 2e-5);
@@ -61,12 +61,24 @@ TEST(CobiTests, MatchesPySCF)
 	EXPECT_NEAR(icobi(r, {1, 0, 2}), -0.174774, 2e-5);
 	r = cobi_matrices(o);
 	EXPECT_NEAR(icobi(r, {0, 1}), 2.0, 1e-5);
-	EXPECT_NEAR(icohp(r, 0, 1), -73.78935, 2e-3);
+	EXPECT_NEAR(icohp(r, 0, 1), -36.89468, 1e-3);
 	EXPECT_NEAR(icobi(cobi_matrices(o, CobiBasis::Loewdin), {0, 1}), 2.392621, 2e-5);
 }
 
+//LOBSTER's published O-O ICOHPs, one list per spin: -6.13 and -9.13 eV in solid O2 (Kasamatsu, Kato & Sugino, arXiv:1606.08568, plot of IpCOHP,
+//U = 0). Counting both orders of the pair would give more than twice as much
+TEST(CobiTests, IcohpIsLobsters)
+{
+	const CobiResult r = cobi_matrices(scf("o2", "O 0 0 0\nO 0 0 1.23\n", 2, 0, 3, "def2-tzvp", "pbe"));
+	EXPECT_NEAR(icohp(r, 0, 1, 0), -7.78, 0.03);
+	EXPECT_NEAR(icohp(r, 0, 1, 1), -11.50, 0.03);
+	EXPECT_LT(icohp(r, 0, 1, 0) / -6.13, 1.4);
+	EXPECT_LT(icohp(r, 0, 1, 1) / -9.13, 1.4);
+	EXPECT_NEAR(icohp(r, 0, 1, 0) + icohp(r, 0, 1, 1), icohp(r, 0, 1), 1e-10);
+}
+
 //In every basis: the occupied orbitals add up to the index, the order of the atoms is immaterial, the charges add up to the
-//molecule's, and ICOHP over all pairs plus the on-site terms is the sum of the occupied orbital energies
+//molecule's, and twice the ICOHP over all pairs plus the on-site terms is the sum of the occupied orbital energies
 TEST(CobiTests, SumsOverOrbitalsAndPairs)
 {
 	for (const WFN& w : {scf("hf2", hf2, 3, -1, 1), scf("no", "N 0 0 0\nO 0 0 1.15\n", 2, 0, 2)})
@@ -89,7 +101,7 @@ TEST(CobiTests, SumsOverOrbitalsAndPairs)
 						if (r.atom[i] == r.atom[j]) sum += r.weight * r.P[s](i, j) * r.H[s](i, j);
 			}
 			for (int a = 0; a < n; a++)
-				for (int c = a + 1; c < n; c++) sum += icohp(r, a, c) / (1000.0 * constants::keV_per_hartree);
+				for (int c = a + 1; c < n; c++) sum += 2.0 * icohp(r, a, c) / (1000.0 * constants::keV_per_hartree);
 			EXPECT_NEAR(sum, e, 1e-6);
 		}
 }

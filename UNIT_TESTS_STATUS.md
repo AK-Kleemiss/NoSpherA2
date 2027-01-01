@@ -1,5 +1,7 @@
 # Unit Test Status
 
+**2027-01-01 (ICOHP counts a pair once):** `icohp` gives the number LOBSTER lists, half of what it was; `CobiTests.IcohpIsLobsters` is new (O2 against the published values per spin), `MatchesPySCF` and the `COBI_epoxide` golden have half the ICOHP, and `SumsOverOrbitalsAndPairs` takes every pair twice.
+
 **2027-01-01 (-dusk):** `-dusk` is the name of the option in help and wiki, `-occ` stays as the same option. `ConvenienceCoverageOptionTests.AnomDispOccAndSimpleFlags` parses both, and one `OccAnalysisTests` run uses `-dusk` behind `-fba`.
 
 **2027-01-01 (IBO cores):** `IboTests.NearlyEmptyShellsAreNoCores` is new: LuF3 with HF and GaF3 with PBE0 (def2-SVP) have three equal metal-fluorine bonds and no delocalised orbital. Before, the nearly empty 6s of Lu (4p of Ga) was taken for a core because of its low mean orbital energy, in place of a function of 5p (3d). Of 435 closed-shell molecules 23 change their IBOs (fluorides, chlorides and hydrides of Al, Ga, In, Tl, La, Ce, K-Cs, Ca-Ba, and SiH2), all to a higher functional.

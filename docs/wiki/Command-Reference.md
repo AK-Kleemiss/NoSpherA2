@@ -537,8 +537,10 @@ which LOBSTER computes for solids, for a molecule:
   spins with prefactor 1 instead of 2<sup>1-z</sup>, the same number for a closed shell.
 * ICOBI(3) is typically positive for electron-deficient (B-H-B +0.41, allyl cation +0.38) and negative for
   electron-rich three-centre bonds (XeF<sub>2</sub> -0.28, I<sub>3</sub><sup>-</sup> -0.39; PBE0/def2-TZVP).
-* ICOHP = 2 Σ P<sub>μν</sub> H<sub>μν</sub> in eV counts both orders of a pair and both spins, so that all pairs and the on-site
-  terms add up to the sum of the occupied orbital energies. Check the convention before comparing with another program.
+* ICOHP = Σ P<sub>μν</sub> H<sub>μν</sub> in eV, μ on the first atom and ν on the second: every pair once, both spins added, negative
+  when bonding. This is what LOBSTER lists in `ICOHPLIST.lobster` (plots usually show -COHP). Twice the sum over all pairs and the on-site
+  terms add up to the sum of the occupied orbital energies. LOBSTER lists a spin-polarised run per spin; for an open shell the table has
+  the sum and both spins.
 * Molecular orbital energies have no common zero with a crystal's, and the local basis differs from LOBSTER's: compare
   trends, not digits.
 
