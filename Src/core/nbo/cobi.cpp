@@ -80,7 +80,7 @@ CobiResult cobi_matrices(const WFN &wavy, const CobiBasis basis)
 		if (!r.note.empty()) r.basis = CobiBasis::NAO;
 	}
 	err_checkf(wavy.get_nr_basis_set_loaded() == ncen && !wavy.get_d_f_switch(), "COBI needs the contracted spherical basis: give a .gbw, .fchk or "
-		".molden of the calculation or run -occ, not a .wfn/.wfx", std::cout);
+		".molden of the calculation or run -dusk, not a .wfn/.wfx", std::cout);
 	dMatrix2 S, T;  //T: (AO, orthonormal function)
 	if (r.basis != CobiBasis::IAO) {
 		S = ao_overlap(wavy);

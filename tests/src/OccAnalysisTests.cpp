@@ -83,7 +83,7 @@ TEST(OccAnalysisTests, FullBondingAnalysisOfTheScfInMemoryIsTheFiles)
 TEST(OccAnalysisTests, OpenShellSkipsTheIbosOnly)
 {
 	const std::filesystem::path d = job("N 0 0 0\nO 0 0 1.15\n", 2, "multiplicity = 2\n");
-	ASSERT_EQ(run_nos(d, {"-fba", "-cobi_atoms", "N1,O2", "-occ", "m.toml", "-no_date"}), 0);
+	ASSERT_EQ(run_nos(d, {"-fba", "-cobi_atoms", "N1,O2", "-dusk", "m.toml", "-no_date"}), 0);
 	EXPECT_NE(results(d / "m.ibo_log").find("skipped: an open shell"), std::string::npos);
 	EXPECT_NE(results(d / "m.cobi_log").find("ICOBI(2) N1-O2"), std::string::npos);
 	EXPECT_TRUE(std::filesystem::exists(d / "m.nbo_log"));
