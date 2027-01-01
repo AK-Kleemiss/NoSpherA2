@@ -1777,10 +1777,11 @@ bool options::digest_ri_options(const std::string &temp, int &i)
 		}
 		err_checkf(!cobi_opt.centres.empty(), "-cobi_atoms needs atoms, e.g. C1,H2,C3", std::cout);
 	}
-	else if (temp == "-pio") {
+	else if (temp == "-pio" || temp == "-igmh") {
 		flag_wavefunction(i);
-		while (i + 1 < argc && arguments[i + 1][0] != '-') pio_fragments.push_back(parse_atom_labels(temp, arguments[++i]));
-		err_checkf(pio_fragments.size() == 1 || pio_fragments.size() == 2, "-pio needs the atoms of one or two fragments, e.g. Fe1 C2-C11", std::cout);
+		ivec2 &fragments = temp == "-pio" ? pio_fragments : igmh_fragments;
+		while (i + 1 < argc && arguments[i + 1][0] != '-') fragments.push_back(parse_atom_labels(temp, arguments[++i]));
+		err_checkf(fragments.size() == 1 || fragments.size() == 2, temp + " needs the atoms of one or two fragments, e.g. Fe1 C2-C11", std::cout);
 	}
 	else if (temp == "-pio_cube") {
 		err_checkf(i + 1 < argc && atoi(arguments[i + 1].c_str()) > 0, "-pio_cube needs a number of orbital pairs", std::cout);
@@ -2174,7 +2175,7 @@ bool options::digest_dev_options(const std::string &temp, int &i)
 const char *owning_analysis(const std::string &flag)
 {
 	static const std::pair<const char *, const char *> families[] = {
-		{"-rgbi", "RGBI"}, {"-npa", "NPA"}, {"-ibo", "IBO"}, {"-cobi", "COBI"}, {"-pio", "PIO"}, {"-nbo", "NBO"}, {"-nrt", "NRT"},
+		{"-rgbi", "RGBI"}, {"-npa", "NPA"}, {"-ibo", "IBO"}, {"-cobi", "COBI"}, {"-pio", "PIO"}, {"-igmh", "IGMH"}, {"-nbo", "NBO"}, {"-nrt", "NRT"},
 		{"-nao", "NAO"}, {"-eli", "ELI-D"}, {"-elf", "ELF"}, {"-qtaim", "QTAIM"},
 		{"-basin", "QTAIM basin"}, {"-topology", "topology"}, {"-eqc", "EQC"}, {"-pda", "PDA"}};
 	for (const auto &f : families)

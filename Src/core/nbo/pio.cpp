@@ -37,23 +37,28 @@ std::vector<PioPair> principal_interacting_orbitals(const CobiResult &r, const i
 	return res;
 }
 
-void pio_report(const WFN &wavy, ivec2 fragments, const int cubes, const properties_options &grid, const std::filesystem::path &stem, std::ostream &out)
+void complete_fragments(const std::string &flag, ivec2 &fragments, const int ncen)
 {
-	using namespace std;
-	err_checkf(!fragments.empty(), "-pio_cube needs -pio with the fragments", cout);
-	const int ncen = wavy.get_ncen();
 	ivec seen(ncen, 0);
 	for (const ivec &f : fragments)
 		for (const int a : f) {
-			err_checkf(a >= 0 && a < ncen, "-pio: atom " + to_string(a + 1) + " does not exist, there are " + to_string(ncen), cout);
-			err_checkf(seen[a]++ == 0, "-pio: atom " + to_string(a + 1) + " is named twice", cout);
+			err_checkf(a >= 0 && a < ncen, flag + ": atom " + std::to_string(a + 1) + " does not exist, there are " + std::to_string(ncen), std::cout);
+			err_checkf(seen[a]++ == 0, flag + ": atom " + std::to_string(a + 1) + " is named twice", std::cout);
 		}
 	if (fragments.size() == 1) {
 		fragments.emplace_back();
 		for (int a = 0; a < ncen; a++)
 			if (!seen[a]) fragments[1].push_back(a);
 	}
-	err_checkf(!fragments[1].empty(), "-pio: fragment A is the whole molecule", cout);
+	err_checkf(!fragments[1].empty(), flag + ": fragment A is the whole molecule", std::cout);
+}
+
+void pio_report(const WFN &wavy, ivec2 fragments, const int cubes, const properties_options &grid, const std::filesystem::path &stem, std::ostream &out)
+{
+	using namespace std;
+	err_checkf(!fragments.empty(), "-pio_cube needs -pio with the fragments", cout);
+	const int ncen = wavy.get_ncen();
+	complete_fragments("-pio", fragments, ncen);
 	const CobiResult r = cobi_matrices(wavy, CobiBasis::NAO);
 	const auto label = [&](const int a) { return string(constants::atnr2letter(wavy.get_atom_charge(a))) + to_string(a + 1); };
 	const ios_base::fmtflags flags = out.flags();

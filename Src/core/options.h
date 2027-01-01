@@ -287,6 +287,8 @@ struct options
 	//-pio: one or two fragments, 0-based atoms (a missing second is the rest); -pio_cube: pairs to write as cubes
 	ivec2 pio_fragments;
 	int pio_cube = 0;
+	//-igmh: as pio_fragments
+	ivec2 igmh_fragments;
 	bool rgbi_no_sym = false;
 	bool rgbi_EVs = false;
 	bool rgbi_theta = false;

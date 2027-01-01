@@ -55,6 +55,7 @@ namespace citations
 		COBI,               //crystal orbital bond index
 		COHP,               //crystal orbital Hamilton population
 		PIO,                //principal interacting orbitals
+		IGMH,               //independent gradient model on the Hirshfeld partition
 		Compliance          //relaxed force constants
 	};
 

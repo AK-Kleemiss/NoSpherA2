@@ -128,6 +128,7 @@ std::vector<help_item>& help_items()
 	{T_density, "ibo", "-ibo", "", "IAO partial charges and intrinsic bond\n" "orbitals (Knizia 2013, MINAO reference),\n" "classified as core, lone pair, bond-like.\n" "Closed shell, .gbw, spherical .molden or -dusk."},
 	{T_bonding, "pio", "-pio", "<wfn> <A> [B]", "Principal interacting orbitals between two\n" "fragments (atoms as Fe1,C2-C6; B: the\n" "rest): the orbital pairs that make up the\n" "bond, in NAOs; <stem>.pio_log. In -fba\n" "when the fragments are given."},
 	{T_bonding, "pio_cube", "-pio_cube", "<n>", "Cubes of the first n PIO pairs,\n" "<stem>_PIO_<k>_A.cube and _B.cube."},
+	{T_bonding, "igmh", "-igmh", "<wfn> <A> [B]", "Independent gradient model (IGMH) between\n" "two fragments given as for -pio: cubes of\n" "delta g and sign(lambda2) rho, pairs of\n" "atoms in <stem>.igmh_log. In -fba when\n" "the fragments are given."},
 	{T_density, "cobi", "-cobi", "", "Crystal orbital bond index (Dronskowski\n" "2021): ICOBI bond orders, three-centre\n" "ICOBI(3) and ICOHP; COBI per orbital in\n" "<wfn>.cobi_mo, COBI(E) in .cobi_curve.\n" ".gbw, spherical .molden or -dusk; an .fchk\n" "gives the integrated indices only."},
 	{T_density, "cobi", "-cobi_basis", "<iao|nao|loewdin>", "Its orthonormal local basis. Default iao,\n" "nao where MINAO lacks an element."},
 	{T_density, "cobi", "-cobi_atoms", "<C1,H2,C3> [...]", "ICOBI(n) over these 2 to 9 atoms, one\n" "index per list."},

@@ -563,6 +563,7 @@ transfer and E2(D), and the DI uses the Mueller pair density; see
 | `-cobi_sigma <eV>` | 1 | `0.3` | Gaussian width of COBI(E). Implies `-cobi` except in `-fba`. |
 | `-pio [wfn] <A> [B]` | 1-3 | off | [Principal interacting orbitals](#principal-interacting-orbitals-pio) between fragments A and B (default: all other atoms), written to `<stem>.pio_log`. A fragment is a list of 1-based atoms and ranges without blanks, `Fe1,C2-C6`; the element may be left out and is not checked. In `-fba` when it is given. |
 | `-pio_cube <n>` | 1 | `0` | Cubes of the first n pairs, `<stem>_PIO_<k>_A.cube` and `_B.cube` (`_alpha_`/`_beta_` for an open shell), on the grid of `-resolution` and `-radius`. Needs `-pio` and all orbitals of the SCF (no `.fchk`, no natural orbitals). |
+| `-igmh [wfn] <A> [B]` | 1-3 | off | [Independent gradient model](#independent-gradient-model-igmh) between two fragments, given as for `-pio`: `<stem>.igmh_log` and the cubes `<stem>_IGMH_inter.cube`, `<stem>_IGMH_signed_rho.cube` on the grid of `-resolution` and `-radius`. In `-fba` when it is given. |
 | `-rgbi [wfn]` | 0-1 | off | Resonance-group bond indices of `<wfn>` or `-wfn`. |
 | `-rgbi_groups <"i,j,k"> [...]` | 1+ | | Explicit atom groups (comma-separated, per group). |
 | `-rgbi_basis nao\|ano` | 1 | `ano` | Orbital basis used for RGBI. |
@@ -614,6 +615,22 @@ NoSpherA2 -pio epoxide.gbw O1
   one electron pair. The index is close to n(A) n(B).
 * Pairs with an index below 0.005 are left out. Degenerate pairs (the two π donations of an axial ligand) may be rotated among
   each other, and their compositions with them.
+
+### Independent gradient model (IGMH)
+
+`-igmh` shows where two fragments touch, after Lu and Chen (J. Comput. Chem. 43 (2022) 539). Every atom gets its Hirshfeld part of the
+gradient of the density, w ∇ρ - ρ ∇w; δg is how much these gradients cancel between the fragments.
+
+```sh
+NoSpherA2 -igmh epoxide.gbw O1
+```
+
+* `<stem>_IGMH_inter.cube` is drawn as an isosurface (0.005 for weak contacts, 0.05 and more for bonds) and coloured by
+  `<stem>_IGMH_signed_rho.cube`, sign(λ2)ρ: negative is attraction (hydrogen bonds near -0.03), about 0 van der Waals contact, positive repulsion.
+* δG of a pair is the integral of its δg, `%` its share of all pairs across the cut, IBSIW = 100 δG / d² (d in Å) sets short
+  and long contacts on one scale. The pairs add up to more than the integral between the fragments, as gradients within a fragment cancel too.
+* The free atoms are Thakkar's, hydrogen the free atom (exponent 2), not the contracted one of the other Hirshfeld weights in NoSpherA2.
+  δG of a pair depends on them by 1-3 %.
 
 ### Probability density analysis (PDA)
 

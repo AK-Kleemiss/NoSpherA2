@@ -66,6 +66,7 @@ namespace citations
 			{Method::COBI, "COBI", "Hempelmann, Mueller, Ertural & Dronskowski, Angew. Chem. Int. Ed. 61 (2022) e202115778", "10.1002/anie.202115778"},
 			{Method::COHP, "COHP", "Dronskowski & Bloechl, J. Phys. Chem. 97 (1993) 8617", "10.1021/j100135a014"},
 			{Method::PIO, "PIO", "Zhang, Sheong & Lin, Chem. Eur. J. 24 (2018) 9639", "10.1002/chem.201801220"},
+			{Method::IGMH, "IGMH", "Lu & Chen, J. Comput. Chem. 43 (2022) 539", "10.1002/jcc.26812"},
 			{Method::Compliance, "Compliance", "Brandhorst & Grunenberg, Chem. Soc. Rev. 37 (2008) 1558", "10.1039/b717781j"},
 			{Method::Compliance, "Compliance", "Brandhorst & Grunenberg, J. Chem. Phys. 132 (2010) 184101", "10.1063/1.3413528"},
 		};
