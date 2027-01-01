@@ -442,7 +442,9 @@ Localised-orbital bonding descriptors. Two independent routes:
 `-rgbi` is a separate scheme (resonance-group bond indices) and `-npa` gives
 natural population analysis on its own. `-ibo` gives IAO partial charges and
 intrinsic bond orbitals (Knizia, JCTC 9 (2013) 4834) against the MINAO
-reference basis, closed shell only.
+reference basis, closed shell only. Cores are localised apart from the valence orbitals, and
+orbitals that lie wholly on one atom, among which the functional has no preference, are those
+that diagonalise the Fock matrix.
 
 All of these need a contracted basis, so `.gbw`, `.fchk` or `.molden` — not
 `.wfn`/`.wfx`. On natural-orbital (correlated) input E2 is refused and replaced by the density

@@ -59,6 +59,9 @@ TEST(IboTests, EpoxideClassification)
 		EXPECT_GT(r.iao_pop(r.centres[k][0], k) + r.iao_pop(r.centres[k][1], k), 0.85) << k;
 	}
 	EXPECT_GT(r.functional, r.functional_start);
+	//the cores do not mix with the lone pairs of their atom: O 1s and C 1s keep their canonical energies to 0.3 Eh
+	EXPECT_NEAR(r.energy[0], wavy.get_MO_energy(0), 0.3);
+	EXPECT_NEAR(r.energy[1], wavy.get_MO_energy(1), 0.3);
 	EXPECT_EQ(ibo_selection(r, "C2:C5").size(), 1u);
 	EXPECT_EQ(ibo_selection(r, "1:2,O1:C5").size(), 2u);
 	EXPECT_EQ(ibo_selection(r, "all,3").size(), 13u);

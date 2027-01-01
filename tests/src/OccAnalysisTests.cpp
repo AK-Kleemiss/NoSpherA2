@@ -54,7 +54,7 @@ TEST(OccAnalysisTests, FullBondingAnalysisOfTheScfInMemoryIsTheFiles)
 	ASSERT_EQ(run_nos(d, {"-occ", "m.toml", "-fba", "-no_date"}), 0);
 	ASSERT_TRUE(std::filesystem::exists(d / "m.owf.molden"));
 	ASSERT_EQ(run_nos(d, {"-fba", "m.owf.molden", "-no_date"}), 0);
-	for (const char* k : {"rgbi", "cobi", "partition"}) {
+	for (const char* k : {"rgbi", "ibo", "cobi", "partition"}) {
 		const std::string a = results(d / (std::string("m.") + k + "_log")), b = results(d / (std::string("m.owf.") + k + "_log"));
 		EXPECT_GT(a.size(), 500u) << k;
 		EXPECT_EQ(std::regex_replace(a, std::regex("m\\.cobi"), "m.owf.cobi"), b) << k;

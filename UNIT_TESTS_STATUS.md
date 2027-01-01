@@ -1,5 +1,7 @@
 # Unit Test Status
 
+**2027-01-01 (IBO: cores apart from the valence orbitals):** `IboTests.EpoxideClassification` also wants the O 1s and C 1s within 0.3 Eh of their canonical energies. The `.ibo_log` joins the comparison in `OccAnalysisTests.FullBondingAnalysisOfTheScfInMemoryIsTheFiles`, which the mixed orbitals failed. The Pipek-Mezey column of `ELI_contributions_epoxide` and `ELI_contributions_epoxide_orca7` was regenerated (23 lines each, by at most 0.013 e, the O core).
+
 **2027-01-01 (-cobi):** `CobiTests` (4) and `CobiDeathTest.RefusesRepeatedAndMissingAtoms` are new: the closed forms of equal centres, ICOBI, ICOBI(3) and ICOHP of an independent PySCF script, sums over orbitals and pairs, the fallback to NAOs. `COBI_epoxide` is new in `tests.toml` and as `TomlIntegrationTests.COBI_epoxide` (lock `integration_epoxide_gbw`), and the `.cobi_log` joins the comparison in `OccAnalysisTests`.
 
 **2027-01-01 (IBOs in -fba):** `OccAnalysisTests.OpenShellSkipsTheIbosOnly` (was `OpenShellKeepsItsBetaDensity`) checks the reason `-fba` gives for a radical.

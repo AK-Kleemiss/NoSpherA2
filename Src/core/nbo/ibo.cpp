@@ -31,6 +31,48 @@ namespace
 		return 86;
 	}
 
+	int core_orbitals(const WFN &wavy, const int a)
+	{
+		return std::max(0, core_electrons(wavy.get_atom_charge(a)) - wavy.get_atom_ECP_electrons(a)) / 2;
+	}
+
+	//Orthogonal rotation of the occupied MOs whose first ncore columns span the atoms' cores: the eigenvectors of B^T Q B with
+	//the largest eigenvalues, Q the projector on each atom's core IAOs, those of lowest mean orbital energy
+	dMatrix2 core_first(const WFN &wavy, const IAOBasis &b, int &ncore)
+	{
+		const int nocc = ncols(b.B), n2 = nrows(b.B);
+		vec e(n2, 0.0);
+		for (int mu = 0; mu < n2; mu++) {
+			double q = 1e-12;
+			for (int k = 0; k < nocc; k++) {
+				e[mu] += b.B(mu, k) * b.B(mu, k) * wavy.get_MO_energy(b.mos[k]);
+				q += b.B(mu, k) * b.B(mu, k);
+			}
+			e[mu] /= q;
+		}
+		ivec core;
+		for (int a = 0; a < wavy.get_ncen(); a++) {
+			ivec own;
+			for (int mu = 0; mu < n2; mu++)
+				if (b.iao_atom[mu] == a) own.push_back(mu);
+			std::sort(own.begin(), own.end(), [&](int x, int y) { return e[x] < e[y]; });
+			for (int c = 0; c < std::min(core_orbitals(wavy, a), static_cast<int>(own.size())); c++) core.push_back(own[c]);
+		}
+		ncore = std::min(static_cast<int>(core.size()), nocc);
+		if (ncore == 0 || ncore == nocc) return identity(nocc);
+		dMatrix2 Q(static_cast<int>(core.size()), nocc), V;
+		for (int c = 0; c < nrows(Q); c++)
+			for (int k = 0; k < nocc; k++) Q(c, k) = b.B(core[c], k);
+		vec w;
+		sym_eig(mm(Q, Q, true), w, V);
+		ivec order(nocc);
+		std::iota(order.begin(), order.end(), 0);
+		std::sort(order.begin(), order.end(), [&](int x, int y) { return w[x] > w[y]; });
+		dMatrix2 U(nocc, nocc);
+		for (int k = 0; k < nocc; k++) set_col(U, k, col(V, order[k]));
+		return U;
+	}
+
 	std::string atom_label(const WFN &wavy, const int a)
 	{
 		return std::string(constants::atnr2letter(wavy.get_atom_charge(a))) + std::to_string(a + 1);
@@ -99,11 +141,15 @@ IBOResult intrinsic_bond_orbitals(const WFN &wavy, const bool boys)
 		return f;
 	};
 	r.functional_start = functional();
-	dMatrix2 U = identity(nocc);
+	//Two orbitals wholly on one atom leave the IBO functional unchanged under any mutual rotation, so a 1s would mix freely
+	//with a lone pair: core and valence are localised apart
+	int ncore = 0;
+	dMatrix2 U = boys ? identity(nocc) : core_first(wavy, iao_basis, ncore);
+	B = mm(B, U);
 	for (r.sweeps = 1; r.sweeps <= 1000; r.sweeps++) {
 		double grad = 0.0;
 		for (int i = 0; i < nocc; i++)
-			for (int j = 0; j < i; j++) {
+			for (int j = i < ncore ? 0 : ncore; j < i; j++) {
 				double Aij = 0.0, Bij = 0.0;
 				if (boys)
 					for (int c = 0; c < 3; c++) {
@@ -132,6 +178,28 @@ IBOResult intrinsic_bond_orbitals(const WFN &wavy, const bool boys)
 					}
 			}
 		if (std::sqrt(grad) < 1e-10) break;
+	}
+	//the same freedom inside one space: orbitals wholly on one atom are fixed by diagonalising the Fock matrix among them
+	for (int g = 0; g < 2 * ncen && !boys; g++) {
+		ivec own;
+		for (int k = g < ncen ? 0 : ncore; k < (g < ncen ? ncore : nocc); k++)
+			if (pop(g % ncen, k, k) > 0.9999) own.push_back(k);
+		const int n = static_cast<int>(own.size());
+		if (n < 2) continue;
+		dMatrix2 F(n, n), V, Bg(n2, n), Ug(nocc, n);
+		for (int x = 0; x < n; x++) {
+			set_col(Bg, x, col(B, own[x]));
+			set_col(Ug, x, col(U, own[x]));
+			for (int y = 0; y < n; y++)
+				for (int i = 0; i < nocc; i++) F(x, y) += U(i, own[x]) * U(i, own[y]) * wavy.get_MO_energy(r.mos[i]);
+		}
+		vec w;
+		sym_eig(F, w, V);
+		Bg = mm(Bg, V), Ug = mm(Ug, V);
+		for (int x = 0; x < n; x++) {
+			set_col(B, own[x], col(Bg, x));
+			set_col(U, own[x], col(Ug, x));
+		}
 	}
 	r.functional = functional();
 	//populations, energies, classification
@@ -166,8 +234,7 @@ IBOResult intrinsic_bond_orbitals(const WFN &wavy, const bool boys)
 		for (int k = 0; k < nocc; k++)
 			if (kind[k] == IBOKind::LonePair && cen[k][0] == a) one.push_back(k);
 		std::sort(one.begin(), one.end(), [&](int x, int y) { return e[x] < e[y]; });
-		const int ncore = std::max(0, core_electrons(wavy.get_atom_charge(a)) - wavy.get_atom_ECP_electrons(a)) / 2;
-		for (int c = 0; c < std::min(ncore, static_cast<int>(one.size())); c++) kind[one[c]] = IBOKind::Core;
+		for (int c = 0; c < std::min(core_orbitals(wavy, a), static_cast<int>(one.size())); c++) kind[one[c]] = IBOKind::Core;
 	}
 	ivec order(nocc);
 	std::iota(order.begin(), order.end(), 0);
