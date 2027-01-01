@@ -403,8 +403,8 @@ bool WFN::read_molden(const std::filesystem::path &filename, std::ostream &file,
 	//write; the format's documentation describes the other convention and nothing in a file says which. A norm-based
 	//detector does not work, the contracted self-overlap depends on which cartesian component the writer normalised; only
 	//MO orthonormality discriminates (MoldenConventionTests). A file in the other convention gives a density off by orders of magnitude.
-	//occ and DUSK name themselves in the title and write coefficients of normalised primitives: times (2a/pi)^(3/4) (4a)^(l/2), bare;
-	//DUSK writes BITE's (libcint's) pure phases, flipped to ORCA's below
+	//occ and DUSK name themselves in the title and write coefficients of normalised primitives: times (2a/pi)^(3/4) (4a)^(l/2), bare,
+	//and over ORCA's factor from g up; DUSK writes BITE's (libcint's) pure phases, flipped to ORCA's below
 	const bool dusk_file = title == "dusk", normprim = dusk_file || title.find("Written by occ") != string::npos;
 	int atoms_with_basis = 0;
 	while (atoms_with_basis < ncen && (read_line_or_fail(rf, line, "the basis set", file), line.find("[") == string::npos))
@@ -443,7 +443,7 @@ bool WFN::read_molden(const std::filesystem::path &filename, std::ostream &file,
 			for (int i = 0; i < number_of_functions; i++)
 			{
 				if (normprim)
-					c[i] *= pow(2.0 * a[i] / constants::PI, 0.75) * pow(4.0 * a[i], 0.5 * (shell_type - 1)) / sqrt(norm);
+					c[i] *= pow(2.0 * a[i] / constants::PI, 0.75) * pow(4.0 * a[i], 0.5 * (shell_type - 1)) / sqrt(constants::sph2cart_norm2[shell_type - 1] * norm);
 				err_checkf(atoms[atom_based].push_back_basis_set(a[i], c[i], static_cast<int>(shell_type), shell), "Error pushing back basis", file);
 			}
 			shell++;
