@@ -31,6 +31,12 @@ given, the flags that always took a file (`-topology`, `-eli_analysis`, `-nbo`, 
 `-interaction_energy`, `-hirshfeld_surface`, `-atom_dens_diff`, ...) and `-nbo_parse` (an NBO output, not a
 wavefunction) take their files only after the flag.
 
+**SCF and analysis in one run.** `-occ <file.toml>` in place of the wavefunction, before or after the flag, runs
+the SCF on DUSK and hands the converged wavefunction to the analysis without rereading a file:
+`-occ water.toml -fba`, and the same for `-eli_analysis`, `-qtaim`, `-partition`, `-rgbi`, `-npa`, `-ibo` and
+`-cobi`. Output files take the name of the `.toml` (`water.rgbi_log`, ...). An SCF that does not converge ends the
+run with an error before any analysis starts; `-wfn` beside `-occ` is refused for the first four.
+
 ## Contents
 
 1. [Input, readers and format conversion](#1-input-readers-and-format-conversion)
@@ -427,9 +433,9 @@ delocalisation indices (LI/DI).
 | --- | --- | --- | --- |
 | `-topology [wfn]` | 0-1 | | `<wfn>` or `-wfn`. Every critical point of rho — nuclear, bond, ring, cage — with the Poincare-Hopf check, and at each the energy densities G, V = lap(rho)/4 - 2G, H = G + V, \|V\|/G and H/rho (a.u.), for a bond point also Espinosa's E = V/2 in Eh and kJ/mol (an estimate for closed-shell contacts such as hydrogen bonds, not a bond energy of a covalent bond). Console output, and `<stem>.topology.json` beside the wavefunction: `atoms` (`label`, `Z`, `position`), `critical_points` (`index`, `type` attractor/bond/ring/cage/degenerate, `signature`, `seed`, `nna`, `position`, `rho`, `laplacian`, `gradient_norm`, `eigenvalues`, `nearest_atom`, `nearest_atom_distance`, `G`, `V`, `H`, `V_over_G`, `H_over_rho`; a bond point adds `ellipticity`, `atoms` (its two nearest nuclei), `E_espinosa_hartree`, `E_espinosa_kJ_mol` and the traced bond path `path`: `atoms` it links, null for an end at a non-nuclear attractor, `length`, `geometric_length`, `gaps` (how far each end stops from its nucleus, 0 unless the maximum lies more than 0.3 bohr off it, as at an ECP atom), `points`), `counts`, `poincare_hopf` and `complete`; lengths in bohr. `-eli_analysis`, `-qtaim` and `-fba` write the same file for the points they list. One-shot. |
 | `-eli_analysis [wfn] [<resolution> <radius>]` | 0-3 | `0.05` / `3.0` | QTAIM + ELI-D basins of `<wfn>` or `-wfn`, populations, LI/DI. Without `<wfn>` a number that names no file is the resolution. Sets `-resolution` and `-radius`, overwriting ones written before it. |
-| `-eli_contributions` | 0 | off (on in `-fba`) | With `-eli_analysis`, always in `-fba`: split every ELI-D basin population into its contributors, as a table with one column each for QTAIM atoms (Raub-Jansen: each ELI-D integration point goes to the QTAIM basin it lies in), Pipek-Mezey IBOs, Boys IBOs and NLMOs. For a single determinant an orbital's share is n_i ∫_Ω \|φ_i\|², so each column sums to the basin population. The orbital columns need a closed-shell wavefunction with occupations 0/2 (an open shell prints QTAIM only); the IBO columns need ORCA phases and MINAO for every element, the NLMO column a spherical basis on every atom. A skipped column says why. All columns number atoms from 0, as the QTAIM and ELI-D tables do; repeated LP/BD labels carry (1), (2), ... |
+| `-eli_contributions` | 0 | off (on in `-fba`) | With `-eli_analysis`, always in `-fba`: split every ELI-D basin population into its contributors, as a table with one column each for QTAIM atoms (Raub-Jansen: each ELI-D integration point goes to the QTAIM basin it lies in), Pipek-Mezey IBOs, Boys IBOs and NLMOs. For a single determinant an orbital's share is n_i ∫_Ω \|φ_i\|², so each column sums to the basin population. The orbital columns need a closed-shell wavefunction with occupations 0/2 (an open shell prints QTAIM only); the IBO columns need a `.gbw`, spherical `.molden` or `-occ` and MINAO for every element, the NLMO column a spherical basis on every atom. A skipped column says why. All columns number atoms from 0, as the QTAIM and ELI-D tables do; repeated LP/BD labels carry (1), (2), ... |
 | `-eli_family [wfn] [points]` | 0-2 | | ELI-D alpha/beta/triplet and ELI-q of `<wfn>` or `-wfn` as point values; with `-wfn` the points file must not carry a wavefunction extension. Console output. One-shot. ELIA and ELI-q_s,2 need the 2-RDM: an ORCA CAS/CI `.gbw` with its `PrintWF det` output as `<stem>.out` beside it; see [Correlated wavefunctions](Correlated-Wavefunctions.md#6-what-is-exact-what-is-approximate-what-is-refused). |
-| `-fba [wfn]` | 0-1 | | Full bonding analysis of `<wfn>` or `-wfn` in one run: RGBI, Laplacian along every bond, the QTAIM and ELI-D basins of `-eli_analysis`, and native NBO with NPA, E2 and NRT, plus the `-eli_contributions` table. On natural-orbital input the DI is the Mueller one and E2 becomes E2(D) against the sibling `<base>.gbw`; the exact DI/λ needs an ORCA CAS/CI `PrintWF det` output as `<stem>.out` beside the `.gbw`. See [Correlated wavefunctions](Correlated-Wavefunctions.md). |
+| `-fba [wfn]` | 0-1 | | Full bonding analysis of `<wfn>`, `-wfn` or the SCF of `-occ` in one run: RGBI, IBOs (`<stem>.ibo_log`; skipped with the reason for an open shell or an element MINAO lacks), COBI (`<stem>.cobi_log`, reads the `-cobi_*` options), Laplacian along every bond, the QTAIM and ELI-D basins of `-eli_analysis`, and native NBO with NPA, E2 and NRT, plus the `-eli_contributions` table. On natural-orbital input the DI is the Mueller one and E2 becomes E2(D) against the sibling `<base>.gbw`; the exact DI/λ needs an ORCA CAS/CI `PrintWF det` output as `<stem>.out` beside the `.gbw`. See [Correlated wavefunctions](Correlated-Wavefunctions.md). |
 | `-qtaim_eli <rho.cube> <eli.cube> <atoms> [bg]` | 3-4 | `bg 0` | Mask an ELI-D cube to the QTAIM basins of the listed atoms. `<atoms>` is comma-separated, **0-based**. One-shot. |
 | `-qtaim_eli <wfn> <atoms> [res] [radius] [bg]` | 2-5 | | The same, computing both fields from a wavefunction. One-shot. |
 | `-basin_grid <n>` | 1 | `1` | Basin-integration grid level. |
@@ -459,7 +465,11 @@ Localised-orbital bonding descriptors. Two independent routes:
 `-rgbi` is a separate scheme (resonance-group bond indices) and `-npa` gives
 natural population analysis on its own. `-ibo` gives IAO partial charges and
 intrinsic bond orbitals (Knizia, JCTC 9 (2013) 4834) against the MINAO
-reference basis, closed shell only.
+reference basis, closed shell only. MINAO covers H to Rn: all electrons up to Kr, above that the valence over the
+def2 (cc-pVnZ-PP) effective core, La to Lu with 4f, 5d and 6s. Cores are localised apart from the valence orbitals, and
+orbitals that lie wholly on one atom, among which the functional has no preference, are those
+that diagonalise the Fock matrix. IAO charges of d<sup>0</sup> metals come out low (Zr in ZrCl<sub>4</sub> +1.21, NPA +1.49);
+take `-npa` or `-qtaim` for those.
 
 All of these need a contracted basis, so `.gbw`, `.fchk` or `.molden` — not
 `.wfn`/`.wfx`. On natural-orbital (correlated) input E2 is refused and replaced by the density
@@ -499,7 +509,11 @@ transfer and E2(D), and the DI uses the Mueller pair density; see
 | `-nrt_parent <file.json>` | 1 | search's own | Native only, closed shell, implies `-nrt`: the NBO search places this Lewis structure (NBO's `$CHOOSE`) and NRT starts from it. JSON `{"format": "NoSpherA2 Lewis structure", "version": 1, "atoms": N, "lone_pairs": {"O1": 2}, "bonds": [["O1", "H2", 1]]}`: atoms as element + 1-based index or a bare index, valence lone pairs only, bond orders 1-3; a `.native.nbo.json` is read through its `"parent_lewis"`. Refused with a one-line reason on an unknown label, wrong element, duplicate bond, order outside 1-3, an electron count that does not add up, `three_centre` or `alpha`/`beta` entries, or a bond beyond `-nrt_bond_scale`. The log compares its rho(NL) with the search's own best structure. |
 | `-npa [wfn]` | 0-1 | off | Natural population analysis with the per-orbital table. |
 | `-npa_summary [wfn]` | 0-1 | off | NPA, totals only. |
-| `-ibo [wfn]` | 0-1 | off | IAO charges and IBOs (Pipek-Mezey-like, exponent 4, 2x2 Jacobi), listed as core / lone pair / bond-like / delocalised with IAO and Mulliken populations per atom. Closed-shell `.gbw` or spherical `.molden`; refuses unrestricted. `-ibo_cube` writes them as cubes. |
+| `-ibo [wfn]` | 0-1 | off | IAO charges and IBOs (Pipek-Mezey-like, exponent 4, 2x2 Jacobi), listed as core / lone pair / bond-like / delocalised with IAO and Mulliken populations per atom. Closed-shell `.gbw`, spherical `.molden` or `-occ`; refuses unrestricted. `-ibo_cube` writes them as cubes. |
+| `-cobi [wfn]` | 0-1 | off | COBI: ICOBI and ICOHP of every pair with ICOBI >= 0.05, split by angular momentum, and every \|ICOBI(3)\| >= 0.01. `<stem>.cobi_mo` lists the share of every MO, `<stem>.cobi_curve` COBI(E) and ICOBI(E) from 40 eV below the HOMO to 10 eV above the LUMO. `.gbw`, spherical `.molden` or `-occ`, closed or open shell; an `.fchk` and natural orbitals give the integrated indices without ICOHP and files. Part of `-fba`. |
+| `-cobi_basis iao\|nao\|loewdin` | 1 | `iao` | Its orthonormal local basis. Where MINAO lacks an element, and for natural orbitals and `.fchk`, `iao` becomes `nao` and the table says so. Implies `-cobi` except in `-fba`. |
+| `-cobi_atoms <"C1,H2,C3"> [...]` | 1+ | | Also ICOBI(n) over each list of 2 to 9 atoms (1-based; the element may be left out and is not checked). Implies `-cobi` except in `-fba`. |
+| `-cobi_sigma <eV>` | 1 | `0.3` | Gaussian width of COBI(E). Implies `-cobi` except in `-fba`. |
 | `-rgbi [wfn]` | 0-1 | off | Resonance-group bond indices of `<wfn>` or `-wfn`. |
 | `-rgbi_groups <"i,j,k"> [...]` | 1+ | | Explicit atom groups (comma-separated, per group). |
 | `-rgbi_basis nao\|ano` | 1 | `ano` | Orbital basis used for RGBI. |
@@ -511,6 +525,27 @@ transfer and E2(D), and the DI uses the Mueller pair density; see
 `-nbo`/`-nbo_external`/`-nbo_parse`/`-convert_to_47` flag it belongs to** — they
 are read by a loop starting at that flag's position, so anything earlier on the
 line is ignored without a warning.
+
+### Crystal orbital bond index (COBI)
+
+`-cobi` gives the COBI of Müller, Ertural, Hempelmann and Dronskowski (J. Phys. Chem. C 125 (2021) 7959),
+which LOBSTER computes for solids, for a molecule:
+
+* COBI<sub>μν</sub>(E) = P<sub>μν</sub> Σ<sub>j</sub> c<sub>μj</sub> c<sub>νj</sub> δ(E - ε<sub>j</sub>) and, over z centres,
+  COBI<sup>(z)</sup>(E) = 2<sup>1-z</sup> Σ<sub>p</sub> P<sub>μν</sub> ... Σ<sub>j</sub> c<sub>χj</sub> c<sub>μj</sub> δ(E - ε<sub>j</sub>), p running over all z! orders of the centres.
+  ICOBI is its integral up to the HOMO; for two centres it is the Wiberg-Mayer bond order. An open shell adds its
+  spins with prefactor 1 instead of 2<sup>1-z</sup>, the same number for a closed shell.
+* ICOBI(3) is typically positive for electron-deficient (B-H-B +0.41, allyl cation +0.38) and negative for
+  electron-rich three-centre bonds (XeF<sub>2</sub> -0.28, I<sub>3</sub><sup>-</sup> -0.39; PBE0/def2-TZVP).
+* ICOHP = 2 Σ P<sub>μν</sub> H<sub>μν</sub> in eV counts both orders of a pair and both spins, so that all pairs and the on-site
+  terms add up to the sum of the occupied orbital energies. Check the convention before comparing with another program.
+* Molecular orbital energies have no common zero with a crystal's, and the local basis differs from LOBSTER's: compare
+  trends, not digits.
+
+The indices depend on the orthonormal basis. The default, IAOs, is a minimal basis that holds the occupied orbitals
+exactly, as close as a molecule comes to LOBSTER's projection on a minimal basis. `loewdin` orthogonalises the whole
+AO basis, whose diffuse functions reach over the neighbours: O<sub>2</sub> in def2-SVP has 2.39 instead of 2.00, and the
+three-centre index of HF<sub>2</sub><sup>-</sup> drops from -0.175 to -0.015.
 
 ### Probability density analysis (PDA)
 

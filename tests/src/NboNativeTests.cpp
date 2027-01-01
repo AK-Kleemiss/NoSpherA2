@@ -408,6 +408,32 @@ TEST(NboNativeTests, TheAllylRadicalIsSymmetricInEachSpin)
 	EXPECT_NEAR(r.npa[1].charge, r.npa[2].charge, 1e-6);
 }
 
+//The bisections of the bond order ranges run in parallel, one bond each: the number of threads may not show in them
+TEST(NboNativeTests, BondOrderRangesDoNotDependOnTheThreads)
+{
+	const auto p = allyl_fixture("allyl");
+	if (p.empty())
+		GTEST_SKIP() << "tests/allyl_occ/allyl.owf.fchk not found";
+	NboResults r[2];
+	for (int i = 0; i < 2; i++) {
+		WFN w(p);
+		NboOptions opt;
+		opt.nrt = true;
+		opt.threads = i ? 4 : 1;
+		std::ostringstream log;
+		r[i] = native_nbo(w, opt, log);
+	}
+	ASSERT_EQ(r[0].nrt.bond_orders.size(), r[1].nrt.bond_orders.size());
+	for (size_t i = 0; i < r[0].nrt.bond_orders.size(); i++) {
+		const NboBondOrder &a = r[0].nrt.bond_orders[i], &b = r[1].nrt.bond_orders[i];
+		EXPECT_NEAR(a.range_lo, b.range_lo, 1e-8) << a.atom1 << "-" << a.atom2;
+		EXPECT_NEAR(a.range_hi, b.range_hi, 1e-8) << a.atom1 << "-" << a.atom2;
+		if (a.diagonal) continue;
+		EXPECT_LE(a.range_lo, a.total + 1e-6) << a.atom1 << "-" << a.atom2;
+		EXPECT_GE(a.range_hi, a.total - 1e-6) << a.atom1 << "-" << a.atom2;
+	}
+}
+
 //Nearly degenerate: no symmetry map pairs the two ends, so only the walk can supply the mirror and its neighbourhood.
 //The result has to follow the symmetric one within the latter's 0.1 % D(w) range and lean the right way: the shorter
 //bond carries the larger order and the NBO search's pi bond, and the positive charge leans to the far end, C3

@@ -1,0 +1,48 @@
+    _   __     _____       __              ___   ___
+   / | / /___ / ___/____  / /_  ___  _____/   | |__ \
+  /  |/ / __ \\__ \/ __ \/ __ \/ _ \/ ___/ /| | __/ /
+ / /|  / /_/ /__/ / /_/ / / / /  __/ /  / ___ |/ __/
+/_/ |_/\____/____/ .___/_/ /_/\___/_/  /_/  |_/____/
+                /_/
+This software is part of the cuQCT software suite developed by Florian Kleemiss.
+Please give credit and cite corresponding pieces!
+This Software is published with BSD-2 clause license.
+Reading:                                "epoxide.gbw" done!
+Number of atoms in Wavefunction file: 7 Number of MOs: 62
+
+Crystal orbital bond index (COBI), basis: intrinsic atomic orbitals (IAO)
+[COBI] Mueller, Ertural, Hempelmann & Dronskowski, J. Phys. Chem. C 125 (2021) 7959, DOI 10.1021/acs.jpcc.1c00718
+[COBI] Hempelmann, Mueller, Ertural & Dronskowski, Angew. Chem. Int. Ed. 61 (2022) e202115778, DOI 10.1002/anie.202115778
+[COHP] Dronskowski & Bloechl, J. Phys. Chem. 97 (1993) 8617, DOI 10.1021/j100135a014
+[IBO] Knizia, J. Chem. Theory Comput. 9 (2013) 4834, DOI 10.1021/ct400687b
+
+Atom        charge   sum of ICOBI
+  O1       -0.4070         1.9815
+  C2       -0.1233         3.8441
+  H3        0.1632         0.9734
+  H4        0.1655         0.9726
+  C5       -0.1452         3.8315
+  H6        0.1747         0.9695
+  H7        0.1721         0.9704
+
+Two-centre indices >= 0.05: ICOBI (bond order), ICOHP (eV, both orders of the pair), and the ICOBI between shells of angular momentum l-l' (>= 0.02)
+  Bond           d / A     ICOBI       ICOHP
+  O1-C2         1.4349    0.9531    -21.9714   s-p  0.1416   p-s  0.1143   p-p  0.6815
+  O1-C5         1.4418    0.9442    -21.3189   s-p  0.1382   p-s  0.1000   p-p  0.6915
+  C2-H3         0.9983    0.9396    -24.6424   s-s  0.3146   p-s  0.6249
+  C2-H4         0.9857    0.9382    -25.2099   s-s  0.3214   p-s  0.6168
+  C2-C5         1.4558    1.0032    -24.5188   s-s  0.0398   s-p  0.1592   p-s  0.1748   p-p  0.6294
+  C5-H6         0.9545    0.9372    -26.5571   s-s  0.3223   p-s  0.6149
+  C5-H7         0.9606    0.9376    -26.1853   s-s  0.3134   p-s  0.6242
+
+Three-centre indices |ICOBI(3)| >= 0.01 (typically positive when electron-deficient, 3c-2e, and negative when electron-rich, 3c-4e)
+  O1-C2-H4             -0.0245
+  O1-C2-H3             -0.0236
+  O1-C5-H7             -0.0208
+  O1-C5-H6             -0.0197
+
+Indices of the atoms named with -cobi_atoms
+  ICOBI(3) O1-C2-C5    0.004143
+
+  Orbital-resolved COBI in epoxide.cobi_mo, COBI(E) and ICOBI(E) in epoxide.cobi_curve
+

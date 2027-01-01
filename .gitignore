@@ -4,6 +4,10 @@
 *.qtaim_log
 *.eli_log
 *.nbo_log
+*.ibo_log
+*.cobi_log
+*.cobi_mo
+*.cobi_curve
 *.eqc_log
 *.tscb
 *.tshb

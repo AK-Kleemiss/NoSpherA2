@@ -192,7 +192,7 @@ WFN wfn_from_dusk(const dusk::Result& r, const dusk::Input& in, const std::array
 	wavy.set_center(centers);
 	wavy.set_types(types);
 	const int nex = static_cast<int>(exps.size());
-	dMatrix2 DM(nbf, nbf), MO_sph(ns * nbf, nmo);
+	dMatrix2 DM(nbf, nbf), DM_beta(w.unrestricted ? nbf : 0, w.unrestricted ? nbf : 0), MO_sph(ns * nbf, nmo);
 	for (int s = 0; s < ns; s++) {
 		const int nocc = s == 0 ? w.nalpha : w.nbeta;
 		const double o = w.unrestricted ? 1.0 : 2.0;
@@ -201,7 +201,10 @@ WFN wfn_from_dusk(const dusk::Result& r, const dusk::Input& in, const std::array
 			const double on = occupations ? (*occupations)[s][n] : n < nocc ? o : 0.0;
 			if (on != 0.0)
 				for (int i = 0; i < nbf; i++)
-					for (int j = 0; j < nbf; j++) DM(i, j) += on * w.C[s](i, n) * w.C[s](j, n);
+					for (int j = 0; j < nbf; j++) {
+						DM(i, j) += on * w.C[s](i, n) * w.C[s](j, n);
+						if (s == 1) DM_beta(i, j) += on * w.C[s](i, n) * w.C[s](j, n);
+					}
 			//per shell the primitive coefficients of the cartesian components: c_p A g with g the spherical coefficients in
 			//Gaussian order and the sph2cart tables' (ORCA's) phases, c_p the coefficient of the bare primitive x^lx y^ly z^lz
 			//exp(-a r^2) in the tables' normalisation, 2^(l/2) pi^(-3/4) (2a)^((2l+3)/4) / sqrt(norm2_l) times coef / N_rad(l, a),
@@ -229,6 +232,7 @@ WFN wfn_from_dusk(const dusk::Result& r, const dusk::Input& in, const std::array
 	}
 	wavy.set_exp_cutoff();
 	wavy.set_dm(DM);
+	if (w.unrestricted) wavy.set_dm_beta(DM_beta);
 	wavy.set_MO_sph(MO_sph);
 	return wavy;
 }

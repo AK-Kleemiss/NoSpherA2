@@ -1,9 +1,9 @@
 #include "pch.h"
 #include "ibo.h"
+#include "iao.h"
 #include "wfn_class.h"
 #include "integration_params.h"
 #include "gto_integrals.h"
-#include "basis_set.h"
 #include "constants.h"
 #include "citations.h"
 #include "dense_la.h"
@@ -12,14 +12,6 @@ using namespace la;
 
 namespace
 {
-	dMatrix2 inverse_sqrt(const dMatrix2 &M)
-	{
-		vec w;
-		dMatrix2 V;
-		sym_eig(M, w, V);
-		return sym_function(w, V, [](const double x) { return 1.0 / std::sqrt(x); });
-	}
-
 	//Givens rotation of columns i and j: (i, j) <- (c i + s j, -s i + c j)
 	void rotate_cols(dMatrix2 &M, const int i, const int j, const double c, const double s)
 	{
@@ -30,16 +22,6 @@ namespace
 		}
 	}
 
-	//atom of every spherical function of an Int_Params basis, libcint order
-	ivec function_atoms(const Int_Params &p)
-	{
-		const ivec bas = p.get_bas();
-		ivec at;
-		for (int s = 0; s < static_cast<int>(p.get_nbas()); s++)
-			at.insert(at.end(), static_cast<size_t>(2 * bas[8 * s + 1] + 1) * bas[8 * s + 3], bas[8 * s]);
-		return at;
-	}
-
 	//Electrons in the closed shells under the valence of element Z: the noble-gas core plus filled d/f shells
 	int core_electrons(const int Z)
 	{
@@ -47,6 +29,48 @@ namespace
 		for (int i = 0; i < 10; i++)
 			if (Z <= lim[i]) return core[i];
 		return 86;
+	}
+
+	int core_orbitals(const WFN &wavy, const int a)
+	{
+		return std::max(0, core_electrons(wavy.get_atom_charge(a)) - wavy.get_atom_ECP_electrons(a)) / 2;
+	}
+
+	//Orthogonal rotation of the occupied MOs whose first ncore columns span the atoms' cores: the eigenvectors of B^T Q B with
+	//the largest eigenvalues, Q the projector on each atom's core IAOs, those of lowest mean orbital energy
+	dMatrix2 core_first(const WFN &wavy, const IAOBasis &b, int &ncore)
+	{
+		const int nocc = ncols(b.B), n2 = nrows(b.B);
+		vec e(n2, 0.0);
+		for (int mu = 0; mu < n2; mu++) {
+			double q = 1e-12;
+			for (int k = 0; k < nocc; k++) {
+				e[mu] += b.B(mu, k) * b.B(mu, k) * wavy.get_MO_energy(b.mos[k]);
+				q += b.B(mu, k) * b.B(mu, k);
+			}
+			e[mu] /= q;
+		}
+		ivec core;
+		for (int a = 0; a < wavy.get_ncen(); a++) {
+			ivec own;
+			for (int mu = 0; mu < n2; mu++)
+				if (b.iao_atom[mu] == a) own.push_back(mu);
+			std::sort(own.begin(), own.end(), [&](int x, int y) { return e[x] < e[y]; });
+			for (int c = 0; c < std::min(core_orbitals(wavy, a), static_cast<int>(own.size())); c++) core.push_back(own[c]);
+		}
+		ncore = std::min(static_cast<int>(core.size()), nocc);
+		if (ncore == 0 || ncore == nocc) return identity(nocc);
+		dMatrix2 Q(static_cast<int>(core.size()), nocc), V;
+		for (int c = 0; c < nrows(Q); c++)
+			for (int k = 0; k < nocc; k++) Q(c, k) = b.B(core[c], k);
+		vec w;
+		sym_eig(mm(Q, Q, true), w, V);
+		ivec order(nocc);
+		std::iota(order.begin(), order.end(), 0);
+		std::sort(order.begin(), order.end(), [&](int x, int y) { return w[x] > w[y]; });
+		dMatrix2 U(nocc, nocc);
+		for (int k = 0; k < nocc; k++) set_col(U, k, col(V, order[k]));
+		return U;
 	}
 
 	std::string atom_label(const WFN &wavy, const int a)
@@ -67,103 +91,15 @@ IBOResult intrinsic_bond_orbitals(const WFN &wavy, const bool boys)
 {
 	err_checkf(!wavy.get_is_unrestricted(), "IBO: only closed-shell (RHF/RKS) wavefunctions are supported; this one is unrestricted. "
 				"Localise alpha and beta separately in the program that wrote it.", std::cout);
-	err_checkf(origin_has_orca_pure_phases(wavy.get_origin()), "IBO needs the contracted spherical basis and its MO coefficients: "
-				"read a .gbw or a .molden (spherical), not a .wfn/.wfx/.fchk.", std::cout);
+	const std::string refusal = iao_refusal(wavy);
+	err_checkf(refusal.empty(), "IBO: " + refusal, std::cout);
+	const IAOBasis iao_basis = intrinsic_atomic_orbitals(wavy);
 	IBOResult r;
-	for (int i = 0; i < wavy.get_nmo(); i++) {
-		const double occ = wavy.get_MO_occ(i);
-		if (occ < 1e-6) continue;
-		err_checkf(std::abs(occ - 2.0) < 1e-6, "IBO: MO " + std::to_string(i + 1) + " has occupation " + std::to_string(occ) +
-					"; only closed-shell wavefunctions with occupations 0 or 2 are supported.", std::cout);
-		r.mos.push_back(i);
-	}
-	const int nocc = static_cast<int>(r.mos.size()), ncen = wavy.get_ncen();
-	err_checkf(nocc > 0, "IBO: no occupied orbitals", std::cout);
-	//molecular basis + MINAO, one combined overlap: S1, S12 and S2 are its blocks
-	WFN minao(e_origin::NOT_YET_DEFINED);
-	minao.set_atoms(wavy.get_atoms());
-	minao.set_ncen(ncen);
-	minao.delete_basis_set();
-	const std::shared_ptr<BasisSet> mb = BasisSetLibrary::get_basis_set("minao");
-	for (int a = 0; a < ncen; a++)
-		err_checkf(mb->has_element(wavy.get_atom_charge(a)), std::string("IBO: the MINAO reference basis has no ") +
-					constants::atnr2letter(wavy.get_atom_charge(a)) + " (it lacks K, Rb, Sr, Cs, Ba, the lanthanides and Z > 86)", std::cout);
-	load_basis_into_WFN(minao, mb);
-	Int_Params pw(wavy), pm(minao);
-	Int_Params pc(pw, pm);
-	vec flat;
-	compute2C(Int2C::Overlap_SPH, pc, flat);
-	const int n1 = static_cast<int>(pw.get_nao()), n2 = static_cast<int>(pm.get_nao()), n = n1 + n2;
-	err_checkf(flat.size() == static_cast<size_t>(n) * n,"IBO: combined overlap has the wrong size", std::cout);
-	const ivec ao_atom = function_atoms(pw), iao_atom = function_atoms(pm);
-	err_checkf(static_cast<int>(ao_atom.size()) == n1 && static_cast<int>(iao_atom.size()) == n2, "IBO: shell layout does not match the AO count", std::cout);
-	//ORCA phases on the molecular rows only, as ao_overlap does it
-	bvec flip(n, false);
-	const ivec bas = pw.get_bas();
-	for (int s = 0, k = 0; s < static_cast<int>(pw.get_nbas()); s++)
-		for (int m = -bas[8 * s + 1]; m <= bas[8 * s + 1]; m++, k++)
-			flip[k] = orca_pure_sign_flips(m);
-	dMatrix2 S(n, n);
-	for (int i = 0; i < n; i++)
-	{
-		const double *row = flat.data() + static_cast<size_t>(i) * n;
-		for (int j = 0; j < n; j++)
-			S(i, j) = flip[i] != flip[j] ? -row[j] : row[j];
-	}
-	const dMatrix2 S1 = block(S, 0, 0, n1, n1), S12 = block(S, 0, n1, n1, n2), S2 = block(S, n1, n1, n2, n2);
-	//MO_sph rows are in file shell order (libcint m order); Int_Params groups an atom's shells by l
-	const dMatrix2 &sph = wavy.get_MO_sph();
-	err_checkf(static_cast<int>(sph.extent(0)) == n1 && static_cast<int>(sph.extent(1)) > r.mos.back(),
-				"IBO: this reader kept no spherical MO coefficients matching the basis (" + std::to_string(sph.extent(0)) + " rows, " +
-				std::to_string(n1) + " AOs); use a .gbw or a spherical .molden", std::cout);
-	ivec row(n1, -1);
-	const std::vector<atom> atoms = wavy.get_atoms();
-	for (int a = 0, file = 0, internal = 0; a < ncen; a++) {
-		const atom &at = atoms[a];
-		ivec shell_l, shell_off;
-		for (int s = 0, p = 0; s < static_cast<int>(at.get_shellcount_size()); p += at.get_shellcount(s), s++) {
-			shell_l.push_back(at.get_basis_set_entry(p).get_type() - 1);
-			shell_off.push_back(file);
-			file += 2 * shell_l.back() + 1;
-		}
-		for (int l = 0; l <= 20; l++)
-			for (int s = 0; s < static_cast<int>(shell_l.size()); s++)
-				if (shell_l[s] == l)
-					for (int m = 0; m <= 2 * l; m++)
-						row.at(internal++) = shell_off[s] + m;
-	}
-	err_checkf(*std::min_element(row.begin(), row.end()) >= 0 && *std::max_element(row.begin(), row.end()) < n1,
-				"IBO: the atoms' shells do not add up to the AO count", std::cout);
-	dMatrix2 C(n1, nocc);
-	for (int i = 0; i < n1; i++)
-		for (int k = 0; k < nocc; k++)
-			C(i, k) = sph(row[i], r.mos[k]);
-	err_checkf(max_abs(add(congruence(C, S1), identity(nocc), -1.0)) < 1e-5,
-				"IBO: the occupied MOs are not orthonormal over the AO overlap - basis and coefficients do not match", std::cout);
-	const dMatrix2 P = wavy.get_dm();
-	if (static_cast<int>(P.extent(0)) == n1) {
-		const dMatrix2 D = mm(C, C, false, true);
-		double dev = 0.0;
-		for (int i = 0; i < n1; i++)
-			for (int j = 0; j < n1; j++)
-				dev = std::max(dev, std::abs(2.0 * D(i, j) - P(i, j)));
-		err_checkf(dev < 1e-5, "IBO: the MO coefficients do not reproduce the density matrix (max dev " + std::to_string(dev) + ")", std::cout);
-	}
-	//IAOs, Knizia eq. 1 in the form of PySCF lo/iao.py
-	vec l1, l2;
-	err_checkf(cholesky(S1, l1) && cholesky(S2, l2), "IBO: the AO or MINAO overlap is not positive definite", std::cout);
-	const dMatrix2 P12 = spd_solve(l1, S12);
-	dMatrix2 Ct = spd_solve(l1, mm(S12, spd_solve(l2, mm(S12, C, true))));
-	Ct = mm(Ct, inverse_sqrt(congruence(Ct, S1)));
-	const dMatrix2 CCS = mm(C, mm(C, S1, true)), CtS = mm(Ct, mm(Ct, S1, true));
-	const dMatrix2 CCSP = mm(CCS, P12), CtSP = mm(CtS, P12);
-	dMatrix2 A = add(add(add(P12, mm(CCS, CtSP), 2.0), CCSP, -1.0), CtSP, -1.0);
-	A = mm(A, inverse_sqrt(congruence(A, S1)));
-	dMatrix2 B = mm(A, mm(S1, C), true);
-	const double span = max_abs(add(mm(A, B), C, -1.0));
-	err_checkf(n2 >= nocc && span < 1e-5, "IBO: the IAOs do not span the occupied space (max dev " + std::to_string(span) +
-				"); MINAO and the wavefunction disagree on the electrons per atom - an ECP calculation needs the PP MINAO "
-				"(Z > 38), an all-electron one Z <= 36", std::cout);
+	r.mos = iao_basis.mos;
+	const dMatrix2 &S1 = iao_basis.S, &C = iao_basis.Cocc;
+	const ivec &ao_atom = iao_basis.ao_atom, &iao_atom = iao_basis.iao_atom;
+	dMatrix2 B = iao_basis.B;
+	const int nocc = static_cast<int>(r.mos.size()), ncen = wavy.get_ncen(), n1 = nrows(C), n2 = nrows(B);
 	r.charge.assign(ncen, 0.0);
 	for (int a = 0; a < ncen; a++)
 		r.charge[a] = wavy.get_atom_charge(a) - wavy.get_atom_ECP_electrons(a);
@@ -183,14 +119,14 @@ IBOResult intrinsic_bond_orbitals(const WFN &wavy, const bool boys)
 	std::array<dMatrix2, 3> R;
 	if (boys) {
 		vec dflat;
-		compute2C(Int2C::Dipole_SPH, pw, dflat);
+		compute2C(Int2C::Dipole_SPH, Int_Params(wavy), dflat);
 		err_checkf(dflat.size() == 3 * static_cast<size_t>(n1) * n1, "Boys: dipole integrals have the wrong size", std::cout);
 		for (int c = 0; c < 3; c++) {
 			dMatrix2 D(n1, n1);
 			for (int j = 0; j < n1; j++)
 				for (int i = 0; i < n1; i++) {
 					const double v = dflat[i + static_cast<size_t>(j) * n1 + static_cast<size_t>(c) * n1 * n1];
-					D(i, j) = flip[i] != flip[j] ? -v : v;
+					D(i, j) = iao_basis.flip[i] != iao_basis.flip[j] ? -v : v;
 				}
 			R[c] = congruence(C, D);
 		}
@@ -205,11 +141,15 @@ IBOResult intrinsic_bond_orbitals(const WFN &wavy, const bool boys)
 		return f;
 	};
 	r.functional_start = functional();
-	dMatrix2 U = identity(nocc);
+	//Two orbitals wholly on one atom leave the IBO functional unchanged under any mutual rotation, so a 1s would mix freely
+	//with a lone pair: core and valence are localised apart
+	int ncore = 0;
+	dMatrix2 U = boys ? identity(nocc) : core_first(wavy, iao_basis, ncore);
+	B = mm(B, U);
 	for (r.sweeps = 1; r.sweeps <= 1000; r.sweeps++) {
 		double grad = 0.0;
 		for (int i = 0; i < nocc; i++)
-			for (int j = 0; j < i; j++) {
+			for (int j = i < ncore ? 0 : ncore; j < i; j++) {
 				double Aij = 0.0, Bij = 0.0;
 				if (boys)
 					for (int c = 0; c < 3; c++) {
@@ -239,7 +179,28 @@ IBOResult intrinsic_bond_orbitals(const WFN &wavy, const bool boys)
 			}
 		if (std::sqrt(grad) < 1e-10) break;
 	}
-	err_checkf(r.sweeps <= 1000, boys ? "Boys: localisation did not converge in 1000 sweeps" : "IBO: localisation did not converge in 1000 sweeps", std::cout);
+	//the same freedom inside one space: orbitals wholly on one atom are fixed by diagonalising the Fock matrix among them
+	for (int g = 0; g < 2 * ncen && !boys; g++) {
+		ivec own;
+		for (int k = g < ncen ? 0 : ncore; k < (g < ncen ? ncore : nocc); k++)
+			if (pop(g % ncen, k, k) > 0.9999) own.push_back(k);
+		const int n = static_cast<int>(own.size());
+		if (n < 2) continue;
+		dMatrix2 F(n, n), V, Bg(n2, n), Ug(nocc, n);
+		for (int x = 0; x < n; x++) {
+			set_col(Bg, x, col(B, own[x]));
+			set_col(Ug, x, col(U, own[x]));
+			for (int y = 0; y < n; y++)
+				for (int i = 0; i < nocc; i++) F(x, y) += U(i, own[x]) * U(i, own[y]) * wavy.get_MO_energy(r.mos[i]);
+		}
+		vec w;
+		sym_eig(F, w, V);
+		Bg = mm(Bg, V), Ug = mm(Ug, V);
+		for (int x = 0; x < n; x++) {
+			set_col(B, own[x], col(Bg, x));
+			set_col(U, own[x], col(Ug, x));
+		}
+	}
 	r.functional = functional();
 	//populations, energies, classification
 	const dMatrix2 L = mm(C, U), SL = mm(S1, L);
@@ -273,8 +234,7 @@ IBOResult intrinsic_bond_orbitals(const WFN &wavy, const bool boys)
 		for (int k = 0; k < nocc; k++)
 			if (kind[k] == IBOKind::LonePair && cen[k][0] == a) one.push_back(k);
 		std::sort(one.begin(), one.end(), [&](int x, int y) { return e[x] < e[y]; });
-		const int ncore = std::max(0, core_electrons(wavy.get_atom_charge(a)) - wavy.get_atom_ECP_electrons(a)) / 2;
-		for (int c = 0; c < std::min(ncore, static_cast<int>(one.size())); c++) kind[one[c]] = IBOKind::Core;
+		for (int c = 0; c < std::min(core_orbitals(wavy, a), static_cast<int>(one.size())); c++) kind[one[c]] = IBOKind::Core;
 	}
 	ivec order(nocc);
 	std::iota(order.begin(), order.end(), 0);

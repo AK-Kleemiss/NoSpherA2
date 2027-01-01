@@ -1,5 +1,25 @@
 # Unit Test Status
 
+**2027-01-01 (MINAO of K, Rb, Sr, Cs, Ba, La-Lu):** `OccAnalysisTests.MinaoHasPotassiumAndTheLanthanides` is new: charges and bond orders of KH, LaH3 and LuH3 within 2e-3 of PySCF with the same `minao.csv`. It fails with a BasisSetGenerator that lacks these elements.
+
+**2027-01-01 (NRT bond order ranges in parallel):** `NboNativeTests.BondOrderRangesDoNotDependOnTheThreads` is new: the allyl radical with 1 and 4 threads gives the same ranges, and every bond order lies in its range. Sucrose, `-fba` at PBE0/def2-SVP on 24 threads: 448 s before, 201 s after, same tables.
+
+**2027-01-01 (MINAO of Zn, 4d and 5d metals):** `OccAnalysisTests.MinaoHasTheShellsOfZincZirconiumAndPalladium` is new: charges and bond orders of ZnMe2, ZrH4 and PdH2 within 2e-3 of PySCF with the same `minao.csv`. It fails for all three with BasisSetGenerator e7ae1a0.
+
+**2027-01-01 (IBO: cores apart from the valence orbitals):** `IboTests.EpoxideClassification` also wants the O 1s and C 1s within 0.3 Eh of their canonical energies. The `.ibo_log` joins the comparison in `OccAnalysisTests.FullBondingAnalysisOfTheScfInMemoryIsTheFiles`, which the mixed orbitals failed. The Pipek-Mezey column of `ELI_contributions_epoxide` and `ELI_contributions_epoxide_orca7` was regenerated (23 lines each, by at most 0.013 e, the O core).
+
+**2027-01-01 (-cobi):** `CobiTests` (4) and `CobiDeathTest.RefusesRepeatedAndMissingAtoms` are new: the closed forms of equal centres, ICOBI, ICOBI(3) and ICOHP of an independent PySCF script, sums over orbitals and pairs, the fallback to NAOs. `COBI_epoxide` is new in `tests.toml` and as `TomlIntegrationTests.COBI_epoxide` (lock `integration_epoxide_gbw`), and the `.cobi_log` joins the comparison in `OccAnalysisTests`.
+
+**2027-01-01 (IBOs in -fba):** `OccAnalysisTests.OpenShellSkipsTheIbosOnly` (was `OpenShellKeepsItsBetaDensity`) checks the reason `-fba` gives for a radical.
+
+**2027-01-01 (Roby-Gould bonds of hydrogen):** `OccAnalysisTests.RobyGouldKeepsTheBondsOfHydrogen` is new: HF2- lists both F-H bonds and H2 has a covalent index of 1.00 within 0.03; both tables were empty before.
+
+**2027-01-01 (-occ and a bonding analysis in one run):** `OccAnalysisTests.FullBondingAnalysisOfTheScfInMemoryIsTheFiles` compares the tables of `-occ m.toml -fba` with those of `-fba m.owf.molden` line by line, `OpenShellKeepsItsBetaDensity` runs NO with `-fba` and `-npa`, `OccAnalysisDeathTest.TwoWavefunctionsAreRefused` gives `-wfn` beside `-occ`.
+
+**2027-01-01 (Boys orbitals that do not converge):** `IboTests.BoysThatDoesNotConvergeSkipsItsColumn` is new: `-eli_contributions` of HgI2 ends with 0 and names the skipped column; before, it ended with 255.
+
+**2027-01-01 (denormal numbers in the .47 archive):** `Nbo47.DenormalNumbersAreWrittenAsZero` is new: F2 with one atom 3e-316 bohr off the axis wrote "infE-317" into `$OVERLAP` before the fix. The test sets the default floating-point environment while it writes, since the test binary flushes denormals to zero and the program does not.
+
 **2026-12-31 (-occ method = "uff"; branch `occ-uff`):** `OccTaskTests.UffCleansUpADrawing` is new: a flat drawing of methanol with `bonds` reaches the lengths of RDKit's UFF (C-O 1.398 A), water without `bonds` the natural angle of UFF, the two geometry files are written, another method is left alone. `OccTaskDeathTest.RefusedCombinations` has nine more refusals. `*Dusk*`, `*DUSK*`, `*XCW*`, `*Xcw*`, `*Ccsd*`, `*CcDensity*`, `*OccTask*`, `*CiOcc*`, `*Toml*`, `*Rks*`, `*Uks*` on a CPU `release-windows` build: **327 passed, 0 failed, 10 skipped** of 337; the full suite was not run. The force field itself is tested in DUSK (suite `uff`).
 
 **2026-12-31 (-occ reaction tasks: a dropped transition state, a failed scan, symbols of `path_start`; branch `fix-311`):** `OccTaskDeathTest.TransitionStateDroppedInTheRefinement` (HCN, PBE/STO-3G, barrier 65.6 kcal/mol, `ts_max_barrier = 65`; before, the run ended as success with the wavefunction of the minimum), `OccTaskDeathTest.FailedScanKeepsThePointsBefore` (three of four points in the files, with the energies and forces of a scan that ends there) and `OccTaskTests.PathStartTakesSymbolsInAnyCase` are new. `ctest -R OccTask` on a CPU `release-windows` build: **24 passed, 0 failed** of 24; the full suite was not rerun.

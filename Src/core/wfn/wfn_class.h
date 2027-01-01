@@ -677,6 +677,7 @@ public:
 	void set_MO_sph(const dMatrix2& in) { MO_sph = in; };
 	/** Beta-spin density matrix if the reader kept one, empty otherwise. */
 	dMatrix2 get_dm_beta() const { return DM_beta; };
+	void set_dm_beta(const dMatrix2& in) { DM_beta = in; };
 	//----------S_DM Handling--------------------------------
 	/** Append spin density matrix element. */
 	void push_back_SDM(const double& value = 0.0);

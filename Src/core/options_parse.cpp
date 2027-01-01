@@ -224,6 +224,11 @@ std::filesystem::path options::line_wfn(const std::string &flag, const int i)
 	return wfn;
 }
 
+bool options::occ_on_line() const
+{
+	return std::find(arguments.begin(), arguments.end(), "-occ") != arguments.end();
+}
+
 void options::flag_wavefunction(int &i)
 {
 	if (i + 1 >= (int)arguments.size() || arguments[i + 1][0] == '-' || !std::filesystem::is_regular_file(arguments[i + 1]) ||
@@ -1152,7 +1157,7 @@ bool options::digest_property_options(const std::string &temp, int &i)
 			wfn = arguments[++i];
 			err_checkf(std::filesystem::exists(wfn), temp + ": wavefunction does not exist: " + wfn.string(), std::cout);
 		}
-		else
+		else if (!occ_on_line())
 			line_wfn(temp, i);
 		properties.resolution = 0.05;
 		properties.radius = 3.0;
@@ -1169,7 +1174,7 @@ bool options::digest_property_options(const std::string &temp, int &i)
 			wfn = arguments[++i];
 			err_checkf(std::filesystem::exists(wfn), "-fba: wavefunction does not exist: " + wfn.string(), std::cout);
 		}
-		else
+		else if (!occ_on_line())
 			line_wfn(temp, i);
 		properties.resolution = 0.05;
 		properties.radius = 3.0;
@@ -1181,7 +1186,7 @@ bool options::digest_property_options(const std::string &temp, int &i)
 			wfn = arguments[++i];
 			err_checkf(std::filesystem::exists(wfn), "-partition: wavefunction does not exist: " + wfn.string(), std::cout);
 		}
-		else
+		else if (!occ_on_line())
 			line_wfn(temp, i);
 		partition_run = true;
 	}
@@ -1724,6 +1729,30 @@ bool options::digest_ri_options(const std::string &temp, int &i)
 		npa = true, flag_wavefunction(i);
 	else if (temp == "-ibo")
 		ibo = true, flag_wavefunction(i);
+	else if (temp == "-cobi")
+		cobi = true, flag_wavefunction(i);
+	else if (temp == "-cobi_basis") {
+		const std::string b = i + 1 < argc ? arguments[++i] : "";
+		err_checkf(b == "iao" || b == "nao" || b == "loewdin", "-cobi_basis is iao, nao or loewdin, not '" + b + "'", std::cout);
+		cobi = true, cobi_opt.basis = b == "iao" ? CobiBasis::IAO : b == "nao" ? CobiBasis::NAO : CobiBasis::Loewdin;
+	}
+	else if (temp == "-cobi_sigma") {
+		err_checkf(i + 1 < argc && atof(arguments[i + 1].c_str()) > 0.0, "-cobi_sigma needs a width in eV", std::cout);
+		cobi = true, cobi_opt.sigma = atof(arguments[++i].c_str());
+	}
+	else if (temp == "-cobi_atoms") {
+		cobi = true;
+		for (; i + 1 < argc && arguments[i + 1][0] != '-'; i++) {
+			cobi_opt.centres.emplace_back();
+			for (const std::string &t : split_string<std::string>(arguments[i + 1], ",")) {
+				const size_t p = t.find_first_of("0123456789");
+				err_checkf(p != std::string::npos, "-cobi_atoms: no atom number in '" + t + "'", std::cout);
+				cobi_opt.centres.back().push_back(std::stoi(t.substr(p)) - 1);
+			}
+			err_checkf(cobi_opt.centres.back().size() > 1, "-cobi_atoms needs two or more atoms per index, e.g. C1,H2,C3", std::cout);
+		}
+		err_checkf(!cobi_opt.centres.empty(), "-cobi_atoms needs atoms, e.g. C1,H2,C3", std::cout);
+	}
 	else if (temp == "-ibo_cube") {
 		err_checkf(i + 1 < argc, "-ibo_cube needs the IBO list", std::cout);
 		properties.ibo_cube = arguments[++i];
@@ -2112,7 +2141,7 @@ bool options::digest_dev_options(const std::string &temp, int &i)
 const char *owning_analysis(const std::string &flag)
 {
 	static const std::pair<const char *, const char *> families[] = {
-		{"-rgbi", "RGBI"}, {"-npa", "NPA"}, {"-ibo", "IBO"}, {"-nbo", "NBO"}, {"-nrt", "NRT"},
+		{"-rgbi", "RGBI"}, {"-npa", "NPA"}, {"-ibo", "IBO"}, {"-cobi", "COBI"}, {"-nbo", "NBO"}, {"-nrt", "NRT"},
 		{"-nao", "NAO"}, {"-eli", "ELI-D"}, {"-elf", "ELF"}, {"-qtaim", "QTAIM"},
 		{"-basin", "QTAIM basin"}, {"-topology", "topology"}, {"-eqc", "EQC"}, {"-pda", "PDA"}};
 	for (const auto &f : families)
@@ -2150,11 +2179,11 @@ namespace {
 void options::refuse_unread_bonding_options()
 {
 	const char *early = quit_early_analysis(*this);
-	//-fba runs RGBI (reading the -rgbi_* modifiers, each of which sets rgbi) and its own NPA, which
+	//-fba runs RGBI and COBI (reading the -rgbi_* and -cobi_* modifiers, each of which sets rgbi or cobi) and its own NPA, which
 	//reads neither -npa nor -npa_summary; -do_XCW runs RGBI on each refined wavefunction unless a
 	//property cube takes the run first
 	const bool rgbi_read_early = fba || (do_XCW && !properties.calc());
-	const char *bonding = (rgbi && !rgbi_read_early) ? "-rgbi" : (npa ? "-npa" : (ibo ? "-ibo" : nullptr));
+	const char *bonding = (rgbi && !rgbi_read_early) ? "-rgbi" : npa ? "-npa" : ibo ? "-ibo" : cobi && !fba ? "-cobi" : nullptr;
 	if (early != nullptr && bonding != nullptr)
 		err_checkf(false, std::string("Cannot do both ") + early + " and " + bonding + " in one run: " +
 							  early + " ends the run before " + bonding + " would be reached, so " +
@@ -2789,13 +2818,14 @@ std::string options::unrunnable_analysis() const
 		{rgbi, "-rgbi (Roby-Gould bond indices)"},
 		{npa, "-npa (natural population analysis)"},
 		{ibo, "-ibo (intrinsic bond orbitals)"},
+		{cobi, "-cobi (crystal orbital bond index)"},
 		{!fchk.empty(), "-fchk (conversion to a formatted checkpoint)"},
 		{!cif.empty() || !hkl.empty(), "-cif/-hkl (scattering factor table)"}};
 	for (const auto &a : needs_a_wavefunction)
 		if (a.first)
 			return std::string(a.second) + " was asked for, but no wavefunction was given.\n" +
 				   "       Name one with -wfn <file.gbw|.wfx|.fchk|.molden|.wfn> or with -occ;\n" +
-				   "       -rgbi, -npa and -ibo also take it right after the flag.";
+				   "       -rgbi, -npa, -ibo and -cobi also take it right after the flag.";
 	return "";
 }
 

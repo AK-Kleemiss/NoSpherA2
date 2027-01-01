@@ -744,6 +744,15 @@ no_spin_eli = ""
 eli_contributions = ""
 eli_analysis = "epoxide.gbw"
 
+[COBI_epoxide]
+directory = "epoxide_gbw"
+good = "cobi.good"
+
+[COBI_epoxide.args]
+wfn = "epoxide.gbw"
+cobi = ""
+cobi_atoms = "O1,C2,C5"
+
 [RGBI_NH3Li_ANO]
 directory = "RGBI"
 good = "nh3li_ano.good"

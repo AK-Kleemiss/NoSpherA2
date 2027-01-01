@@ -1,5 +1,6 @@
 #include "pch.h"
 
+#include "core/NoSpherA2.h"
 #include "core/nbo/ibo.h"
 #include "core/wfn/wfn_class.h"
 
@@ -58,6 +59,9 @@ TEST(IboTests, EpoxideClassification)
 		EXPECT_GT(r.iao_pop(r.centres[k][0], k) + r.iao_pop(r.centres[k][1], k), 0.85) << k;
 	}
 	EXPECT_GT(r.functional, r.functional_start);
+	//the cores do not mix with the lone pairs of their atom: O 1s and C 1s keep their canonical energies to 0.3 Eh
+	EXPECT_NEAR(r.energy[0], wavy.get_MO_energy(0), 0.3);
+	EXPECT_NEAR(r.energy[1], wavy.get_MO_energy(1), 0.3);
 	EXPECT_EQ(ibo_selection(r, "C2:C5").size(), 1u);
 	EXPECT_EQ(ibo_selection(r, "1:2,O1:C5").size(), 2u);
 	EXPECT_EQ(ibo_selection(r, "all,3").size(), 13u);
@@ -116,4 +120,27 @@ TEST(IboTests, GbwAndMoldenAgree)
 		for (size_t at = 0; at < a.charge.size(); at++)
 			EXPECT_NEAR(a.mulliken(at, k), b.mulliken(at, k), 1e-5) << k << "," << at;
 	}
+}
+
+//The Boys functional of a linear molecule is almost flat: its column is skipped with the reason, and the run goes on
+TEST(IboTests, BoysThatDoesNotConvergeSkipsItsColumn)
+{
+	const auto p = fixture("ECP_HgI2", "HgI2_def2.gbw");
+	if (p.empty()) GTEST_SKIP() << "tests/ECP_HgI2/HgI2_def2.gbw not found";
+	EXPECT_GT(intrinsic_bond_orbitals(WFN(p), true).sweeps, 1000);
+	const auto dir = std::filesystem::temp_directory_path() / "nos_ibo_boys", back = std::filesystem::current_path();
+	std::filesystem::create_directories(dir);
+	std::filesystem::copy_file(p, dir / "hgi2.gbw", std::filesystem::copy_options::overwrite_existing);
+	std::filesystem::current_path(dir);
+	std::vector<std::string> args = {"NoSpherA2", "-no_spin_eli", "-eli_contributions", "-eli_analysis", "hgi2.gbw", "-no_date"};
+	std::vector<char*> argv;
+	for (std::string& a : args) argv.push_back(a.data());
+	EXPECT_EQ(run_app(static_cast<int>(argv.size()), argv.data()), 0);
+	std::filesystem::current_path(back);
+	std::ifstream in(dir / "hgi2.eli_log");
+	const std::string log((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+	in.close();
+	EXPECT_NE(log.find("Boys-IBO skipped: the localisation did not converge"), std::string::npos);
+	EXPECT_NE(log.find("PM-IBO"), std::string::npos);
+	std::filesystem::remove_all(dir);
 }

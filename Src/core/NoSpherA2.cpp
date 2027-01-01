@@ -15,6 +15,7 @@
 #include "crystal_energies.h"
 #include "nao.h"
 #include "ibo.h"
+#include "cobi.h"
 #include "nbo.h"
 #include "nbo_run.h"
 #include "citations.h"
@@ -332,6 +333,8 @@ static int run_app_impl(int argc, char **argv)
 		const analysis& a = analyses()[i];
 		if (!a.asked(opt))
 			continue;
+		if (a.scf && opt.occ != "")
+			run_scf_for_analysis(opt, a.asked(opt), log_file);
 		if (a.console)
 		{
 			log_file.flush();
@@ -773,7 +776,7 @@ static int run_app_impl(int argc, char **argv)
 		citations::flush(log_file); //whatever the reader queued while this line was open
 
 		if (opt.rgbi) {
-			const section_log::section rgbi_file(opt.wfn, "rgbi", "Roby-Gould Bond Indices (RGBI)", { citations::Method::RGBI }, opt.no_date);
+			const section_log::section rgbi_file(opt.wfn.empty() ? filesystem::path(opt.occ) : opt.wfn, "rgbi", "Roby-Gould Bond Indices (RGBI)", { citations::Method::RGBI }, opt.no_date);
 			Roby_information Roby(wavy[0], opt.rgbi_group_sets, !opt.rgbi_no_sym,
 				opt.rgbi_orbital_basis == RGBIOrbitalBasis::ANO, opt.rgbi_EVs, opt.rgbi_theta,
 				opt.rgbi_legacy_cutoff);
@@ -789,8 +792,14 @@ static int run_app_impl(int argc, char **argv)
 			print_npa(npa, log_file);
 		}
 
-		if (opt.ibo)
-			print_ibo(intrinsic_bond_orbitals(wavy[0]), wavy[0], log_file);
+		if (opt.ibo) {
+			const IBOResult ibo = intrinsic_bond_orbitals(wavy[0]);
+			err_checkf(ibo.sweeps <= 1000, "IBO: localisation did not converge in 1000 sweeps", log_file);
+			print_ibo(ibo, wavy[0], log_file);
+		}
+
+		if (opt.cobi)
+			cobi_report(wavy[0], opt.cobi_opt, opt.wfn.empty() ? filesystem::path(opt.occ) : opt.wfn, log_file);
 
 		// this one is for generation of an fchk file
 		if (opt.fchk != "")
