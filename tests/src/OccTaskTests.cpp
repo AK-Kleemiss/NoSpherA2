@@ -191,6 +191,44 @@ TEST(OccTaskTests, OptReachesTheHfSto3gMinimumOfWater)
 	std::filesystem::remove_all(tmp_dir());
 }
 
+//method = "uff": a flat drawing of methanol becomes a molecule, with the files of any optimisation and no wavefunction; water without bonds
+TEST(OccTaskTests, UffCleansUpADrawing)
+{
+	const std::filesystem::path drawn = structure("drawn.xyz", "C 0 0 0\nO 1 0 0\nH 1.5 0.8 0\nH -1 0 0\nH 0 1 0\nH 0 -1 0\n");
+	std::ostringstream log;
+	const std::filesystem::path f = toml("uff", "uff", "", "task = \"opt\"\nbonds = \"1-2:1, 2-3:1, 1-4:1, 1-5:1, 1-6\"\n", drawn);
+	ASSERT_TRUE(uff_from_toml(f, tmp_dir() / "uff_scf.log", log));
+	EXPECT_NE(log.str().find("UFF force field, its default criteria): converged after"), std::string::npos) << log.str();
+	EXPECT_NE(log.str().find("no wavefunction"), std::string::npos) << log.str();
+	EXPECT_NE(read_text(tmp_dir() / "uff_scf.log").find("opt step   1"), std::string::npos);
+	EXPECT_GT(count_of(read_text(tmp_dir() / "uff.opt_traj.xyz"), "step "), 5);
+	std::ifstream in(tmp_dir() / "uff.opt.xyz");
+	int n = 0;
+	std::string title, e;
+	in >> n;
+	std::getline(in, title);
+	std::getline(in, title);
+	ASSERT_EQ(n, 6);
+	EXPECT_NE(title.find("task=opt, UFF, E = "), std::string::npos) << title;
+	std::vector<d3> p(6);
+	for (int a = 0; a < 6; a++) in >> e >> p[a][0] >> p[a][1] >> p[a][2];
+	in.close();
+	const auto r = [&](const int a, const int b) { return std::sqrt(std::pow(p[a][0] - p[b][0], 2) + std::pow(p[a][1] - p[b][1], 2) + std::pow(p[a][2] - p[b][2], 2)); };
+	EXPECT_NEAR(r(0, 1), 1.398, 0.005); //RDKit's UFF: 1.398, 0.992, 1.111
+	EXPECT_NEAR(r(1, 2), 0.992, 0.005);
+	for (int a = 3; a < 6; a++) {
+		EXPECT_NEAR(r(0, a), 1.11, 0.01);
+		for (int b = 3; b < a; b++) EXPECT_NEAR(r(a, b), 1.80, 0.04);
+	}
+	ASSERT_TRUE(uff_from_toml(toml("water", "uff", "", "task = \"opt\"\nopt_convergence = \"tight\"\n"), tmp_dir() / "water_scf.log", log));
+	const water_geometry g = geometry_of(tmp_dir() / "water.opt.xyz");
+	EXPECT_NEAR(g.r1, 0.990, 2e-3);
+	EXPECT_NEAR(g.angle, 104.51, 0.05);
+	EXPECT_FALSE(uff_from_toml(toml("hf", "hf", "sto-3g", "task = \"opt\"\n"), tmp_dir() / "hf_scf.log", log));
+	EXPECT_FALSE(std::filesystem::exists(tmp_dir() / "hf.opt.xyz"));
+	std::filesystem::remove_all(tmp_dir());
+}
+
 //opt+freq with the analytic Hessian gives the literature frequencies of the minimum, central differences of gradients there
 //the same ones, the zero-point energy is half their sum and the molden file holds them
 TEST(OccTaskTests, AnalyticAndDifferenceFrequenciesOfWaterAgree)
@@ -515,6 +553,28 @@ TEST(OccTaskTests, ScanOfHydrogenPeroxidesDihedral)
 	std::filesystem::remove_all(tmp_dir());
 }
 
+//scan_relax = false: one calculation per point, the N-H bonds of ammonia keep their length through the inversion, flat half way
+TEST(OccTaskTests, UnrelaxedScanOfAmmoniasInversion)
+{
+	const run r = occ(toml("nh3", "hf", "sto-3g", "task = \"scan\"\nscan_atoms = \"2,1,3,4\"\nscan_from = 120\nscan_to = 240\nscan_points = 5\nscan_relax = false\n",
+		structure("nh3.xyz", "N 0 0 0.116\nH 0 0.9397 -0.2707\nH 0.8138 -0.4698 -0.2707\nH -0.8138 -0.4698 -0.2707\n")));
+	const std::string j = whole_json(tmp_dir() / "nh3.scan.json");
+	EXPECT_NE(j.find("\"values\": [120, 150, 180, 210, 240]"), std::string::npos) << j;
+	EXPECT_NE(r.scf_log.find("scan: point 5 of 5, step 0"), std::string::npos) << r.scf_log;
+	EXPECT_EQ(r.scf_log.find(", step 1,"), std::string::npos) << r.scf_log;
+	std::istringstream e(j.substr(j.find("\"energies\": [") + 13));
+	double E[5];
+	char comma;
+	for (int k = 0; k < 5; k++) e >> E[k] >> comma;
+	EXPECT_GT(E[2], E[1]);
+	EXPECT_GT(E[2], E[3]);
+	EXPECT_GT(E[1], E[0]);
+	for (int a = 1; a < 4; a++)
+		EXPECT_NEAR(std::sqrt(std::pow(r.wfn.get_atom_coordinate(a, 0) - r.wfn.get_atom_coordinate(0, 0), 2) + std::pow(r.wfn.get_atom_coordinate(a, 1) - r.wfn.get_atom_coordinate(0, 1), 2)
+			+ std::pow(r.wfn.get_atom_coordinate(a, 2) - r.wfn.get_atom_coordinate(0, 2), 2)), constants::ang2bohr(1.0162), 1e-3);
+	std::filesystem::remove_all(tmp_dir());
+}
+
 //path_start takes element symbols in any case, as input and xyz_end do
 TEST(OccTaskTests, PathStartTakesSymbolsInAnyCase)
 {
@@ -568,6 +628,21 @@ TEST(OccTaskDeathTest, RefusedCombinations)
 	const auto refused = [](const std::filesystem::path& f, const std::string& why) {
 		EXPECT_EXIT(wavefunction_from_toml(f, 0, tmp_dir() / "refused_scf.log", std::cerr), ::testing::ExitedWithCode(ERROR_CHECK_EXIT_CODE), why) << f.stem().string();
 	};
+	const auto uff_refused = [](const std::filesystem::path& f, const std::string& why) {
+		EXPECT_EXIT(uff_from_toml(f, tmp_dir() / "refused_scf.log", std::cerr), ::testing::ExitedWithCode(ERROR_CHECK_EXIT_CODE), why) << f.stem().string();
+	};
+	uff_refused(toml("uff_energy", "uff", "", ""), "it needs task = \"opt\", not \"energy\"");
+	uff_refused(toml("uff_freq", "uff", "", "task = \"opt+freq\"\n"), "it needs task = \"opt\", not \"opt\\+freq\"");
+	uff_refused(toml("uff_solvent", "uff", "", "task = \"opt\"\nsolvent = \"water\"\n"), "key 'scf.solvent' .* is not for method = \"uff\"");
+	uff_refused(toml("uff_bonds", "uff", "", "task = \"opt\"\nbonds = \"O1-H2\"\n"), "bonds must be pairs of atom numbers");
+	uff_refused(toml("uff_atom", "uff", "", "task = \"opt\"\nbonds = \"1-2:1, 1-4:1\"\n"), "bond 1-4 needs two different atoms from 1 to 3");
+	uff_refused(toml("uff_steps", "uff", "", "task = \"opt\"\nopt_max_steps = 0\n"), "opt_max_steps must be positive");
+	uff_refused(toml("uff_one_step", "uff", "", "task = \"opt\"\nopt_max_steps = 1\n"), "did not converge");
+	refused(toml("uff_part", "uff", "", "task = \"opt\"\n"), "a force field without a wavefunction");
+	refused(toml("hf_bonds", "hf", "sto-3g", "bonds = \"1-2:1, 1-3:1\"\n"), "key 'scf.bonds' .* is not read");
+	refused(toml("rigid_back", "hf", "sto-3g", "task = \"scan\"\nscan_atoms = \"1,2\"\nscan_from = 0.9\nscan_to = 1.2\nscan_back = true\nscan_relax = false\n"), "scan_relax must be true for scan_back");
+	refused(toml("external_none", "hf", "sto-3g", "task = \"ts\"\npath_external = \" \"\n"), "path_external must be the command line");
+	refused(toml("external_gone", "hf", "sto-3g", "task = \"ts\"\npath_external = \"no-such-program-of-nospher-a2\"\n"), "external forces");
 	refused(toml("no_basis", "hf", "def2-svpp", ""), "there is no orbital basis set called \"def2-svpp\"");
 	refused(toml("guessed_basis", "hf", "cc-pv5z", ""), "there is no orbital basis set called \"cc-pv5z\"");
 	refused(toml("no_iodine", "hf", "aug-cc-pvtz", "", hi), "has no functions for I");

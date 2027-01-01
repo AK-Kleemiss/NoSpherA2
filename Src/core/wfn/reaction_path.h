@@ -13,6 +13,7 @@ struct reaction_task
 {
 	std::string task;
 	std::filesystem::path end, start; //the other structure, the frames of the first path
+	std::string external;             //command line of a program whose forces the search uses (dusk/external.hpp); before rough
 	bool rough = true;                //a functional is searched on a coarse grid, what is shown refined with the toml's settings
 	dusk::PathOptions path;
 	dusk::Exploration explore;        //ways: also of saddle and ts

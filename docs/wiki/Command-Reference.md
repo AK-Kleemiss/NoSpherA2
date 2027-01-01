@@ -201,6 +201,7 @@ electrons are the atoms' ECP cores in the wavefunction, as `-ECP 1` declares the
 | `lno_threshold` | DUSK's `1e-6` | local CCSD: local natural orbitals with occupation below it are dropped. |
 | `guess` | `auto` | `auto`: start the SCF from the orbitals of the previous HAR cycle's `<stem>.owf.fchk` where it fits (same basis, atoms and electrons), else from SAD; `sad`: always SAD. |
 | `task` | `energy` | `opt`: minimise the SCF energy over the nuclear positions first (DUSK's RFO optimiser in redundant internals); writes `<stem>.opt.xyz` and `<stem>.opt_traj.xyz`, and the density is the one of the final geometry. `freq`: harmonic frequencies and RRHO thermochemistry at the geometry (log, and the normal modes in `<stem>.freq.molden`). `opt+freq`: both. `path`, `saddle`, `ts`, `explore`, `scan`: [reaction paths, transition states and relaxed scans](#reaction-paths-transition-states-and-relaxed-scans). HF and DFT only. |
+| `bonds` | from the distances | `method = "uff"` only: `"1-2:1, 2-3:1.5"`, atoms from 1 and the order of every bond (1.5 aromatic); see [below](#uff-a-force-field-for-a-drawn-molecule). |
 | `opt_convergence` | `normal` | `normal`, `tight` or `loose` (geomeTRIC's GAU sets). |
 | `opt_max_steps` | `100` | Energy and gradient evaluations of the optimisation; not converged within them stops the run. |
 | `freq_method` | `auto` | `analytic`: DUSK's analytic Hessian (RHF/UHF, LDA/GGA/hybrid RKS/UKS); `fd`: central differences of gradients; `auto`: analytic where DUSK has it; with `solvent`, `jk = "cosx"` or `relativistic = "x2c"`, and where DUSK refuses the analytic Hessian, differences with the SCF converged as for `fd`. |
@@ -224,6 +225,26 @@ electrons are the atoms' ECP cores in the wavefunction, as `-ECP 1` declares the
 - Unrelaxed MP-n densities (ORCA's) are poor for scattering factors: on water they close only a third to a half of the HF to
   CCSD(T) difference (max |Δf| on O against CCSD(T): HF 2.2e-2, MP2 1.5e-2, MP4 1.2e-2, CCSD 1.4e-3 e). Use the
   relaxed MP2 density, CCSD or CCSD(T).
+
+### UFF: a force field for a drawn molecule
+
+`method = "uff"` with `task = "opt"` cleans up a rough structure in well under a second, before a quantum-chemical optimisation: DUSK's
+optimiser on the Universal Force Field (Rappé et al., J. Am. Chem. Soc. 1992, 114, 10024; H to Lr, no charges). DUSK's `docs/geomopt.md`, "UFF", has the
+atom types and the differences to RDKit.
+
+```toml
+[scf]
+task = "opt"
+method = "uff"
+input = "drawn.xyz"
+bonds = "1-2:2, 1-3:1, 1-4:1"
+```
+
+It writes `<stem>.opt.xyz` and `<stem>.opt_traj.xyz`, and nothing else: there is no wavefunction, no table, and the run ends there. `basis`, `df-basis`,
+`charge`, `multiplicity` and `output` are read and ignored; `opt_convergence` (default: 1e-5 hartree, 1e-3 hartree/bohr), `opt_max_steps` (2000) and
+`threads` hold; every other key is refused. Give `bonds` for a drawing: without them bonds and orders come from the distances. The energy compares geometries of one
+molecule with the same bonds only. A flat drawing or atoms on top of each other are no problem; which enantiomer comes out of a flat
+drawing is left to chance (the same one in every run).
 
 ### Reaction paths, transition states and relaxed scans
 
@@ -263,6 +284,7 @@ path_workers = 4
 | `path_max_evaluations` | `1500`; `ts` `4000`; `explore` `20000` | Energies and gradients after which the search ends. |
 | `path_max_minima` | `8`; `ts` `40`; `explore` `200` | The same for minima. |
 | `path_rough` | `true` | A functional is searched on DFT grid level 1 and what is shown refined with the settings of the toml. |
+| `path_external` | | A command line: this program gives the energies and forces of the search, a machine-learned potential for example (DUSK's `tools/dusk_forces.py` for MACE and ASE calculators); minima, transition states, barriers and frequencies of the result are computed with the settings of the toml. The program runs with your rights: do not run a toml of unknown origin that has this key. |
 | `path_frequencies` | `true` | Frequencies and free energies (`freq_temperature`) of the transition states shown and of the minima beside them. |
 | `ts_max_barrier` | `60` | kcal/mol above the start; higher transition states are not looked for (`ts`, `explore`). |
 | `ts_directions` | `16` | Pairs of atoms pushed together, besides every rotation about a bond (`ts`, `explore`). |
@@ -273,6 +295,7 @@ path_workers = 4
 | `scan_atoms` | | `"1,2"` a bond, `"1,2,3"` an angle, `"1,2,3,4"` a dihedral; atoms from 1. |
 | `scan_from`, `scan_to` | | Angstrom or degrees; both required. |
 | `scan_points` | `11` | Points with both ends. |
+| `scan_relax` | `true` | `false`: nothing is minimised, one energy per point. The part beyond the bond, angle or dihedral moves as a whole; in a ring and for an inversion (ammonia: H,N,H,H, planar at 180) the bond lengths stay. |
 | `scan_back` | `false` | Also back from the end, the lower energy of each point kept. |
 
 `opt_convergence` holds for the minima and transition states. The SCF converges tightly in all of these tasks. A key of another task is refused.

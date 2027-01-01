@@ -740,6 +740,7 @@ static int run_app_impl(int argc, char **argv)
 
 		return finished();
 	}
+	if (opt.occ.ends_with(".toml") && uff_from_toml(opt.occ, "NoSpherA2_OCC.log", log_file)) return finished();
 	// This one has conversion to fchk and calculation of one single tsc file
 	if ((opt.wfn != "" || opt.occ != "") && !opt.properties.calc() && !opt.gbw2wfn && opt.d_sfac_scan == 0.0 && !opt.do_XCW)
 	{

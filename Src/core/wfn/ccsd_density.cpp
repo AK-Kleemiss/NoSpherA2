@@ -22,6 +22,7 @@
 #include <dusk/df_corr.hpp>
 #include <dusk/autoaux.hpp>
 #include <dusk/opt.hpp>
+#include <dusk/uff.hpp>
 #include <dusk/hessian.hpp>
 #include <dusk/d3.hpp>
 #include <dusk/d4.hpp>
@@ -124,6 +125,71 @@ static int valence_virtuals(dusk::Wavefunction& w, const dusk::Input& in, const 
 	return k;
 }
 
+static std::string xyz_block(const dusk::Molecule& g, const std::string& title) {
+	std::ostringstream s;
+	s << g.atoms.size() << "\n" << title << "\n" << std::fixed << std::setprecision(8);
+	for (int a = 0; a < static_cast<int>(g.atoms.size()); a++)
+		s << std::setw(3) << constants::atnr2letter(g.atoms[a].Z) << std::setw(16) << constants::bohr2ang(g.atoms[a].position[0]) << std::setw(16) << constants::bohr2ang(g.atoms[a].position[1]) << std::setw(16) << constants::bohr2ang(g.atoms[a].position[2]) << "\n";
+	return s.str();
+}
+
+//task = "opt": what run gives with oo, every step in out and <stem>.opt_traj.xyz, the end in <stem>.opt.xyz
+static dusk::OptResult logged_optimisation(dusk::OptOptions oo, const std::function<dusk::OptResult(const dusk::OptOptions&)>& run, const std::string& model, const std::string& criteria, const std::filesystem::path& toml, std::ostream& out, std::ostream& log) {
+	std::filesystem::path stem = toml;
+	stem.replace_extension("");
+	std::ofstream traj(stem.string() + ".opt_traj.xyz");
+	oo.on_step = [&](const dusk::OptStep& s) {
+		out << "opt step " << std::setw(3) << s.step << ": E = " << std::fixed << std::setprecision(10) << s.energy << std::scientific << std::setprecision(3) << "  dE = " << s.energy_change
+			<< "  grms = " << s.grms << "  gmax = " << s.gmax << "  drms = " << s.drms << "  dmax = " << s.dmax << (s.rejected ? "  rejected" : "") << std::defaultfloat << std::endl;
+		traj << xyz_block(s.molecule, "step " + std::to_string(s.step) + " E = " + std::to_string(s.energy)) << std::flush;
+	};
+	const dusk::OptResult o = run(oo);
+	const std::filesystem::path opt_xyz = stem.string() + ".opt.xyz";
+	std::ofstream(opt_xyz) << xyz_block(o.molecule, "NoSpherA2 -occ task=opt, " + model + ", E = " + std::to_string(o.energy) + (o.converged ? "" : " (not converged)"));
+	log << "\nGeometry optimisation (" << criteria << (o.cartesian && oo.coordinates != dusk::OptCoordinates::Cartesian ? ", partly in Cartesian coordinates" : "") << "): " << o.message << " after " << o.evaluations
+		<< " energy and gradient evaluations, E = " << std::fixed << std::setprecision(10) << o.energy << std::defaultfloat << "\n  final geometry in " << opt_xyz.filename().string() << ", every step in "
+		<< stem.filename().string() << ".opt_traj.xyz" << std::endl;
+	err_checkf(o.converged, "-occ: the geometry optimisation of " + toml.string() + " did not converge (" + o.message + "); the last geometry is in " + opt_xyz.string(), log);
+	return o;
+}
+
+bool uff_from_toml(const std::filesystem::path& toml, const std::filesystem::path& scf_log, std::ostream& log) {
+	std::map<std::string, std::string> keys = read_toml(toml, log);
+	const auto take = [&](const std::string& key, const std::string& fallback) {
+		const std::string v = keys.count(key) ? keys[key] : fallback;
+		keys.erase(key);
+		return v;
+	};
+	if (to_lower(take("scf.method", "hf")) != "uff") return false;
+	const std::string task = to_lower(take("scf.task", "energy")), conv = to_lower(take("scf.opt_convergence", "")), steps = take("scf.opt_max_steps", "2000"), threads = take("scf.threads", take("threads", "0")), bonds = take("scf.bonds", "");
+	std::filesystem::path xyz = take("scf.input", "");
+	for (const char* k : { "scf.basis", "scf.df-basis", "scf.charge", "scf.multiplicity", "scf.output" }) take(k, "");
+	err_checkf(task == "opt", "-occ: method = \"uff\" is a force field without a wavefunction; it needs task = \"opt\", not \"" + task + "\"", log);
+	err_checkf(keys.empty(), "-occ: key '" + (keys.empty() ? std::string() : keys.begin()->first) + "' of " + toml.string() + " is not for method = \"uff\", a force field without a wavefunction", log);
+	err_checkf(!xyz.empty(), "-occ: " + toml.string() + " names no input geometry", log);
+	err_checkf(conv.empty() || conv == "normal" || conv == "tight" || conv == "loose", "-occ: opt_convergence must be normal, tight or loose", log);
+	if (xyz.is_relative() && !std::filesystem::exists(xyz)) xyz = toml.parent_path() / xyz;
+	const int max_threads = omp_get_max_threads();
+	try {
+		dusk::OptOptions oo = dusk::uff_options();
+		if (!conv.empty()) oo.convergence = conv == "tight" ? dusk::OptConvergence::tight() : conv == "loose" ? dusk::OptConvergence::loose() : dusk::OptConvergence::normal();
+		oo.max_steps = std::atoi(steps.c_str());
+		err_checkf(oo.max_steps > 0, "-occ: opt_max_steps must be positive", log);
+		if (std::atoi(threads.c_str()) > 0) omp_set_num_threads(std::atoi(threads.c_str()));
+		const dusk::Molecule mol = dusk::read_xyz(xyz);
+		const std::vector<dusk::Bond> list = bonds.empty() ? dusk::guess_bonds(mol) : dusk::parse_bonds(bonds);
+		std::ofstream out(scf_log);
+		out << "DUSK UFF optimisation of " << toml.string() << ", " << list.size() << " bonds " << (bonds.empty() ? "from the distances" : "from scf.bonds") << "\n";
+		logged_optimisation(oo, [&](const dusk::OptOptions& o) { return dusk::optimize_uff(mol, list, o); }, "UFF", "UFF force field, " + (conv.empty() ? "its default" : conv) + " criteria", toml, out, log);
+		log << "  a force field has no wavefunction: nothing else is written" << std::endl;
+	}
+	catch (const std::exception& e) {
+		err_checkf(false, std::string("-occ: ") + e.what(), log);
+	}
+	omp_set_num_threads(max_threads);
+	return true;
+}
+
 WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memory_mb, const std::filesystem::path& scf_log, std::ostream& log) {
 	std::map<std::string, std::string> keys = read_toml(toml, log);
 	const auto take = [&](const std::string& key, const std::string& fallback) {
@@ -140,6 +206,7 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 		return 0;
 	};
 	const std::string method = to_lower(take("scf.method", "hf")), name = take("scf.basis", ""), df = take("scf.df-basis", ""), output = to_lower(take("scf.output", ""));
+	err_checkf(method != "uff", "-occ: method = \"uff\" is a force field without a wavefunction; " + toml.string() + " cannot be a part of a calculation that needs one", log);
 	std::string m = method;
 	const bool fitted = m.starts_with("df-") || m.starts_with("ri-");
 	if (fitted) m = m.substr(3);
@@ -348,13 +415,6 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 		if (!cosx && BasisSetLibrary::check_basis_set_exists(name, true)) integral_cost_table(in, in.options.jk == dusk::JKMethod::RI ? df : "", *BasisSetLibrary::get_basis_set(name), false, log);
 		std::filesystem::path stem = toml;
 		stem.replace_extension("");
-		const auto xyz_block = [&](const dusk::Molecule& g, const std::string& title) {
-			std::ostringstream s;
-			s << g.atoms.size() << "\n" << title << "\n" << std::fixed << std::setprecision(8);
-			for (int a = 0; a < static_cast<int>(g.atoms.size()); a++)
-				s << std::setw(3) << constants::atnr2letter(g.atoms[a].Z) << std::setw(16) << constants::bohr2ang(g.atoms[a].position[0]) << std::setw(16) << constants::bohr2ang(g.atoms[a].position[1]) << std::setw(16) << constants::bohr2ang(g.atoms[a].position[2]) << "\n";
-			return s.str();
-		};
 		//finite differences of gradients need the SCF converged far below the default, the analytic Hessian tight
 		const auto fd_convergence = [](dusk::Convergence& c) { c.commutator = 1e-9, c.gradient = 1e-8, c.density_rms = 1e-10, c.density_max = 1e-9; };
 		const bool fd_known = freq_method == "fd" || cosx || !solvent.empty() || rel == "x2c";
@@ -380,19 +440,7 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 			dusk::OptOptions oo;
 			oo.convergence = criteria;
 			oo.max_steps = opt_steps;
-			std::ofstream traj(stem.string() + ".opt_traj.xyz");
-			oo.on_step = [&](const dusk::OptStep& s) {
-				out << "opt step " << std::setw(3) << s.step << ": E = " << std::fixed << std::setprecision(10) << s.energy << std::scientific << std::setprecision(3) << "  dE = " << s.energy_change
-					<< "  grms = " << s.grms << "  gmax = " << s.gmax << "  drms = " << s.drms << "  dmax = " << s.dmax << (s.rejected ? "  rejected" : "") << std::defaultfloat << std::endl;
-				traj << xyz_block(s.molecule, "step " + std::to_string(s.step) + " E = " + std::to_string(s.energy)) << std::flush;
-			};
-			const dusk::OptResult o = dusk::optimize_scf(dusk::molecule(in), scf_at(in), oo, add);
-			const std::filesystem::path opt_xyz = stem.string() + ".opt.xyz";
-			std::ofstream(opt_xyz) << xyz_block(o.molecule, "NoSpherA2 -occ task=opt, " + in.options.method + "/" + name + ", E = " + std::to_string(o.energy) + (o.converged ? "" : " (not converged)"));
-			log << "\nGeometry optimisation (" << opt_conv << " criteria" << (o.cartesian ? ", partly in Cartesian coordinates" : "") << "): " << o.message << " after " << o.evaluations
-				<< " energy and gradient evaluations, E = " << std::fixed << std::setprecision(10) << o.energy << std::defaultfloat << "\n  final geometry in " << opt_xyz.filename().string() << ", every step in "
-				<< stem.filename().string() << ".opt_traj.xyz" << std::endl;
-			err_checkf(o.converged, "-occ: the geometry optimisation of " + toml.string() + " did not converge (" + o.message + "); the last geometry is in " + opt_xyz.string(), log);
+			const dusk::OptResult o = logged_optimisation(oo, [&](const dusk::OptOptions& q) { return dusk::optimize_scf(dusk::molecule(in), scf_at(in), q, add); }, in.options.method + "/" + name, opt_conv + " criteria", toml, out, log);
 			for (int a = 0; a < static_cast<int>(mol.atoms.size()); a++) mol.atoms[a].position = in.positions[a] = o.molecule.atoms[a].position;
 			if (o.scf) in.start = o.scf->wfn;
 		}
