@@ -250,6 +250,8 @@ TEST(OccTaskTests, AnalyticAndDifferenceFrequenciesOfWaterAgree)
 	const vec fa = frequencies(a.log);
 	ASSERT_EQ(fa.size(), 3u) << a.log;
 	for (int k = 0; k < 3; k++) EXPECT_NEAR(fa[k], hf_sto3g_water_freq[k], 3.0) << k;
+	EXPECT_NE(a.log.find("Relaxed force constants"), std::string::npos);
+	EXPECT_EQ(a.log.find("WARNING: the largest gradient"), std::string::npos);
 	double zpe = 0.0;
 	for (int k = 0; k < 3; k++) zpe += 0.5 * fa[k] / cm_per_hartree;
 	EXPECT_NEAR(number_after(a.log, "zero-point energy "), zpe, 1e-7);

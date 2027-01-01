@@ -10,6 +10,7 @@
 #include "ci_rdm2.h"
 #include "td_density.h"
 #include "reaction_path.h"
+#include "force_constants.h"
 #include <dusk/ci.hpp>
 #include <dusk/tddft.hpp>
 #include <dusk/ecp.hpp>
@@ -576,6 +577,13 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 			if (f.imaginary > 0) log << "  " << f.imaginary << " imaginary frequenc" << (f.imaginary == 1 ? "y" : "ies") << ": not a minimum; left out of the thermochemistry\n";
 			log << std::setprecision(10) << "Thermochemistry (RRHO, ideal gas, " << std::setprecision(2) << t.temperature << " K, " << t.pressure / 1000 << " kPa, symmetry number " << t.symmetry_number << "), hartree:\n" << std::setprecision(10)
 				<< "  zero-point energy " << t.zpe << "\n  E0 + ZPE " << t.energy + t.zpe << "\n  U " << t.u << "\n  H " << t.h << "\n  T*S " << t.temperature * t.s << "\n  G " << t.g << std::defaultfloat << "\n";
+			vec xyz;
+			double max_gradient = 0.0;
+			for (int a = 0; a < na; a++)
+				for (int x = 0; x < 3; x++) xyz.push_back(h.molecule.atoms[a].position[x]), max_gradient = std::max(max_gradient, std::abs(h.gradient(a, x)));
+			dMatrix2 H(3 * na, 3 * na);
+			std::copy(h.hessian.a.begin(), h.hessian.a.end(), H.data());
+			print_force_constants(Z, xyz, H, max_gradient, log);
 			//modes as Molden's [FREQ] / [FR-COORD] / [FR-NORM-COORD], which viewers animate
 			const std::filesystem::path fm = stem.string() + ".freq.molden";
 			std::ofstream mf(fm);

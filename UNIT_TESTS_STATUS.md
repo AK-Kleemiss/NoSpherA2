@@ -5,6 +5,8 @@
 **2027-01-01 (ICOHP counts a pair once):** `icohp` gives the number LOBSTER lists, half of what it was; `CobiTests.IcohpIsLobsters` is new (O2 against the published values per spin), `MatchesPySCF` and the `COBI_epoxide` golden have half the ICOHP, and `SumsOverOrbitalsAndPairs` takes every pair twice.
 
 **2027-01-01 (-dusk):** `-dusk` is the name of the option in help and wiki, `-occ` stays as the same option. `ConvenienceCoverageOptionTests.AnomDispOccAndSimpleFlags` parses both, and one `OccAnalysisTests` run uses `-dusk` behind `-fba`.
+**2027-01-01 (relaxed force constants):** `ForceConstantTests` (2) is new: model Hessians of a bent and a linear triatomic give back the inverse of their internal force field, and the hydrogen bond of the water dimer is listed once. `OccTaskTests` checks that `opt+freq` prints the table without the gradient warning. By hand: N2 and CO2 agree with the constants from their frequencies to 1e-3.
+
 **2027-01-01 (aromaticity of rings):** `RingTests` (3) is new: the shortest cycles of naphthalene, azulene, cubane, a tree and a 12-ring, the ligand ring under a metal, and PDI, FLU and HOMA of a hexagon with known delocalization indices. `ELI_contributions_epoxide` and `ELI_contributions_epoxide_orca7` gain the ring table (one three-membered ring); every other line is unchanged. Benzene at PBE0/def2-TZVP: PDI 0.105, FLU 0.000, HOMA 1.000, ICOBI(6) 0.050.
 
 **2027-01-01 (NRT bond order ranges in parallel):** `NboNativeTests.BondOrderRangesDoNotDependOnTheThreads` is new: the allyl radical with 1 and 4 threads gives the same ranges, and every bond order lies in its range. Sucrose, `-fba` at PBE0/def2-SVP on 24 threads: 448 s before, 201 s after, same tables.

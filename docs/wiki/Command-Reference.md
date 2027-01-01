@@ -206,7 +206,7 @@ electrons are the atoms' ECP cores in the wavefunction, as `-ECP 1` declares the
 | `ccsd_local` | `false` | `true`: local CCSD in clusters of local natural orbitals (`method = "ccsd"`, closed shell); with `lno_threshold = 0` it is canonical CCSD. |
 | `lno_threshold` | DUSK's `1e-6` | local CCSD: local natural orbitals with occupation below it are dropped. |
 | `guess` | `auto` | `auto`: start the SCF from the orbitals of the previous HAR cycle's `<stem>.owf.fchk` where it fits (same basis, atoms and electrons), else from SAD; `sad`: always SAD. |
-| `task` | `energy` | `opt`: minimise the SCF energy over the nuclear positions first (DUSK's RFO optimiser in redundant internals); writes `<stem>.opt.xyz` and `<stem>.opt_traj.xyz`, and the density is the one of the final geometry. `freq`: harmonic frequencies and RRHO thermochemistry at the geometry (log, and the normal modes in `<stem>.freq.molden`). `opt+freq`: both. `path`, `saddle`, `ts`, `explore`, `scan`: [reaction paths, transition states and relaxed scans](#reaction-paths-transition-states-and-relaxed-scans). HF and DFT only. |
+| `task` | `energy` | `opt`: minimise the SCF energy over the nuclear positions first (DUSK's RFO optimiser in redundant internals); writes `<stem>.opt.xyz` and `<stem>.opt_traj.xyz`, and the density is the one of the final geometry. `freq`: harmonic frequencies and RRHO thermochemistry at the geometry (log, and the normal modes in `<stem>.freq.molden`). The log also lists the [relaxed force constant](#relaxed-force-constants) of every bond. `opt+freq`: both. `path`, `saddle`, `ts`, `explore`, `scan`: [reaction paths, transition states and relaxed scans](#reaction-paths-transition-states-and-relaxed-scans). HF and DFT only. |
 | `bonds` | from the distances | `method = "uff"` only: `"1-2:1, 2-3:1.5"`, atoms from 1 and the order of every bond (1.5 aromatic); see [below](#uff-a-force-field-for-a-drawn-molecule). |
 | `opt_convergence` | `normal` | `normal`, `tight` or `loose` (geomeTRIC's GAU sets). |
 | `opt_max_steps` | `100` | Energy and gradient evaluations of the optimisation; not converged within them stops the run. |
@@ -251,6 +251,17 @@ It writes `<stem>.opt.xyz` and `<stem>.opt_traj.xyz`, and nothing else: there is
 `threads` hold; every other key is refused. Give `bonds` for a drawing: without them bonds and orders come from the distances. The energy compares geometries of one
 molecule with the same bonds only. A flat drawing or atoms on top of each other are no problem; which enantiomer comes out of a flat
 drawing is left to chance (the same one in every run).
+
+### Relaxed force constants
+
+`task = "freq"` ends with the relaxed force constant of every bond, the inverse of its compliance constant (Brandhorst and
+Grunenberg, Chem. Soc. Rev. 37 (2008) 1558; Cremer's local stretching force constant is the same number). It is the
+curvature along the bond with every other coordinate relaxed, so it depends on no choice of internal coordinates. In mdyn/Å at
+PBE0/def2-SVP: C-C 4.5 (ethane), 6.9 (benzene), 10.2 (ethene), 17.7 (ethyne); with def2-TZVP HCl 5.19 (from experiment 5.16), HBr 4.17 (4.12), Br<sub>2</sub> 2.63 (2.46), I<sub>2</sub> 1.91 (1.72). X-H...N/O/F contacts below 2.5 Å are listed too (water dimer 0.22).
+The number means something at a minimum only: optimise with the same method (`opt+freq`), or the log warns. In a small ring or a
+chelate the other bonds hold the atoms as well, and the constant is too large for the bond alone (S-S across the ring of S<sub>2</sub>N<sub>2</sub>: 4.4 at an ICOBI of 0.22). Over 926 bonds
+of 339 molecules the constant follows the ICOHP (rank correlation 0.88) much better than any bond order (0.34 to 0.50): heavy, long bonds of order one are soft
+(Na<sub>2</sub> 0.16).
 
 ### Reaction paths, transition states and relaxed scans
 

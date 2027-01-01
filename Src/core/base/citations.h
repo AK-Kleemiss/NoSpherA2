@@ -51,7 +51,8 @@ namespace citations
 		PDA,                //Luechow's probability density analysis
 		IBO,                //intrinsic atomic and bond orbitals
 		COBI,               //crystal orbital bond index
-		COHP                //crystal orbital Hamilton population
+		COHP,               //crystal orbital Hamilton population
+		Compliance          //relaxed force constants
 	};
 
 	struct Reference
