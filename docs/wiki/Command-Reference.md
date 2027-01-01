@@ -469,7 +469,9 @@ reference basis, closed shell only. MINAO covers H to Rn: all electrons up to Kr
 def2 (cc-pVnZ-PP) effective core, La to Lu with 4f, 5d and 6s. A lanthanide whose core potential holds the 4f shell is refused
 (`-cobi` takes NAOs then). Cores are localised apart from the valence orbitals, and
 orbitals that lie wholly on one atom, among which the functional has no preference, are those
-that diagonalise the Fock matrix. IAO charges of d<sup>0</sup> metals come out low (Zr in ZrCl<sub>4</sub> +1.21, NPA +1.49);
+that diagonalise the Fock matrix. The log says whether the localisation reached a maximum (no gradient and no direction that leads
+up, from the second derivative). The IBOs are the highest maximum of eleven starts, always the same ones. Where several maxima
+have the same value, as in aromatic rings, one of the equivalent sets is listed and the log says how many starts ended on another. IAO charges of d<sup>0</sup> metals come out low (Zr in ZrCl<sub>4</sub> +1.21, NPA +1.49);
 take `-npa` or `-qtaim` for those.
 
 All of these need a contracted basis, so `.gbw`, `.fchk` or `.molden` — not
@@ -510,7 +512,7 @@ transfer and E2(D), and the DI uses the Mueller pair density; see
 | `-nrt_parent <file.json>` | 1 | search's own | Native only, closed shell, implies `-nrt`: the NBO search places this Lewis structure (NBO's `$CHOOSE`) and NRT starts from it. JSON `{"format": "NoSpherA2 Lewis structure", "version": 1, "atoms": N, "lone_pairs": {"O1": 2}, "bonds": [["O1", "H2", 1]]}`: atoms as element + 1-based index or a bare index, valence lone pairs only, bond orders 1-3; a `.native.nbo.json` is read through its `"parent_lewis"`. Refused with a one-line reason on an unknown label, wrong element, duplicate bond, order outside 1-3, an electron count that does not add up, `three_centre` or `alpha`/`beta` entries, or a bond beyond `-nrt_bond_scale`. The log compares its rho(NL) with the search's own best structure. |
 | `-npa [wfn]` | 0-1 | off | Natural population analysis with the per-orbital table. |
 | `-npa_summary [wfn]` | 0-1 | off | NPA, totals only. |
-| `-ibo [wfn]` | 0-1 | off | IAO charges and IBOs (Pipek-Mezey-like, exponent 4, 2x2 Jacobi), listed as core / lone pair / bond-like / delocalised with IAO and Mulliken populations per atom. Closed-shell `.gbw`, spherical `.molden` or `-dusk`; refuses unrestricted. `-ibo_cube` writes them as cubes. |
+| `-ibo [wfn]` | 0-1 | off | IAO charges and IBOs (Pipek-Mezey-like, exponent 4), listed as core / lone pair / bond-like / delocalised with IAO and Mulliken populations per atom. Closed-shell `.gbw`, spherical `.molden` or `-dusk`; refuses unrestricted. `-ibo_cube` writes them as cubes. |
 | `-cobi [wfn]` | 0-1 | off | COBI: ICOBI and ICOHP of every pair with ICOBI >= 0.05, split by angular momentum, and every \|ICOBI(3)\| >= 0.01. `<stem>.cobi_mo` lists the share of every MO, `<stem>.cobi_curve` COBI(E) and ICOBI(E) from 40 eV below the HOMO to 10 eV above the LUMO. `.gbw`, spherical `.molden` or `-dusk`, closed or open shell; an `.fchk` and natural orbitals give the integrated indices without ICOHP and files. Part of `-fba`. |
 | `-cobi_basis iao\|nao\|loewdin` | 1 | `iao` | Its orthonormal local basis. Where MINAO lacks an element, and for natural orbitals and `.fchk`, `iao` becomes `nao` and the table says so. Implies `-cobi` except in `-fba`. |
 | `-cobi_atoms <"C1,H2,C3"> [...]` | 1+ | | Also ICOBI(n) over each list of 2 to 9 atoms (1-based; the element may be left out and is not checked). Implies `-cobi` except in `-fba`. |

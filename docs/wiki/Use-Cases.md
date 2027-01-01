@@ -229,8 +229,9 @@ that both spread over both basins.
 * The orbital columns need a closed-shell wavefunction with occupations 0 or 2. An open shell prints the
   QTAIM column only, and each skipped column says why.
 * The IBO columns need a `.gbw`, spherical `.molden` or `-dusk` and every element in the MINAO reference basis (it has no U, for example);
-  the NLMO column a spherical basis on every atom. `-eli_only` skips the QTAIM column. Boys orbitals of a
-  symmetric molecule (HgI<sub>2</sub>, Ni(CO)<sub>4</sub>) may not converge; their column is then skipped.
+  the NLMO column a spherical basis on every atom. `-eli_only` skips the QTAIM column. The Boys orbitals
+  are the highest maximum of eleven fixed starts. Where several sets have the same value (a linear molecule, whose orbitals turn freely
+  about the axis, or SF<sub>6</sub>) a line below the table says so, and one of them is listed.
 * With ECPs the core electrons are in the ELI-D core populations but in no column's contributors.
 
 ## 11. Intermolecular NCI between two fragments

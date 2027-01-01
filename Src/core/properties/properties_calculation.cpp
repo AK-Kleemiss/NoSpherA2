@@ -302,7 +302,6 @@ void properties_calculation(options &opt)
 	if (!opt.properties.ibo_cube.empty())
 	{
 		const IBOResult ibo = intrinsic_bond_orbitals(wavy);
-		err_checkf(ibo.sweeps <= 1000, "IBO: localisation did not converge in 1000 sweeps", std::cout);
 		print_ibo(ibo, wavy, log2);
 		const WFN local = ibo_wfn(wavy, ibo);
 		for (const int k : ibo_selection(ibo, opt.properties.ibo_cube))
