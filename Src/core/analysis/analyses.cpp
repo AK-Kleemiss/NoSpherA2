@@ -14,6 +14,7 @@
 #include "ibo.h"
 #include "iao.h"
 #include "cobi.h"
+#include "pio.h"
 #include "citations.h"
 #include "section_log.h"
 #include "GridManager.h"
@@ -50,6 +51,19 @@ static int run_fukui(options& opt, const char*, std::ostream&)
 static int run_eqc(options& opt, const char*, std::ostream&)
 {
 	return eqc::run(opt);
+}
+
+static void pio_stage(const options& opt)
+{
+	const section_log::section file(opt.wfn, "pio", "Principal interacting orbitals (PIO)", { citations::Method::PIO, citations::Method::NAONPA }, opt.no_date);
+	const section_log::tee to_file("pio");
+	pio_report(analysis_wfn(opt), opt.pio_fragments, opt.pio_cube, opt.properties, opt.wfn, std::cout);
+}
+
+static int run_pio(options& opt, const char*, std::ostream&)
+{
+	pio_stage(opt);
+	return 0;
 }
 
 //Full bonding analysis. Each stage takes its own copy of the wavefunction: RGBI and the NBO search modify it,
@@ -130,6 +144,7 @@ static int run_fba(options& opt, const char*, std::ostream& log)
 		cobi_report(analysis_wfn(opt), opt.cobi_opt, opt.wfn, cout);
 	}
 	fba_timer.lap("fba COBI");
+	if (!opt.pio_fragments.empty() || opt.pio_cube > 0) pio_stage(opt);
 	bondwise_laplacian_plots(analysis_wfn(opt), opt.wfn);
 	fba_timer.lap("fba bondwise Laplacian");
 	ELI_analysis(analysis_wfn(opt), opt);
@@ -261,6 +276,7 @@ const std::vector<analysis>& analyses()
 		{[](const options& o) -> const char* { return o.eqc ? "-eqc" : nullptr; }, true, run_eqc},
 		{[](const options& o) -> const char* { return o.pda ? "-pda" : nullptr; }, true, [](options& o, const char*, std::ostream&) { return pda::run(o, std::cout); }},
 		{[](const options& o) -> const char* { return o.fba ? "-fba" : nullptr; }, false, run_fba, true},
+		{[](const options& o) -> const char* { return !o.pio_fragments.empty() || o.pio_cube > 0 ? "-pio" : nullptr; }, false, run_pio, true},
 		{[](const options& o) -> const char* { return o.partition_run ? "-partition" : nullptr; }, true, run_partition, true},
 		{[](const options& o) -> const char* { return !o.eli_analysis_run ? nullptr : o.qtaim_only ? "-qtaim" : "-eli_analysis"; }, false, run_basins, true}};
 	return list;

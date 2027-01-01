@@ -5,6 +5,8 @@
 **2027-01-01 (ICOHP counts a pair once):** `icohp` gives the number LOBSTER lists, half of what it was; `CobiTests.IcohpIsLobsters` is new (O2 against the published values per spin), `MatchesPySCF` and the `COBI_epoxide` golden have half the ICOHP, and `SumsOverOrbitalsAndPairs` takes every pair twice.
 
 **2027-01-01 (-dusk):** `-dusk` is the name of the option in help and wiki, `-occ` stays as the same option. `ConvenienceCoverageOptionTests.AnomDispOccAndSimpleFlags` parses both, and one `OccAnalysisTests` run uses `-dusk` behind `-fba`.
+**2027-01-01 (-pio):** `PioTests` (2) and `TomlIntegrationTests.PIO_epoxide` are new: a density block with known singular vectors, the sum of the pairs against the Wiberg NAO indices across three cuts of epoxide, and the table of its oxygen atom.
+
 **2027-01-01 (relaxed force constants):** `ForceConstantTests` (2) is new: model Hessians of a bent and a linear triatomic give back the inverse of their internal force field, and the hydrogen bond of the water dimer is listed once. `OccTaskTests` checks that `opt+freq` prints the table without the gradient warning. By hand: N2 and CO2 agree with the constants from their frequencies to 1e-3.
 
 **2027-01-01 (aromaticity of rings):** `RingTests` (3) is new: the shortest cycles of naphthalene, azulene, cubane, a tree and a 12-ring, the ligand ring under a metal, and PDI, FLU and HOMA of a hexagon with known delocalization indices. `ELI_contributions_epoxide` and `ELI_contributions_epoxide_orca7` gain the ring table (one three-membered ring); every other line is unchanged. Benzene at PBE0/def2-TZVP: PDI 0.105, FLU 0.000, HOMA 1.000, ICOBI(6) 0.050.

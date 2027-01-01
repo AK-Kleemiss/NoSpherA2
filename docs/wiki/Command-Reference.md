@@ -546,6 +546,8 @@ transfer and E2(D), and the DI uses the Mueller pair density; see
 | `-cobi_basis iao\|nao\|loewdin` | 1 | `iao` | Its orthonormal local basis. Where MINAO lacks an element, and for natural orbitals and `.fchk`, `iao` becomes `nao` and the table says so. Implies `-cobi` except in `-fba`. |
 | `-cobi_atoms <"C1,H2,C3"> [...]` | 1+ | | Also ICOBI(n) over each list of 2 to 9 atoms (1-based; the element may be left out and is not checked). Implies `-cobi` except in `-fba`. |
 | `-cobi_sigma <eV>` | 1 | `0.3` | Gaussian width of COBI(E). Implies `-cobi` except in `-fba`. |
+| `-pio [wfn] <A> [B]` | 1-3 | off | [Principal interacting orbitals](#principal-interacting-orbitals-pio) between fragments A and B (default: all other atoms), written to `<stem>.pio_log`. A fragment is a list of 1-based atoms and ranges without blanks, `Fe1,C2-C6`; the element may be left out and is not checked. In `-fba` when it is given. |
+| `-pio_cube <n>` | 1 | `0` | Cubes of the first n pairs, `<stem>_PIO_<k>_A.cube` and `_B.cube` (`_alpha_`/`_beta_` for an open shell), on the grid of `-resolution` and `-radius`. Needs `-pio` and all orbitals of the SCF (no `.fchk`, no natural orbitals). |
 | `-rgbi [wfn]` | 0-1 | off | Resonance-group bond indices of `<wfn>` or `-wfn`. |
 | `-rgbi_groups <"i,j,k"> [...]` | 1+ | | Explicit atom groups (comma-separated, per group). |
 | `-rgbi_basis nao\|ano` | 1 | `ano` | Orbital basis used for RGBI. |
@@ -580,6 +582,23 @@ The indices depend on the orthonormal basis. The default, IAOs, is a minimal bas
 exactly, as close as a molecule comes to LOBSTER's projection on a minimal basis. `loewdin` orthogonalises the whole
 AO basis, whose diffuse functions reach over the neighbours: O<sub>2</sub> in def2-SVP has 2.39 instead of 2.00, and the
 three-centre index of HF<sub>2</sub><sup>-</sup> drops from -0.175 to -0.015.
+
+### Principal interacting orbitals (PIO)
+
+`-pio` gives the PIOs of Zhang, Sheong and Lin (Chem. Eur. J. 24 (2018) 9639): the singular value decomposition of the block of
+the density matrix between two fragments, in natural atomic orbitals. It pairs one orbital of A with one of B, and a few pairs
+carry the whole bond:
+
+```sh
+NoSpherA2 -pio epoxide.gbw O1
+```
+
+* `index`: the share of the pair in the Wiberg bond index between the fragments, the squared singular value. All shares add up to
+  the sum of the ICOBIs of `-cobi -cobi_basis nao` over the atom pairs across the cut. 1 is a full two-electron bond.
+* `n(A)`, `n(B)`: the electrons in the two orbitals. 1/1 is a covalent bond, near 0/2 a donation from B to A; both add up to 2 for
+  one electron pair. The index is close to n(A) n(B).
+* Pairs with an index below 0.005 are left out. Degenerate pairs (the two π donations of an axial ligand) may be rotated among
+  each other, and their compositions with them.
 
 ### Probability density analysis (PDA)
 

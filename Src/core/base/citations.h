@@ -52,6 +52,7 @@ namespace citations
 		IBO,                //intrinsic atomic and bond orbitals
 		COBI,               //crystal orbital bond index
 		COHP,               //crystal orbital Hamilton population
+		PIO,                //principal interacting orbitals
 		Compliance          //relaxed force constants
 	};
 

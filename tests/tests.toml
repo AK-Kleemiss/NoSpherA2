@@ -735,6 +735,14 @@ good = "uh6_eli.good"
 eli_analysis = "uh6.gbw"
 
 # Every column of the contribution table sums to its ELI-D basin population.
+[PIO_epoxide]
+directory = "epoxide_gbw"
+good = "pio.good"
+
+[PIO_epoxide.args]
+wfn = "epoxide.gbw"
+pio = "O1"
+
 [ELI_contributions_epoxide]
 directory = "epoxide_gbw"
 good = "eli_contributions.good"
