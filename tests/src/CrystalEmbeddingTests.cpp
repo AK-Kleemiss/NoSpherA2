@@ -1,0 +1,106 @@
+//embedding = charges | self | salted of an -occ input: the field of the crystal around the central molecule
+#include "pch.h"
+#include <gtest/gtest.h>
+
+#include "core/wfn/ccsd_density.h"
+#include "core/base/convenience.h"
+#include "core/wfn/wfn_class.h"
+#include "core/wfn/wfn_dusk.h"
+#include "core/wfn/basis_set.h"
+#undef I
+
+#include <sstream>
+
+namespace
+{
+	const char* water = "3\n\nO 1.0 1.2 0.9\nH 1.76 1.79 0.9\nH 0.24 1.79 1.1\n";
+
+	std::filesystem::path dir()
+	{
+		const std::filesystem::path d = std::filesystem::temp_directory_path() / ("nos_embedding_" + std::string(::testing::UnitTest::GetInstance()->current_test_info()->name()));
+		std::filesystem::create_directories(d);
+		return d;
+	}
+
+	void write(const std::string& name, const std::string& text) { std::ofstream(dir() / name) << text; }
+
+	std::string cif(const double a, const double beta, const std::string& ops)
+	{
+		const std::string l = std::to_string(a);
+		return "data_x\n_cell_length_a " + l + "\n_cell_length_b " + l + "\n_cell_length_c " + l + "\n_cell_angle_alpha 90\n_cell_angle_beta " + std::to_string(beta)
+			+ "\n_cell_angle_gamma 90\nloop_\n_symmetry_equiv_pos_as_xyz\n" + ops + "\n";
+	}
+
+	double energy(const std::string& keys, const std::string& xyz = "m.xyz", const std::string& basis = "def2-svp")
+	{
+		write("m.toml", "threads = 2\n[scf]\ninput = \"" + (dir() / xyz).generic_string() + "\"\nmethod = \"hf\"\nbasis = \"" + basis + "\"\ndf-basis = \"def2-universal-jkfit\"\njk = \"ri\"\nguess = \"sad\"\nnosym = true\n" + keys);
+		std::ostringstream log;
+		wavefunction_from_toml(dir() / "m.toml", 0, dir() / "scf.log", log);
+		std::ifstream f(dir() / "scf.log");
+		const std::string t((std::istreambuf_iterator<char>(f)), {});
+		return std::stod(t.substr(t.rfind("E = ") + 4));
+	}
+
+	std::string crystal(const std::string& kind) { return "embedding = \"" + kind + "\"\nembedding_cif = \"" + (dir() / "m.cif").generic_string() + "\"\n"; }
+}
+
+//a polar P1 crystal against DUSK with every neighbour listed and the field 4 pi P / 3 put in by hand
+TEST(CrystalEmbeddingTests, ChargesAreTheLatticeSumToTheTinFoilLimit)
+{
+	write("m.xyz", water);
+	write("m.cif", cif(6.0, 90.0, "'x,y,z'"));
+	write("q.txt", "-0.8\n0.4\n0.4\n");
+	const double E = energy(crystal("charges") + "embedding_cutoff = 13\nembedding_charges = \"" + (dir() / "q.txt").generic_string() + "\"\n");
+	const double q[3] = { -0.8, 0.4, 0.4 }, b = constants::ang2bohr(1.0), a = 6.0 * b;
+	const std::vector<d3> x = { { 1.0 * b, 1.2 * b, 0.9 * b }, { 1.76 * b, 1.79 * b, 0.9 * b }, { 0.24 * b, 1.79 * b, 1.1 * b } };
+	dusk::Input in = dusk_input({ 8, 1, 1 }, x, 0, 1, *BasisSetLibrary::get_basis_set("def2-svp"));
+	in.options.method = "hf";
+	in.options.jk = dusk::JKMethod::RI;
+	in.aux_basis = dusk_basis(*BasisSetLibrary::get_basis_set("def2-universal-jkfit"), { 8, 1, 1 });
+	in.options.verbosity = 0;
+	dusk::SCF scf = dusk::make_scf(in);
+	std::vector<bite::PointCharge> pc;
+	for (int i = -2; i < 3; i++)
+		for (int j = -2; j < 3; j++)
+			for (int k = -2; k < 3; k++)
+				for (int c = 0; c < 3 && i * i + j * j + k * k > 0 && i * i + j * j + k * k < 5; c++)
+					pc.push_back({ q[c], { x[c][0] + i * a, x[c][1] + j * a, x[c][2] + k * a } });
+	scf.add_perturbation(dusk::point_charges(scf, pc));
+	d3 F{ 0, 0, 0 };
+	for (int c = 0; c < 3; c++)
+		for (int i = 0; i < 3; i++) F[i] += constants::FOUR_PI / 3.0 * q[c] * x[c][i] / (a * a * a);
+	scf.add_perturbation(dusk::electric_field(scf, F));
+	EXPECT_NEAR(E, scf.run().energy, 1e-6);
+}
+
+//the same crystal with every neighbour as a fitted density and as multipoles, in a group with rotations, glide planes and inversion
+TEST(CrystalEmbeddingTests, DensitiesAndMultipolesAgreeAtDistance)
+{
+	write("m.xyz", "3\n\nO 3.0 3.1 2.8\nH 3.76 3.69 2.8\nH 2.24 3.69 3.0\n");
+	write("m.cif", cif(12.0, 100.0, "'x, y, z'\n'-x, y+1/2, -z+1/2'\n'-x, -y, -z'\n'x, -y-1/2, z-1/2'"));
+	const double iso = energy(""), close = energy(crystal("self") + "embedding_radius = 11\n"), distant = energy(crystal("self") + "embedding_radius = 0\n");
+	EXPECT_GT(std::abs(close - iso), 1e-5);
+	EXPECT_NEAR(close, distant, 0.05 * std::abs(iso - close));
+}
+
+//half a molecule on a mirror plane is refused, the whole one runs: its images coincide and count once
+TEST(CrystalEmbeddingTests, NeedsTheWholeAsymmetricUnit)
+{
+	write("m.xyz", "3\n\nO 0.0 1.2 0.9\nH 0.76 1.79 0.9\nH -0.76 1.79 0.9\n");
+	write("m.cif", cif(5.0, 90.0, "'x,y,z'\n'-x,y,z'"));
+	write("p1.cif", cif(5.0, 90.0, "'x,y,z'"));
+	const std::string k = crystal("self");
+	const double E = energy(k);
+	EXPECT_NEAR(E, energy("embedding = \"self\"\nembedding_cif = \"" + (dir() / "p1.cif").generic_string() + "\"\n"), 1e-6);
+	EXPECT_EXIT(energy(k + "charge = 1\nmultiplicity = 2\n"), ::testing::ExitedWithCode(ERROR_CHECK_EXIT_CODE), ".*");
+}
+
+//SALTED neighbours of cysteine bind about as much as those with the density of the SCF
+TEST(CrystalEmbeddingTests, SaltedNeighbours)
+{
+	const std::filesystem::path root = nos_test_repo_root() / "tests" / "SALTED";
+	std::filesystem::copy_file(root / "test_cysteine.xyz", dir() / "cys.xyz", std::filesystem::copy_options::overwrite_existing);
+	const std::string c = "embedding_radius = 4\nembedding_cif = \"" + (root / "test_cysteine.cif").generic_string() + "\"\n";
+	const double iso = energy("", "cys.xyz", "sto-3g"), salted = energy("embedding = \"salted\"\n" + c + "embedding_model = \"" + (root / "Model").generic_string() + "\"\n", "cys.xyz", "sto-3g"), self = energy("embedding = \"self\"\n" + c, "cys.xyz", "sto-3g");
+	EXPECT_NEAR(salted - iso, 2.0 * (self - iso), 0.3 * (iso - salted));
+}

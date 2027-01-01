@@ -11,6 +11,7 @@
 #include "td_density.h"
 #include "reaction_path.h"
 #include "force_constants.h"
+#include "crystal_embedding.h"
 #include <dusk/ci.hpp>
 #include <dusk/tddft.hpp>
 #include <dusk/ecp.hpp>
@@ -344,6 +345,23 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 	err_checkf(guess == "auto" || guess == "sad", "-occ: guess must be auto or sad", log);
 	const std::string nosym = to_lower(take("scf.nosym", "false"));
 	err_checkf(nosym == "true" || nosym == "false", "-occ: nosym must be true or false", log);
+	embedding_task emb;
+	emb.kind = to_lower(take("scf.embedding", "none"));
+	const bool embedded = emb.kind != "none";
+	if (embedded) {
+		const auto file = [&](const std::string& key) {
+			std::filesystem::path p = take("scf." + key, "");
+			err_checkf(!p.empty(), "-occ: embedding = \"" + emb.kind + "\" needs " + key, log);
+			return p.is_relative() && !std::filesystem::exists(p) ? toml.parent_path() / p : p;
+		};
+		emb.cif = file("embedding_cif");
+		emb.source = emb.kind == "self" ? std::filesystem::path(df.empty() ? "def2-universal-jkfit" : df) : file(emb.kind == "charges" ? "embedding_charges" : "embedding_model");
+		emb.radius = real("embedding_radius", take("scf.embedding_radius", "6"));
+		emb.cutoff = real("embedding_cutoff", take("scf.embedding_cutoff", "30"));
+		emb.repulsion = real("embedding_repulsion", take("scf.embedding_repulsion", "0"));
+	}
+	err_checkf(!embedded || emb.kind == "salted" || emb.kind == "self" || emb.kind == "charges", "-occ: embedding must be none, salted, self or charges", log);
+	err_checkf(!embedded || (task == "energy" && !corr && !ci && !td && solvent.empty()), "-occ: embedding is for the energy and density of an SCF without a solvent", log);
 	//the level follows the largest Lebedev rule; radial precision and smallest angular rule are read and ignored
 	take("scf.dft_grid_min_angular", "");
 	take("scf.dft_grid_radial_precision", "");
@@ -470,7 +488,7 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 		//than the symmetry saves); its atoms are moved onto it, at most 1e-4 bohr
 		std::vector<dusk::SymmetryOperation> group;
 		double moved = 0.0;
-		if (task == "energy" && !corr && !ci && !td && nosym == "false" && in.options.reference == dusk::Reference::Restricted) {
+		if (task == "energy" && !corr && !ci && !td && !embedded && nosym == "false" && in.options.reference == dusk::Reference::Restricted) {
 			dusk::Molecule m = dusk::molecule(in);
 			try { group = dusk::find_symmetry(m, 1e-5, &moved); }
 			catch (const std::invalid_argument&) { group.clear(); }
@@ -483,6 +501,7 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 		dusk::SCF scf = dusk::make_scf(in);
 		if (!group.empty()) scf.set_symmetry(group);
 		if (in.start) scf.set_guess(*in.start);
+		if (embedded) add_crystal_embedding(emb, scf, log);
 		scf.set_iteration_callback([&](const dusk::IterationInfo& i) {
 			out << std::setw(4) << i.iteration << std::fixed << std::setprecision(10) << std::setw(20) << i.energy << std::scientific << std::setprecision(3)
 				<< std::setw(12) << i.energy_change << std::setw(12) << i.commutator << (i.second_order ? " TRAH" : "") << std::defaultfloat << std::endl;
