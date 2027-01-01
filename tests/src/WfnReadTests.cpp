@@ -1,11 +1,13 @@
 #include "pch.h"
 
 #include "core/base/convenience.h"
+#include "core/analysis/analyses.h"
 #include "core/base/constants.h"
 #include "core/wfn/atoms.h"
 #include "core/xcw/cell.h"
 #include "core/wfn/wfn_class.h"
 #include "core/wfn/mo_class.h"
+#include "core/wfn/fchk.h"
 #include <occ/qm/hf.h>
 #include <occ/qm/scf.h>
 #include <spdlog/spdlog.h>
@@ -825,6 +827,22 @@ namespace
 		}
 	}
 
+	//the unit after [Atoms] counts in any case
+	TEST(WfnReadIoTests, MoldenAngstromInCapitals)
+	{
+		for (const std::string unit : { "Angs", "ANGS", "(ANGS)", "AU" })
+		{
+			const std::filesystem::path p = tmp_path("unit.molden");
+			write_text(p, "[Molden Format]\n[Title]\n H\n[Atoms] " + unit + "\nH 1 1 0.0 0.0 1.0\n[GTO]\n  1 0\n s    1 1.00\n     1.2 1.0\n\n"
+				"[MO]\n Sym= A\n Ene= -0.50\n Spin= Alpha\n Occup= 1.0\n   1   1.0\n");
+			WFN w(e_origin::molden);
+			std::ostringstream log;
+			ASSERT_TRUE(w.read_molden(p, log, false));
+			std::filesystem::remove(p);
+			EXPECT_NEAR(w.get_atom_coordinate(0, 2), unit == "AU" ? 1.0 : constants::ang2bohr(1.0), 1e-12) << unit;
+		}
+	}
+
 	//the F2 molden without spherical flags takes the cartesian shell path: 2 x (4 s + 4 p x 3) = 32 primitives, 8
 	//restricted MOs of a valence-only (7 electrons per F) basis and a density that is mirror symmetric about the bond
 	//midpoint; the file's contraction coefficients carry the primitive norms (both contractions integrate to one by
@@ -857,6 +875,66 @@ namespace
 		EXPECT_NEAR(occ_sum, 14.0, 1e-12);
 		EXPECT_GT(w.compute_dens(d3{ mid, 0.0, 0.0 }), 0.0);
 		expect_orthonormal(w, 1e-8);
+	}
+
+	//Rb+ with the def2 ECP: 8 electrons are 29 fewer than Z, so without its charge the core is not declared but named
+	TEST(WfnReadIoTests, ChargedEcpWavefunctionWarnsWithoutItsCharge)
+	{
+		WFN w(e_origin::wfn);
+		w.push_back_atom("Rb", 0.0, 0.0, 0.0, 37);
+		for (int m = 0; m < 4; m++) w.push_back_MO(m + 1, 2.0, -1.0);
+		std::ostringstream log, charged;
+		w.declare_ECPs_if_core_electrons_are_missing(log);
+		EXPECT_FALSE(w.get_has_ECPs());
+		EXPECT_NE(log.str().find("29 fewer than the nuclei carry at charge 0"), std::string::npos) << log.str();
+		EXPECT_NE(log.str().find("no ECP core is declared from the file"), std::string::npos) << log.str();
+		w.set_charge(1);
+		w.declare_ECPs_if_core_electrons_are_missing(charged);
+		EXPECT_TRUE(w.get_has_ECPs());
+		EXPECT_EQ(w.get_nr_ECP_electrons(), 28u);
+		//an all-electron cation is not short of a core
+		WFN full(e_origin::wfn);
+		full.push_back_atom("Rb", 0.0, 0.0, 0.0, 37);
+		for (int m = 0; m < 18; m++) full.push_back_MO(m + 1, 2.0, -1.0);
+		std::ostringstream none;
+		full.declare_ECPs_if_core_electrons_are_missing(none);
+		EXPECT_TRUE(none.str().empty()) << none.str();
+	}
+
+	//-partition read the wavefunction without -charge, so Rb+ kept its missing core and a charge of about +29
+	TEST(WfnReadIoTests, PartitionTakesTheChargeOfAnEcpWavefunction)
+	{
+		const auto dir = tmp_path("partition_charge");
+		std::filesystem::create_directories(dir);
+		{
+			WFN w(e_origin::wfn);
+			w.push_back_atom("Rb", 0.0, 0.0, 0.0, 37);
+			for (int m = 0; m < 4; m++) w.push_back_MO(m + 1, 2.0, -1.0);
+			for (int t = 0; t < 4; t++) {
+				double c[4] = { 0.0, 0.0, 0.0, 0.0 };
+				c[t] = constants::axial_prim_norm(t > 0, 1.0);
+				w.add_primitive(1, t + 1, 1.0, c);
+			}
+			ASSERT_TRUE(w.write_wfn(dir / "rb.wfn", false, false));
+		}
+		options opt;
+		opt.wfn = dir / "rb.wfn";
+		opt.charge = 1;
+		opt.partition_run = true;
+		for (const analysis& a : analyses())
+			if (a.asked(opt)) {
+				EXPECT_EQ(a.run(opt, "", std::cout), 0);
+			}
+		std::ifstream in(dir / "rb.xyzq");
+		std::string label;
+		double x, y, z, q = 0.0;
+		for (std::string line; std::getline(in, line);) {
+			std::istringstream s(line);
+			if (s >> label >> x >> y >> z >> q && label.starts_with("Rb")) break;
+		}
+		EXPECT_NEAR(q, 1.0, 0.01);
+		in.close();
+		std::filesystem::remove_all(dir);
 	}
 
 	//the spherical F molden against the wfn written from it: the same density at every probe point to the
@@ -1156,6 +1234,32 @@ namespace
 	}
 
 	//------------------------------------------------------------ death tests ------------------------------------------------------------
+
+	//a block with the layout of a .fchk to the character is parsed in one go, any other one line by line; the file may end without
+	//a newline, but not inside a number
+	TEST(WfnReadIoTests, FchkBlocksInAnyLayout)
+	{
+		const std::filesystem::path p = tmp_path("blocks.fchk");
+		const std::string head = "X                                          R   N=           7\n";
+		const std::string rows = "  1.00000000E+00 -2.50000000E-01  3.00000000E+00  4.00000000E+00  5.00000000E+00\n  6.00000000E+00  7.00000000E-10";
+		const vec expected{ 1.0, -0.25, 3.0, 4.0, 5.0, 6.0, 7e-10 };
+		std::string crlf = head + rows + "\n";
+		for (size_t i = 0; (i = crlf.find('\n', i)) != std::string::npos; i += 2) crlf.insert(i, "\r");
+		for (const std::string& text : { head + rows + "\n", head + rows, crlf })
+		{
+			std::ofstream(p, std::ios::binary) << text;
+			std::ifstream in(p, std::ios::binary);
+			vec v;
+			ASSERT_TRUE(read_fchk_double_block(in, "X ", v)) << text;
+			EXPECT_EQ(v, expected);
+		}
+		std::ofstream(p, std::ios::binary) << head + rows.substr(0, rows.size() - 3);
+		std::ifstream in(p, std::ios::binary);
+		vec v;
+		EXPECT_FALSE(read_fchk_double_block(in, "X ", v));
+		in.close();
+		std::filesystem::remove(p);
+	}
 
 	//a wfn header without counts, an unknown extension and a tonto name without a recognised extension all end in
 	//err_checkf's exit(-1)

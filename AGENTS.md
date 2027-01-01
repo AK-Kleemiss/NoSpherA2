@@ -311,6 +311,12 @@ alternative is one flag away in each case.
 
 ## Current Validation Notes
 
+As of 2026-12-29 (hkl, tables, cubes, XCW fixes, branch `hkl-tsc-cube-xcw-fixes`), XCW reads F2 and sigma with any number of
+decimals, `-merge` writes only the common reflections, cubes over periodic images are formed from the summed density, ELF is 0.5 for
+the uniform gas and spin-resolved for open shells, and `free_set` keeps reflections out of an XCW fit; 37 tests are new and five
+goldens were regenerated. `ctest -j 8` without the `slow-` and `smoke` labels on a CUDA `release-windows` build (GPU present)
+reports **1652 passed, 0 failed, 14 skipped** (2 disabled) of 1668. See `UNIT_TESTS_STATUS.md`.
+
 As of 2026-12-22 (SALTED memory budget), the centre slices of a SALTED prediction are sized from `-mem` (else 4 GiB, or
 half the free memory if less) and the model's per-centre arrays, every slice hands featomic only its centres' environment,
 the parts of a merged model no longer solve the whole structure's EEQ, and featomic gets the structure in a box (without a cell

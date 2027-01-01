@@ -10,6 +10,7 @@
 #include "core/integration/GridManager.h"
 #include "core/properties/properties.h"
 #include "core/analysis/b2c.h"
+#include "core/analysis/eli_family.h"
 
 namespace {
 
@@ -92,12 +93,11 @@ struct H2Model {
 	// ELI-D for a closed shell: rho_s (12 / g_s)^(3/8) with rho_s = rho / 2 and g_s = curvature / 4
 	double eli(const d3 &p) const { return 0.5 * rho(p) * std::pow(48.0 / curvature(p), 3.0 / 8.0); }
 	// ELF: 1 / (1 + chi^2), chi = D / D_h with the Pauli kinetic energy density D = curvature / (2 rho) and
-	// D_h = rho^(5/3) / constants::ctelf. The code's ctelf = 10 / (3 (6 pi^2)^(2/3)) = 0.2194 is 2^(2/3) below the
-	// Becke-Edgecombe closed-shell 10 / (3 (3 pi^2)^(2/3)) = 0.3483; the test takes the code's constant so the
-	// functional form is what it checks, the constant itself is Florian's call
+	// the Becke-Edgecombe closed-shell D_h = 3/10 (3 pi^2)^(2/3) rho^(5/3), written out so a wrong constant fails
 	double elf(const d3 &p) const
 	{
-		const double chi = constants::ctelf * std::pow(rho(p), -5.0 / 3.0) * curvature(p) / (2.0 * rho(p));
+		const double d_h = 0.3 * std::pow(3.0 * constants::PI * constants::PI, 2.0 / 3.0) * std::pow(rho(p), 5.0 / 3.0);
+		const double chi = curvature(p) / (2.0 * rho(p)) / d_h;
 		return 1.0 / (1.0 + chi * chi);
 	}
 };
@@ -370,6 +370,57 @@ TEST(PropertiesGridTests, CalcPropElfOnlyMatchesAnalyticElf)
 	EXPECT_FALSE(cubes[cube_type::RDG].get_loaded());
 }
 
+// a restricted open shell (occupations 2, 1): alpha holds both orbitals, beta the bonding one alone, whose D is 0, so
+// chi = D_a / (D0_a + D0_b) with D_a = |psi0 grad psi1 - psi1 grad psi0|^2 / (2 rho_a); the spin density is psi1^2
+TEST(PropertiesGridTests, RestrictedOpenShellElfAndSpinDensityAreSpinResolved)
+{
+	const H2Model m(1.0, 1.0, true, 1.0);
+	const cube grid = make_grid(N, H);
+	std::vector<cube> cubes = property_cubes(grid, { cube_type::Elf });
+	std::ostringstream log;
+	Calc_Prop(cubes, m.wavy, RADIUS, log, true, false);
+	cube spin = make_grid(N, H);
+	Calc_S_Rho(spin, m.wavy, RADIUS, log, true, false);
+	const double c0 = 0.3 * std::pow(6.0 * constants::PI * constants::PI, 2.0 / 3.0);
+	double moved = 0.0;
+	for (int x = 0; x < N; x++)
+		for (int y = 0; y < N; y++)
+			for (int z = 0; z < N; z++)
+			{
+				const d3 p = grid.get_pos(x, y, z);
+				const bool in = inside(m.wavy, p, RADIUS);
+				const double b = m.psi0(p) * m.psi0(p), a = b + m.psi1(p) * m.psi1(p);
+				const double chi = 0.5 * m.curvature(p) / (2.0 * a) / (c0 * (std::pow(a, 5.0 / 3.0) + std::pow(b, 5.0 / 3.0)));
+				EXPECT_NEAR(cubes[cube_type::Elf].get_value(x, y, z), in ? 1.0 / (1.0 + chi * chi) : 0.0, 1e-8);
+				EXPECT_NEAR(spin.get_value(x, y, z), in ? a - b : 0.0, 1e-12);
+				if (in) moved = std::max(moved, std::abs(1.0 / (1.0 + chi * chi) - m.elf(p)));
+			}
+	EXPECT_GT(moved, 0.05); // the closed-shell form on the total density is not this
+}
+
+// one spin alone: chi = 0.2194 D rho^(-5/3); equal spins: the closed-shell constant with the total density
+TEST(PropertiesGridTests, SpinResolvedElfReachesBothLimits)
+{
+	eli_family::SpinFields f;
+	f.rho[0] = 0.3, f.T[0] = 1.1, f.grad[0] = { 0.2, -0.1, 0.4 };
+	const double D = 0.5 * 1.1 - 0.21 / (8.0 * 0.3), chi = 0.21940410461 * D * std::pow(0.3, -5.0 / 3.0);
+	EXPECT_NEAR(eli_family::elf(f), 1.0 / (1.0 + chi * chi), 1e-10);
+	f.rho[1] = f.rho[0], f.T[1] = f.T[0], f.grad[1] = f.grad[0];
+	const double chi2 = constants::ctelf * 2.0 * D * std::pow(0.6, -5.0 / 3.0);
+	EXPECT_NEAR(eli_family::elf(f), 1.0 / (1.0 + chi2 * chi2), 1e-12);
+}
+
+// a doubly occupied orbital holds one electron of each spin
+TEST(PropertiesGridTests, ClosedShellHasNoSpinDensity)
+{
+	const H2Model m(1.0, 1.0, true, 2.0);
+	cube spin = make_grid(N, H);
+	std::ostringstream log;
+	Calc_S_Rho(spin, m.wavy, RADIUS, log, true, false);
+	EXPECT_EQ(spin.max_value(), 0.0);
+	EXPECT_EQ(spin.min_value(), 0.0);
+}
+
 // Calc_Prop with only Eli requested takes the computeELI branch
 TEST(PropertiesGridTests, CalcPropEliOnlyMatchesAnalyticEliD)
 {
@@ -463,6 +514,65 @@ TEST(PropertiesGridTests, CalcPropRdgSignsRhoByMiddleEigenvalueAndMasksWith101)
 				EXPECT_NEAR(rdg.get_value(x, y, z), expected, 1e-8 * std::max(1.0, expected));
 				EXPECT_NEAR(std::abs(rho.get_value(x, y, z)), m.rho(p), 1e-12);
 			}
+}
+
+// with wrap ELF, ELI-D and the RDG are functions of the density, gradient and kinetic energy density summed over the
+// periodic images, not sums of the images' values; |sign(lambda2) rho| is the density of the wrapped Calc_Rho
+TEST(PropertiesGridTests, CalcPropPeriodicImagesAreSummedBeforeTheNonAdditiveFields)
+{
+	const H2Model m(1.0, 1.0, true, 2.0);
+	const int n = 9;
+	const cube grid = make_grid(n, H);
+	std::vector<cube> cubes = property_cubes(grid, { cube_type::RDG, cube_type::Elf, cube_type::Eli, cube_type::Lap });
+	std::ostringstream log;
+	Calc_Prop(cubes, m.wavy, RADIUS, log, true, true);
+	cube density = make_grid(n, H);
+	Calc_Rho(density, m.wavy, RADIUS, log, true);
+	const double alpha = 1.0 / (2.0 * std::cbrt(3.0 * constants::PI * constants::PI));
+	int overlapping = 0;
+	for (int x = 0; x < n; x++)
+		for (int y = 0; y < n; y++)
+			for (int z = 0; z < n; z++)
+			{
+				double rho = 0.0, tau = 0.0, lap = 0.0, g2 = 0.0;
+				d3 g{ 0.0, 0.0, 0.0 };
+				int images = 0;
+				for (int i = -1; i <= 1; i++)
+					for (int j = -1; j <= 1; j++)
+						for (int k = -1; k <= 1; k++)
+						{
+							const d3 p = grid.get_pos(x + i * n, y + j * n, z + k * n);
+							if (!inside(m.wavy, p, RADIUS))
+								continue;
+							images++;
+							rho += m.rho(p);
+							lap += m.lap_rho(p);
+							const d3 gr = m.grad_rho(p), g0 = m.grad_psi0(p), g1 = m.grad_psi1(p);
+							for (int c = 0; c < 3; c++)
+							{
+								g[c] += gr[c];
+								tau += 2.0 * g0[c] * g0[c] + m.n1 * g1[c] * g1[c];
+							}
+						}
+				if (images == 0)
+				{
+					EXPECT_EQ(cubes[cube_type::RDG].get_value(x, y, z), 101.0);
+					EXPECT_EQ(cubes[cube_type::Elf].get_value(x, y, z), 0.0);
+					continue;
+				}
+				overlapping += images > 1 ? 1 : 0;
+				for (int c = 0; c < 3; c++)
+					g2 += g[c] * g[c];
+				const double curvature = rho * tau - 0.25 * g2, chi = constants::ctelf * std::pow(rho, -5.0 / 3.0) * curvature / (2.0 * rho);
+				const double eli = 0.5 * rho * std::pow(48.0 / curvature, 3.0 / 8.0), rdg = alpha * std::sqrt(g2) / std::pow(rho, 4.0 / 3.0);
+				EXPECT_NEAR(cubes[cube_type::Elf].get_value(x, y, z), 1.0 / (1.0 + chi * chi), 1e-8);
+				EXPECT_NEAR(cubes[cube_type::Eli].get_value(x, y, z), eli, 1e-6 * eli);
+				EXPECT_NEAR(cubes[cube_type::RDG].get_value(x, y, z), rdg, 1e-7 * std::max(1.0, rdg));
+				EXPECT_NEAR(cubes[cube_type::Lap].get_value(x, y, z), lap, 1e-10);
+				EXPECT_NEAR(std::abs(cubes[cube_type::Rho].get_value(x, y, z)), rho, 1e-12);
+				EXPECT_NEAR(density.get_value(x, y, z), rho, 1e-12);
+			}
+	EXPECT_GT(overlapping, 100);
 }
 
 // Calc_ESP on a single gaussian atom: Z/r from the nucleus minus the potential of a spherical
@@ -806,9 +916,10 @@ TEST(PropertiesPromolTests, StaticDeformationDensityMatchesThakkarSumsBothWays)
 			for (int z = 0; z < N; z++)
 			{
 				const d3 p = grid.get_pos(x, y, z);
-				spher.set_value(x, y, z, hydrogen.get_radial_density(dist(p, m.wavy.get_atom_pos(0))) + hydrogen.get_radial_density(dist(p, m.wavy.get_atom_pos(1))));
+				if (inside(m.wavy, p, RADIUS)) // Calc_Spherical_Dens cuts here too, the difference itself does not
+					spher.set_value(x, y, z, hydrogen.get_radial_density(dist(p, m.wavy.get_atom_pos(0))) + hydrogen.get_radial_density(dist(p, m.wavy.get_atom_pos(1))));
 			}
-	Calc_Static_Def(cubes, m.wavy, RADIUS, log, false);
+	Calc_Static_Def(cubes, log);
 
 	int checked = 0;
 	for (int x = 0; x < N; x++)
@@ -831,6 +942,30 @@ TEST(PropertiesPromolTests, StaticDeformationDensityMatchesThakkarSumsBothWays)
 	// the free H atom holds one electron more than the gaussian bond puts near a proton's shell,
 	// so the deformation density is negative right on the nucleus
 	EXPECT_LT(def.get_value(4, 8, 8), 0.0);
+}
+
+// in a cell smaller than the radius every voxel lies near several periodic images; Rho and the spherical density hold
+// their sum already, so the deformation density is the plain difference and not that times the image count
+TEST(PropertiesPromolTests, StaticDeformationDensityCountsAPeriodicVoxelOnce)
+{
+	const H2Model m(1.0, 1.0);
+	const int n = 9;
+	const cube grid = make_grid(n, H);
+	std::ostringstream log;
+	std::vector<cube> cubes = property_cubes(grid, { cube_type::DEF, cube_type::spherical_density });
+	Calc_Rho(cubes[cube_type::Rho], m.wavy, RADIUS, log, true);
+	Calc_Spherical_Dens(cubes[cube_type::spherical_density], m.wavy, RADIUS, log, true);
+	Calc_Static_Def(cubes, log);
+	double largest = 0.0;
+	for (int x = 0; x < n; x++)
+		for (int y = 0; y < n; y++)
+			for (int z = 0; z < n; z++)
+			{
+				const double expected = cubes[cube_type::Rho].get_value(x, y, z) - cubes[cube_type::spherical_density].get_value(x, y, z);
+				EXPECT_NEAR(cubes[cube_type::DEF].get_value(x, y, z), expected, 1e-14);
+				largest = std::max(largest, std::abs(expected));
+			}
+	EXPECT_GT(largest, 1e-2);
 }
 
 // Calc_Spherical_Dens on the table interpolator reproduces the exact Thakkar sums
@@ -1558,6 +1693,34 @@ TEST(PropertiesBasinTests, LegacyB2cWritesLogAndSelectedBasinCube)
 	EXPECT_TRUE(ok);
 	EXPECT_TRUE(std::filesystem::exists(dir / "h2.b2c_log"));
 	EXPECT_TRUE(std::filesystem::exists(dir / "h2_1_basins.cube"));
+	std::filesystem::remove_all(dir);
+}
+
+// -rdg replaces the Rho cube by sign(lambda2) rho; _rho.cube still holds the density, with -def in the same run and without
+TEST(PropertiesDriverTests, RdgWithDefKeepsTheDensityCube)
+{
+	const std::filesystem::path dir = temp_dir("rdg_def");
+	H2Model m(1.0, 1.0);
+	ASSERT_TRUE(m.wavy.write_wfn(dir / "h2.wfn", false, true));
+	for (const bool def : { true, false })
+	{
+	options opt;
+	opt.wfn = (dir / "h2.wfn").string();
+	opt.properties.rdg = true;
+	opt.properties.def = def;
+	opt.properties.resolution = 0.3;
+	opt.properties.radius = 1.5;
+	const std::filesystem::path old_cwd = std::filesystem::current_path();
+	std::filesystem::current_path(dir);
+	properties_calculation(opt);
+	std::filesystem::current_path(old_cwd);
+	std::ostringstream log;
+	const cube rho(dir / "h2_rho.cube", true, m.wavy, log);
+	const cube signed_rho(dir / "h2_signed_rho.cube", true, m.wavy, log);
+	EXPECT_LT(signed_rho.min_value(), -0.1);
+	EXPECT_GE(rho.min_value(), 0.0);
+	EXPECT_NEAR(rho.max_value(), -signed_rho.min_value(), 1e-5);
+	}
 	std::filesystem::remove_all(dir);
 }
 

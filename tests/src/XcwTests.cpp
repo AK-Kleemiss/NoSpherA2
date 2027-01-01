@@ -715,6 +715,40 @@ namespace
 		}
 	}
 
+	//set_phases gives every operation exp(2 pi i h.t) with the measured h, also in P3(1)21 with x,y,z last
+	TEST(XcwAdpTests, TranslationPhasesDoNotDependOnTheOrderOfTheOperations)
+	{
+		const auto dir = std::filesystem::temp_directory_path() / ("nosphera2_xcw_tests_" + test_name());
+		std::filesystem::create_directories(dir);
+		std::ofstream(dir / "he.cif") << "data_he\n_cell_length_a 6.0\n_cell_length_b 6.0\n_cell_length_c 8.0\n"
+			"_cell_angle_alpha 90\n_cell_angle_beta 90\n_cell_angle_gamma 120\n"
+			"loop_\n_space_group_symop_operation_xyz\n'y, x, -z'\n'x-y, -y, -z+2/3'\n'-x, -x+y, -z+1/3'\n'-y, x-y, z+1/3'\n'-x+y, -x, z+2/3'\n'x, y, z'\n"
+			"loop_\n_atom_site_label\n_atom_site_type_symbol\n_atom_site_fract_x\n_atom_site_fract_y\n_atom_site_fract_z\nHe1 He 0.1 0.25 0.07\n";
+		std::ofstream(dir / "he.hkl") << "   0   1   1  100.00    1.00\n   1   1   2  100.00    1.00\n   2   0   1  100.00    1.00\n   1   0  -4  100.00    1.00\n";
+		std::ofstream(dir / "settings.txt") << "normal params 1 basis_set sto-3g charge 0 mult 1 rhf start 0 step_size 0.01 end 0";
+		options opt;
+		opt.xcw_settings_path = dir / "settings.txt";
+		opt.cif = dir / "he.cif";
+		opt.hkl = dir / "he.hkl";
+		opt.do_XCW = true;
+		std::stringstream log;
+		std::streambuf* const old_cout = std::cout.rdbuf(log.rdbuf());
+		opt.loadXCWsettings();
+		structure_factors SF(opt);
+		SF.set_phases();
+		std::cout.rdbuf(old_cout);
+		std::filesystem::remove_all(dir);
+		const double t[6] = { 0.0, 2.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0, 2.0 / 3.0, 0.0 };
+		ASSERT_EQ(SF.scatter_data.hkl.size(), 4u);
+		int r = 0;
+		for (const i3& h : SF.scatter_data.hkl) {
+			ASSERT_EQ(SF.translation_phase_facts[r].size(), 6u);
+			for (int s = 0; s < 6; s++)
+				EXPECT_LT(std::abs(SF.translation_phase_facts[r][s] - std::exp(cdouble(0, constants::TWO_PI * h[2] * t[s]))), 1e-12) << h[0] << h[1] << h[2] << " operation " << s;
+			r++;
+		}
+	}
+
 	//transform_ADPs takes M and applies T'_{ij..} = sum M_pi M_qj .. T_pq.. : for the rank-2 U that is
 	//M^T U M, checked against a hand-multiplied three-fold (which tells M from M^T), and for C and D the
 	//sign pattern of a two-fold along b (every 0 or 2 index flips the sign)
@@ -1105,6 +1139,20 @@ namespace
 		EXPECT_EQ(parse_error("basis_set sto-3g save out.bin"), "Unknown keyword 'save'");
 		EXPECT_EQ(parse_error("basis_set sto-3g safe out.bin"), "Unknown keyword 'safe'");
 		EXPECT_EQ(parse_error("basis_set sto-3g read"), "Unknown keyword 'read'");
+	}
+
+	// `free_set <percent> [seed]`: off by default, the seed optional before a keyword and at the end of the file
+	TEST(XcwSettingsTests, FreeSetPercentAndSeed)
+	{
+		EXPECT_EQ(parsed("basis_set sto-3g").free_percent, 0.0);
+		const options::XCW_settings s = parsed("free_set 5 basis_set sto-3g i_sigma 3");
+		EXPECT_DOUBLE_EQ(s.free_percent, 5.0);
+		EXPECT_EQ(s.free_seed, 0);
+		EXPECT_DOUBLE_EQ(s.i_sigma_cutoff, 3.0);
+		EXPECT_DOUBLE_EQ(parsed("basis_set sto-3g free_set 7.5").free_percent, 7.5);
+		EXPECT_EQ(parsed("basis_set sto-3g free_set 7.5 12").free_seed, 12);
+		for (const char* bad : { "basis_set sto-3g free_set", "basis_set sto-3g free_set 0", "basis_set sto-3g free_set 51", "basis_set sto-3g free_set f" })
+			EXPECT_EQ(parse_error(bad), "Expected a percentage above 0 and at most 50 after 'free_set'") << bad;
 	}
 
 	//cell::remove_inv_vectors keeps the first of every inversion related pair in hkl_enlarged's order and

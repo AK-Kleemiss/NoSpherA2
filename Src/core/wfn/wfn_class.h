@@ -324,7 +324,7 @@ public:
 	static bool known_wavefunction_format(const std::filesystem::path& fileName);
 	/** @brief Declare def2 ECP cores when the orbitals hold exactly constants::ECP_electrons fewer
 	 *  electrons than the nuclei carry; no file states an ECP without -ECP, and filling from Z would
-	 *  count electrons the basis does not describe.  Any other deficit is left alone. */
+	 *  count electrons the basis does not describe.  Any other deficit above half the core only warns. */
 	void declare_ECPs_if_core_electrons_are_missing(std::ostream& file);
 	/** Read legacy .wfn /.ffn file. */
 	bool read_wfn(const std::filesystem::path& fileName, const bool& debug, std::ostream& file);
@@ -365,6 +365,7 @@ public:
 	};
 	/** Get whether this is an unrestricted calculation */
 	bool get_is_unrestricted() const { return is_unrestricted; };
+	void set_is_unrestricted(const bool in) { is_unrestricted = in; };
 	const vec& get_natural_rotation() const { return natural_rotation; };
 	/** Print primitive information to stdout. */
 	void print_primitive(const int& nr) const;
