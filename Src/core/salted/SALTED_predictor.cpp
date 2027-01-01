@@ -16,6 +16,7 @@
 #include "citations.h"
 #include "tuning.h"
 #include <numeric>
+#include <unordered_map>
 #include <nlohmann/json.hpp>
 #include <cstring>
 #include <filesystem>
@@ -399,6 +400,22 @@ void SALTEDPredictor::build_merged(const WFN& wavy_in, options& opt_in, const pa
 			return x.type == y.type && x.exp == y.exp && x.coefficient == y.coefficient; });
 	};
 	auto radius = [](const int Z) { return Z < 114 ? constants::covalent_radii[Z] : 1.5; };
+	// Bond partners (x <= 1.3) come from cells of edge 1.3 (2 r_max): the plain pair loop took 242 s on the 241k-atom
+	// ribosome. Each atom visits its 27 cells' atoms in ascending index, as the pair loop did, so shell[0] is the same.
+	const int ncen = wavy_in.get_ncen();
+	double r_max = 0.0;
+	for (int a = 0; a < ncen; a++) r_max = std::max(r_max, radius(wavy_in.get_atom_charge(a)));
+	const double cell_h = constants::ang2bohr(1.3 * 2.0 * r_max);
+	auto cell_key = [](const std::array<long long, 3>& c) { return ((c[0] + (1LL << 20)) << 42) | ((c[1] + (1LL << 20)) << 21) | (c[2] + (1LL << 20)); };
+	std::vector<std::array<long long, 3>> cell_of(ncen);
+	std::unordered_map<long long, ivec> cells;
+	for (int a = 0; a < ncen; a++)
+	{
+		const d3 p = wavy_in.get_atom_pos(a);
+		for (int i = 0; i < 3; i++) cell_of[a][i] = static_cast<long long>(std::floor(p[i] / cell_h));
+		cells[cell_key(cell_of[a])].push_back(a);
+	}
+	ivec partners;
 	atom_also.assign(wavy_in.get_ncen(), {});
 	ivec n_shell(sub_models.size(), 0);
 	int n_mean = 0;
@@ -407,8 +424,17 @@ void SALTEDPredictor::build_merged(const WFN& wavy_in, options& opt_in, const pa
 	{
 		const int Za = wavy_in.get_atom_charge(a), own = atom_model[a];
 		if (own < 0) continue;
+		partners.clear();
+		for (long long dx = -1; dx <= 1; dx++)
+			for (long long dy = -1; dy <= 1; dy++)
+				for (long long dz = -1; dz <= 1; dz++)
+				{
+					const auto it = cells.find(cell_key({ cell_of[a][0] + dx, cell_of[a][1] + dy, cell_of[a][2] + dz }));
+					if (it != cells.end()) partners.insert(partners.end(), it->second.begin(), it->second.end());
+				}
+		std::sort(partners.begin(), partners.end());
 		std::vector<std::pair<int, double>> shell;  // model, x to its nearest atom
-		for (int b = 0; b < wavy_in.get_ncen(); b++)
+		for (const int b : partners)
 		{
 			const int Zb = wavy_in.get_atom_charge(b), m = element_model[Zb - 1];
 			if (m < 0 || m == own || sub_index[m][a] < 0) continue;
