@@ -10,3 +10,6 @@ class WFN;
 //write <toml stem>.molden and <toml stem>.ci_rdm2 beside the toml, which load_ci_rdm2 reads; cis/tda/tdhf/tddft
 //(dusk/tddft.hpp, td_* keys) write <toml stem>.molden and <toml stem>.td_dens; both return the natural orbitals.
 WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memory_mb, const std::filesystem::path& scf_log, std::ostream& log);
+//method = "uff", task = "opt" of the same table: DUSK's UFF force field (dusk/uff.hpp) with the atom pairs and orders of scf.bonds, "1-2:1, 2-3:1.5", or bonds from
+//the distances. Writes <stem>.opt.xyz and <stem>.opt_traj.xyz as any optimisation and nothing else. False, with nothing done, for another method
+bool uff_from_toml(const std::filesystem::path& toml, const std::filesystem::path& scf_log, std::ostream& log);

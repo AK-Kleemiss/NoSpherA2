@@ -3,6 +3,7 @@
 #include "convenience.h"
 #include "constants.h"
 #include <bite/bite.hpp>
+#include <dusk/external.hpp>
 #include <dusk/io.hpp>
 #include <optional>
 
@@ -60,6 +61,8 @@ reaction_task read_reaction_task(std::map<std::string, std::string>& keys, const
 		so.to = real("scan_to", 0.0) * unit;
 		so.points = integer("scan_points", so.points);
 		so.back = yes("scan_back", so.back);
+		so.relax = yes("scan_relax", so.relax);
+		err_checkf(so.relax || !so.back, "-occ: scan_relax must be true for scan_back = true: without relaxation the way back is the same", log);
 		return t;
 	}
 	dusk::PathOptions& po = t.path;
@@ -108,6 +111,9 @@ reaction_task read_reaction_task(std::map<std::string, std::string>& keys, const
 	po.max_minima = integer("path_max_minima", task == "explore" ? 200 : uphill ? 40 : po.max_minima);
 	po.frequencies = yes("path_frequencies", true);
 	t.rough = yes("path_rough", true);
+	const bool external = keys.count("scf.path_external") > 0;
+	t.external = text("path_external");
+	err_checkf(!external || !trim(t.external).empty(), "-occ: path_external must be the command line of a program that gives energies and forces (dusk/external.hpp)", log);
 	return t;
 }
 
@@ -208,7 +214,11 @@ dusk::Molecule run_reaction_task(const reaction_task& t, const dusk::Input& in, 
 		err_checkf(same, "-occ: xyz_end must be a structure with the atoms of input in the same order; " + t.end.string() + " is not", log);
 	}
 	if (!t.start.empty()) po.start = read_frames(t.start, mol, log);
-	if (t.rough && in.options.method != "hf" && in.options.grid_level > 1)
+	if (!t.external.empty()) {
+		log << "\n  the search runs on the forces of: " << t.external << "\n  its result is computed with " << in.options.method << "/" << basis << std::endl;
+		po.search = dusk::external_forces(t.external);
+	}
+	else if (t.rough && in.options.method != "hf" && in.options.grid_level > 1)
 		po.rough = [&make](const dusk::Molecule& m) {
 			dusk::SCF s = make(m);
 			s.options() = dusk::rough_options(s.options());
