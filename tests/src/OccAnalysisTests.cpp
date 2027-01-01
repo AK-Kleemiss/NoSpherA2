@@ -101,3 +101,25 @@ TEST(OccAnalysisTests, RobyGouldKeepsTheBondsOfHydrogen)
 	EXPECT_NEAR(std::stod(m[2]), 0.0, 1e-3);
 	std::filesystem::remove_all(d);
 }
+
+//IAO charge of the metal and of its first neighbour and ICOBI between them, against PySCF with the same minao.csv; they need the
+//2p of Zn, the 4d of Zr and the 5s of Pd in it
+TEST(OccAnalysisTests, MinaoHasTheShellsOfZincZirconiumAndPalladium)
+{
+	const char* atoms[3] = { "Zn 0 0 0\nC 0 0 1.943\nH 1.02 0 2.338\nH -.51 .883 2.338\nH -.51 -.883 2.338\nC 0 0 -1.943\nH 1.02 0 -2.338\nH -.51 .883 -2.338\nH -.51 -.883 -2.338\n",
+		"Zr 0 0 0\nH 1.05 1.05 1.05\nH -1.05 -1.05 1.05\nH -1.05 1.05 -1.05\nH 1.05 -1.05 -1.05\n", "Pd 0 0 0\nH 0 0 1.6\nH 0 0 -1.6\n" };
+	const int n[3] = { 9, 5, 3 };
+	const double ref[3][3] = { { 1.2719, -0.9704, 0.4656 }, { 1.5789, -0.3947, 0.8433 }, { 0.9479, -0.4740, 0.4986 } };
+	for (int m = 0; m < 3; m++) {
+		const std::filesystem::path d = job(atoms[m], n[m], "");
+		ASSERT_EQ(run_nos(d, {"-occ", "m.toml", "-cobi", "-no_date"}), 0);
+		const std::string log = results(d / "NoSpherA2.log");
+		std::smatch q, b;
+		ASSERT_TRUE(std::regex_search(log, q, std::regex("sum of ICOBI\n +\\S+ +(\\S+) +\\S+\n +\\S+ +(\\S+)"))) << m;
+		ASSERT_TRUE(std::regex_search(log, b, std::regex("\n +[A-Z][a-z]1-[A-Z]2 +\\S+ +(\\S+)"))) << m;
+		EXPECT_NEAR(std::stod(q[1]), ref[m][0], 2e-3) << m;
+		EXPECT_NEAR(std::stod(q[2]), ref[m][1], 2e-3) << m;
+		EXPECT_NEAR(std::stod(b[1]), ref[m][2], 2e-3) << m;
+		std::filesystem::remove_all(d);
+	}
+}
