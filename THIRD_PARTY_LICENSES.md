@@ -44,6 +44,12 @@ notice is the `LICENSE.MIT` file of the upstream release.
 mdspan's `LICENSE` is the Kokkos one: Apache License 2.0 with LLVM exceptions.
 BITE and DUSK each vendor doctest (MIT, tests only) under their `third_party/` folder.
 
+## Programs in the Olex2 zips
+
+| Component | Licence | Upstream |
+|---|---|---|
+| pTB (`ptb`, from https://github.com/AK-Kleemiss/ptb) | no licence file upstream; changed and shipped with the permission of its authors, given to Florian Kleemiß | https://github.com/grimme-lab/ptb |
+
 ## System and optional libraries (not redistributed by the source tree)
 
 | Component | Licence | Notes |
