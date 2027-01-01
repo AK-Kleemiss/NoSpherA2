@@ -588,6 +588,7 @@ static int run_app_impl(int argc, char **argv)
 		//every part into the table, or into the .tshb while opt.tshb is set; a part supplies only the atoms no earlier part did
 		auto run_parts = [&]()
 		{
+			const bool all_iam = opt.iam_switch;
 			//one load of the model for all parts, released after the last; a single part frees each lambda after use
 			const std::shared_ptr<SALTED_model_store> model_store = opt.SALTED && opt.combined_tsc_calc_files.size() > 1 ? std::make_shared<SALTED_model_store>() : nullptr;
 			for (int i = 0; i < opt.combined_tsc_calc_files.size(); i++)
@@ -595,11 +596,8 @@ static int run_app_impl(int argc, char **argv)
 				known_scatterer = opt.tshb ? opt.tshb->get_scatterers_string() : result.get_scatterers_string();
 				if (!opt.SALTED)
 				{
-					//a .tshb run takes the spherical records for an orbital-less part only (-IAM never gets here)
-					if (opt.tshb)
-						opt.iam_switch = wavy[i].get_origin() == 7;
-					else if (wavy[i].get_origin() == 7)
-						opt.iam_switch = true;
+					//an orbital-less part alone is spherical, the parts after it are not
+					opt.iam_switch = all_iam || wavy[i].get_origin() == 7;
 					result.append(calculate_scattering_factors<itsc_block, std::vector<WFN>&>(
 						opt,
 						wavy,
@@ -794,7 +792,6 @@ static int run_app_impl(int argc, char **argv)
 
 		if (opt.ibo) {
 			const IBOResult ibo = intrinsic_bond_orbitals(wavy[0]);
-			err_checkf(ibo.sweeps <= 1000, "IBO: localisation did not converge in 1000 sweeps", log_file);
 			print_ibo(ibo, wavy[0], log_file);
 		}
 

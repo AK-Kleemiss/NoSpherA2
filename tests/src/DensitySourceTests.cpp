@@ -329,22 +329,32 @@ TEST(DensitySourceTests, CubeFunctionsTakeAFittedDensity)
 				EXPECT_NEAR(eli.get_value(i, j, k), M.eli(p), 1e-9);
 				EXPECT_NEAR(esp.get_value(i, j, k), M.esp(p), 1e-10);
 			}
-	//with wrap every grid point collects its 27 periodic images, those within the radius of an atom
+	//with wrap every grid point collects its 27 periodic images, those within the radius of an atom; RDG and ELI-D are
+	//formed from the summed density, gradient and Laplacian
 	std::vector<cube> wrapped;
-	for (int t = 0; t < 16; t++) wrapped.push_back(grid(t == cube_type::Rho || t == cube_type::Lap));
+	for (int t = 0; t < 16; t++) wrapped.push_back(grid(t == cube_type::Rho || t == cube_type::RDG || t == cube_type::Lap || t == cube_type::Eli));
 	Calc_Prop(wrapped, M, radius, quiet, true, true);
 	const std::vector<d3> centres = source_positions(M);
 	for (int i = 0; i < n; i++)
 		for (int j = 0; j < n; j++)
 			for (int k = 0; k < n; k++) {
-				double lap_sum = 0.0;
+				double lap_sum = 0.0, rho_sum = 0.0, g2 = 0.0;
+				d3 g{ 0.0, 0.0, 0.0 }, gp;
 				for (int di = -1; di <= 1; di++)
 					for (int dj = -1; dj <= 1; dj++)
 						for (int dk = -1; dk <= 1; dk++) {
 							const d3 p = esp.get_pos(i + di * n, j + dj * n, k + dk * n);
-							if (near_any(p, centres, constants::ang2bohr(radius))) lap_sum += M.lap(p);
+							if (!near_any(p, centres, constants::ang2bohr(radius))) continue;
+							double H[9];
+							lap_sum += M.lap(p);
+							rho_sum += calculate_hessian(M, p, gp, H);
+							for (int c = 0; c < 3; c++) g[c] += gp[c];
 						}
+				for (int c = 0; c < 3; c++) g2 += g[c] * g[c];
 				EXPECT_NEAR(wrapped[cube_type::Lap].get_value(i, j, k), lap_sum, 1e-10);
+				EXPECT_NEAR(std::abs(wrapped[cube_type::Rho].get_value(i, j, k)), rho_sum, 1e-11);
+				EXPECT_NEAR(wrapped[cube_type::RDG].get_value(i, j, k), constants::alpha_coef * std::sqrt(g2) / std::pow(rho_sum, constants::c_43), 1e-9);
+				EXPECT_NEAR(wrapped[cube_type::Eli].get_value(i, j, k), aux_density::eli_from_density(rho_sum, g2, lap_sum), 1e-9);
 			}
 	//outside the radius the cube stays 0
 	cube outside = grid(true);

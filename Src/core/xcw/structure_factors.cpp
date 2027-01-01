@@ -6,6 +6,31 @@
 #include <numeric>
 
 
+ivec free_reflections(const hkl_list& hkl, const cell& unit_cell, const double percent, const int seed) {
+	ivec free(hkl.size(), 0);
+	const int nsym = static_cast<int>(unit_cell.get_num_syms());
+	int r = 0;
+	for (const i3& h : hkl) {
+		i3 key = h;
+		for (int s = 0; s < nsym; s++) {
+			i3 image = { 0, 0, 0 };
+			for (int i = 0; i < 3; i++)
+				for (int j = 0; j < 3; j++) image[j] += h[i] * static_cast<int>(unit_cell.get_sym(j, i, s));
+			key = std::max({ key, image, i3{ -image[0], -image[1], -image[2] } });
+		}
+		//splitmix64, the same on every platform, which std::hash and the std distributions are not
+		uint64_t x = static_cast<uint64_t>(seed) * 0xD1342543DE82EF95ull;
+		for (int i = 0; i < 3; i++) {
+			x = (x ^ static_cast<uint32_t>(key[i])) + 0x9E3779B97F4A7C15ull;
+			x = (x ^ (x >> 30)) * 0xBF58476D1CE4E5B9ull;
+			x = (x ^ (x >> 27)) * 0x94D049BB133111EBull;
+			x ^= x >> 31;
+		}
+		free[r++] = static_cast<double>(x >> 11) / 9007199254740992.0 < 0.01 * percent;
+	}
+	return free;
+}
+
 structure_factors::structure_factors(options& opt_in) {
 	opt = &opt_in;
 
@@ -53,6 +78,10 @@ structure_factors::structure_factors(options& opt_in) {
 		}
 	}
 	model_data.nr = scatter_data.hkl.size();
+	// Before a grown model deletes operations below, which would split the groups of equivalents
+	const double free_percent = opt_in.xcw_settings.free_percent;
+	err_checkf(free_percent <= 0 || opt_in.twin_law.empty(), "free_set does not know twin laws: a free reflection would share its intensity with working ones", std::cout);
+	scatter_data.hkl_free = free_percent > 0 ? free_reflections(scatter_data.hkl, unit_cell, free_percent, opt_in.xcw_settings.free_seed) : ivec(model_data.nr, 0);
 	// Set F_calc sizes
 	scatter_data.F_calc.resize(model_data.nr, 0);
 	scatter_data.anom_correction.resize(model_data.nr, 0);
@@ -86,11 +115,14 @@ structure_factors::structure_factors(options& opt_in) {
 			// Read xyz file and grow the asymmetric unit
 			const std::filesystem::path xyz_path = opt_in.xyz_file;
 			WFN dummy_wave(xyz_path, opt_in.debug);
-			dummy_wave.read_xyz(xyz_path, std::cout, opt_in.debug);
 			xyz_atoms = dummy_wave.extract_xyz("bohr");
 			// Second step of the symmetry resolution: Grow the asymmetric unit (this will now grow from the complete xyz file since we hope that we can deal with improperly grown structures)
 			// No check for symmetry equivalency is done here anymore
-			unit_cell.grow_asym_atoms(asym_atoms, xyz_atoms);
+			const size_t n_asym_cif = asym_atoms.size();
+			const int in_other_cell = unit_cell.grow_asym_atoms(asym_atoms, xyz_atoms);
+			//the asymmetric unit alone may lie in another cell: nothing is left out then
+			err_checkf(in_other_cell == 0 || (xyz_atoms.size() <= n_asym_cif && asym_atoms.size() == n_asym_cif), std::to_string(in_other_cell) + " atom(s) of " + xyz_path.string() + " are pure lattice translations of atoms of the CIF or of the xyz file. "
+				"XCW holds an atom in one cell only and would leave them out: move the xyz so that the asymmetric unit is where the CIF has it and drop the translated copies", std::cout);
 			// Third step of the symmetry resolution: Modify the symmetry factors for the grown atoms, leave ungrown atoms untouched, set the symmetry operation that generated the grown atom from its asymmetric parent (grown_by and grown_from)
 			unit_cell.resolve_internal_symmetry(asym_atoms);
 		}
@@ -192,17 +224,29 @@ structure_factors::structure_factors(options& opt_in) {
 	// Find all reflections that are above the I/sigma cutoff
 	const double i_sigma_cutoff = opt_in.xcw_settings.i_sigma_cutoff;
 	scatter_data.hkl_mask.resize(model_data.nr, 0);
-	model_data.nr_fit = 0;
+	model_data.nr_fit = model_data.nr_free = 0;
 	for (int r = 0; r < model_data.nr; r++) {
 		const double I_over_sigma = (scatter_data.F_obs[r] < 0 ? -scatter_data.F_obs2[r] : scatter_data.F_obs2[r]) / scatter_data.sigma_obs2[r];
-		scatter_data.hkl_mask[r] = scatter_data.sigma_obs2[r] > 0 && I_over_sigma >= i_sigma_cutoff;
+		const bool above = scatter_data.sigma_obs2[r] > 0 && I_over_sigma >= i_sigma_cutoff;
+		scatter_data.hkl_mask[r] = above && !scatter_data.hkl_free[r];
 		model_data.nr_fit += scatter_data.hkl_mask[r];
+		if (!above || !scatter_data.hkl_free[r]) continue;
+		scatter_data.hkl_free[r] = 2;
+		model_data.nr_free++;
 	}
 
 	// Extinction correction
 	setup_extinction(cif);
 	err_checkf(model_data.nr_fit > n_params(), "Fewer reflections above the I/sigma cutoff than parameters", std::cout);
 	std::cout << "XCW: I/sigma(I) >= " << i_sigma_cutoff << " (F/sigma(F) >= " << 2 * i_sigma_cutoff << "): " << model_data.nr_fit << " of " << model_data.nr << " reflections in the fit; R1 and Criterion are over these, R1(all) and Crit(all) over all" << std::endl;
+	if (free_percent > 0) {
+		err_checkf(model_data.nr_free > 0, "free_set leaves no free reflection above the I/sigma cutoff: raise the percentage", std::cout);
+		std::cout << "XCW free set: " << free_percent << " % of the groups of equivalents (Friedel mates merged), seed " << opt_in.xcw_settings.free_seed << ": "
+			<< std::count_if(scatter_data.hkl_free.begin(), scatter_data.hkl_free.end(), [](const int f) { return f > 0; }) << " reflections, " << model_data.nr_free
+			<< " of them above the cutoff; not used for scale, extinction, weights, fit or A^2" << std::endl;
+		if (model_data.nr_free < 30)
+			std::cout << "WARNING: Crit(free) over " << model_data.nr_free << " reflections is mostly noise; raise the percentage or compare several seeds" << std::endl;
+	}
 
 	// Initialize DW factors and phase factors, so that F_calc can be calculated without DW factors or phase factors if they are not requested
 	DW_facts.resize(model_data.ncen, cvec(model_data.nr_enlarged, 1));
@@ -425,26 +469,13 @@ void structure_factors::set_phases() {
 			phase_facts[at][r] = std::exp(exponent);
 		}
 	}
-	const double angstrom2bohr = constants::ang2bohr(1);
-	const double bohr2angstrom = constants::bohr2ang(1);
-	vec2 trans = unit_cell.get_trans();
-	vec2 cm = { { unit_cell.get_cm(0,0), unit_cell.get_cm(0,1), unit_cell.get_cm(0,2)},
-								  { unit_cell.get_cm(1,0), unit_cell.get_cm(1,1), unit_cell.get_cm(1,2)},
-								  { unit_cell.get_cm(2,0), unit_cell.get_cm(2,1), unit_cell.get_cm(2,2)} };
-	std::transform(cm.begin(), cm.end(), cm.begin(), [bohr2angstrom](std::vector<double>& vec) {
-		std::transform(vec.begin(), vec.end(), vec.begin(), [bohr2angstrom](double x) { return x * bohr2angstrom; });
-		return vec; });
-	const ivec2 lookup = unit_cell.generate_asym_lookup(scatter_data.hkl, scatter_data.hkl_enlarged);
+	const vec2 trans = unit_cell.get_trans();
+	ensure_hkl_ordered();
+	//exp(2 pi i h.t) with the measured h, whichever operation the CIF lists first
 	for (int r = 0; r < model_data.nr; r++) {
-		const ivec& asym_list = lookup[r];
-		vec q_temp = { k_pt[0][asym_list[0]], k_pt[1][asym_list[0]], k_pt[2][asym_list[0]] };
-		std::transform(q_temp.begin(), q_temp.end(), q_temp.begin(), [angstrom2bohr](double x) { return x * angstrom2bohr; });
-		for (int sym_op = 0; sym_op < trans[0].size(); sym_op++) {
-			vec trans_temp = { trans[0][sym_op], trans[1][sym_op], trans[2][sym_op] };
-			trans_temp = dot(cm, trans_temp, true);
-			cdouble exponent(0, dot_BLAS(q_temp, trans_temp, false));
-			translation_phase_facts[r][sym_op] = std::exp(exponent);
-		}
+		const i3& h = hkl_ordered_[r];
+		for (int sym_op = 0; sym_op < trans[0].size(); sym_op++)
+			translation_phase_facts[r][sym_op] = std::exp(cdouble(0, constants::TWO_PI * (h[0] * trans[0][sym_op] + h[1] * trans[1][sym_op] + h[2] * trans[2][sym_op])));
 	}
 	phases_set_ = true;
 	// closing function
@@ -682,6 +713,21 @@ void structure_factors::calc_criteria() {
 	quality_criteria.weighted_GooF2_all = std::sqrt(prefactor[1] * sum[3][1]);
 	quality_criteria.wR2 = sum[7][0] > 0.0 ? std::sqrt(sum[6][0] / sum[7][0]) : 0.0;
 	quality_criteria.wR2_all = sum[7][1] > 0.0 ? std::sqrt(sum[6][1] / sum[7][1]) : 0.0;
+}
+
+void structure_factors::calc_free_criteria() {
+	ensure_inv_H2_weights();
+	const bool F2 = quality_criteria.refine_against == 2, weighted = quality_criteria.goof_type == 2;
+	double chi2 = 0.0, num = 0.0, den = 0.0;
+	for (int r = 0; r < model_data.nr; r++) {
+		if (scatter_data.hkl_free[r] != 2) continue;
+		const double z = fit_residual(r) / (F2 ? scatter_data.sigma_obs2[r] : scatter_data.sigma_obs[r]);
+		chi2 += z * z * (weighted ? inv_H2_[r] : 1.0);
+		num += std::abs(scatter_data.scale * ext_sqrt_y(r) * std::abs(scatter_data.F_calc[r]) - scatter_data.abs_F_obs[r]);
+		den += scatter_data.abs_F_obs[r];
+	}
+	quality_criteria.criterion_free = chi2 / model_data.nr_free;
+	quality_criteria.R1_free = den > 0.0 ? num / den : 0.0;
 }
 
 //cctbx smtbx/refinement/weighting_schemes.h, mainstream_shelx_weighting::compute
@@ -1104,6 +1150,7 @@ void structure_factors::setup_grid(const bite::Basis& aobasis) {
 	//TFVC, MBIS and EMBIS shares need rho: their grid is Hirshfeld's, with plain atom weights and pruned on the
 	//promolecule, and setup_grid_weights takes it from there
 	const bool share = opt->partition_type == PartitionType::TFVC || opt->partition_type == PartitionType::MBIS || opt->partition_type == PartitionType::EMBIS;
+	err_checkf(!share || opt->pbc == 0, "-pbc is not implemented for TFVC, MBIS and EMBIS partitioning, only for Hirshfeld and Becke!", std::cout);
 	GridConfiguration config;
 	config.accuracy = opt->accuracy;
 	config.partition_type = share ? PartitionType::Hirshfeld : opt->partition_type;

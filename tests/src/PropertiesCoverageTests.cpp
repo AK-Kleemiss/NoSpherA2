@@ -342,15 +342,14 @@ TEST(PropertiesCoverageTimingTests, PrintTimeMinutesAndHoursBranches)
 }
 
 //the spin density cube is sum over alpha minus sum over beta of occ psi^2: 0.75 exp(-2 r^2) for the
-//one-centre model; with nodate false the progress bar goes to the console and the timing to the log
+//one-centre model; with nodate false the timing goes to the log
 TEST(PropertiesCoverageSpinTests, SpinDensityCubeIsAlphaMinusBeta)
 {
 	ScopedGlobals guard;
 	const WFN w = single_h_spin();
 	cube s = make_grid(7, 0.5);
 	std::ostringstream log;
-	bool nodate = true;
-	Calc_S_Rho(s, w, log, nodate);
+	Calc_S_Rho(s, w, 10.0, log, true, false);
 	for (int i = 0; i < 7; i++)
 		for (int j = 0; j < 7; j++)
 			for (int k = 0; k < 7; k++)
@@ -362,15 +361,29 @@ TEST(PropertiesCoverageSpinTests, SpinDensityCubeIsAlphaMinusBeta)
 	EXPECT_TRUE(log.str().empty());
 
 	constants::hide_timings = false;
-	nodate = false;
 	cube t = make_grid(3, 0.5);
-	testing::internal::CaptureStdout();
-	Calc_S_Rho(t, w, log, nodate);
-	const std::string console = capture_end();
-	EXPECT_NE(console.find("Calculating Values"), std::string::npos);
+	Calc_S_Rho(t, w, 10.0, log, false, false);
 	//the seconds are wall time: a loaded CI runner needed a second or more for these 27 points, so only the line is checked
 	EXPECT_NE(log.str().find("Time to calculate Values: "), std::string::npos);
 	EXPECT_NEAR(t.get_value(1, 1, 1), 0.75, 1e-12);
+}
+
+//with wrap every voxel sums the images within the radius: beta has a quarter of alpha here, so the spin density is 0.6
+//times the density Calc_Rho sums over the same images, also where the atom reaches across the cell faces
+TEST(PropertiesCoverageSpinTests, WrappedSpinDensityFollowsTheDensity)
+{
+	ScopedGlobals guard;
+	const WFN w = single_h_spin();
+	cube s = make_grid(8, 0.4), rho = make_grid(8, 0.4);
+	for (int k = 0; k < 3; k++) s.set_origin(k, 0.1), rho.set_origin(k, 0.1);
+	std::ostringstream log;
+	Calc_S_Rho(s, w, 1.5, log, true, true);
+	Calc_Rho(rho, w, 1.5, log, true);
+	for (int i = 0; i < 8; i++)
+		for (int j = 0; j < 8; j++)
+			for (int k = 0; k < 8; k++)
+				EXPECT_NEAR(s.get_value(i, j, k), 0.6 * rho.get_value(i, j, k), 1e-12);
+	EXPECT_GT(s.get_value(7, 7, 7), 0.1);
 }
 
 //the spherical-harmonics MO evaluation is a stub that aborts; the driver must exit through err_not_impl
@@ -450,6 +463,8 @@ TEST(PropertiesCoverageDipoleTests, DipoleMomentsDebugTableOfH2)
 		EXPECT_NE(text.find("Starting calculation of dipole moment"), std::string::npos);
 		EXPECT_NE(text.find("Origins etc are set up"), std::string::npos);
 		EXPECT_NE(text.find("Calcualting Hirshfeld density for atom: 1"), std::string::npos);
+		EXPECT_NE(text.find("moments of the electrons"), std::string::npos);
+		EXPECT_NE(text.find("in e*bohr"), std::string::npos);
 		const size_t table = text.find(" atom   |  dipole moment");
 		ASSERT_NE(table, std::string::npos);
 		const vec row0 = row_after_bars(text.substr(table), "  0 (H) |", 1);

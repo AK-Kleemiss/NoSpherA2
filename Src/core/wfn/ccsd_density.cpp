@@ -375,9 +375,10 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 			for (int i = 0; i < static_cast<int>(t.size()); i++) d[i] = { t[i].power, t[i].exponent, t[i].coefficient };
 			return d;
 		};
+		if (!ecp.empty()) mol.ncore.assign(Z.size(), 0); //write_molden states the cores in [Pseudo]
 		for (int c = 0; c < static_cast<int>(ecp.size()); c++) {
 			dusk::ElementEcp& e = in.ecp[Z[ecp[c].atom]];
-			e.ncore = ecp[c].potential.ncore;
+			e.ncore = mol.ncore[ecp[c].atom] = ecp[c].potential.ncore;
 			e.local = terms(ecp[c].potential.local);
 			e.semilocal.clear();
 			for (int l = 0; l < static_cast<int>(ecp[c].potential.semilocal.size()); l++) e.semilocal.push_back(terms(ecp[c].potential.semilocal[l]));

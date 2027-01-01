@@ -36,7 +36,7 @@ void run_scf_for_analysis(options& opt, const char* flag, std::ostream& log)
 //A copy of the wavefunction under analysis, for a stage to modify: -occ's, else the file's
 static WFN analysis_wfn(const options& opt)
 {
-	WFN w = opt.scf ? WFN(*opt.scf) : WFN(opt.wfn);
+	WFN w = opt.scf ? WFN(*opt.scf) : WFN(opt.wfn, opt.charge, opt.mult);
 	if (opt.ECP) w.set_has_ECPs(true, true, opt.ECP_mode);
 	return w;
 }
@@ -144,12 +144,8 @@ static int run_fba(options& opt, const char*, std::ostream& log)
 		const section_log::section ibo_file(opt.wfn, "ibo", "Intrinsic atomic and bond orbitals (IAO/IBO)", { citations::Method::IBO }, opt.no_date);
 		const section_log::tee ibo_tee("ibo");
 		string refusal = w.get_is_unrestricted() ? "an open shell; only closed shells are localised" : iao_refusal(w);
-		if (refusal.empty()) {
-			const IBOResult ibo = intrinsic_bond_orbitals(w);
-			if (ibo.sweeps <= 1000) print_ibo(ibo, w, cout);
-			else refusal = "the localisation did not converge in 1000 sweeps";
-		}
-		if (!refusal.empty()) cout << "\nIntrinsic bond orbitals skipped: " << refusal << "\n" << endl;
+		if (refusal.empty()) print_ibo(intrinsic_bond_orbitals(w), w, cout);
+		else cout << "\nIntrinsic bond orbitals skipped: " << refusal << "\n" << endl;
 	}
 	fba_timer.lap("fba IBO");
 	{
@@ -197,6 +193,7 @@ static int run_partition(options& opt, const char*, std::ostream&)
 {
 	using namespace std;
 	err_checkf(opt.partition_type != PartitionType::RI, "-partition takes a grid partition: -Becke, -TFVC, -mbis, -embis or the Hirshfeld default", cout);
+	err_checkf(opt.pbc == 0, "-partition divides the isolated molecule: remove -pbc", cout);
 	WFN w = analysis_wfn(opt);
 	w.delete_unoccupied_MOs();
 	GridConfiguration config;

@@ -1068,6 +1068,7 @@ void ELI_analysis(const WFN &wavy, options &opt) {
 	report("ELI-D Analysis", eli_results, eli_labels, true, stream_eli);
 	if (opt.eli_contributions && !eli_points.empty()) {
 		std::vector<contrib_column> cols(4);
+		std::string boys_note;
 		cols[0].title = "QTAIM (Raub-Jansen)";
 		cols[1].title = "PM-IBO";
 		cols[2].title = "Boys-IBO";
@@ -1100,7 +1101,9 @@ void ELI_analysis(const WFN &wavy, options &opt) {
 				contrib_column &col = cols[boys ? 2 : 1];
 				if (!ibo_skip.empty()) { col.skipped = ibo_skip; continue; }
 				const IBOResult ibo = intrinsic_bond_orbitals(wavy, boys);
-				if (ibo.sweeps > 1000) { col.skipped = "the localisation did not converge in 1000 sweeps"; continue; }
+				if (!ibo.found.maximum) { col.skipped = "the localisation did not reach a maximum"; continue; }
+				if (boys && ibo.found.equal > 0)
+					boys_note = "  Boys-IBO: " + std::to_string(ibo.found.equal) + " of " + std::to_string(ibo.found.same + ibo.found.equal + ibo.found.lower) + " starts end on other orbitals with the same value; one of these sets is listed.\n";
 				const int nk = static_cast<int>(ibo.mos.size());
 				vec2 coef(nk, vec(wavy.get_nmo(), 0.0));
 				for (int k = 0; k < nk; k++) {
@@ -1134,6 +1137,7 @@ void ELI_analysis(const WFN &wavy, options &opt) {
 		}
 		const section_log::tee contrib_tee("eli", "ELI-D basin contributions");
 		print_eli_contributions(eli_pop, eli_labels, cols, std::cout);
+		std::cout << boys_note;
 		if (fill_cores) std::cout << "  ECP core electrons count in the ELI-D core populations but in no column's (sum).\n";
 	}
 	if (opt.eli_only && stream_eli && opt.eli_basin_atoms.size() == 2) return;

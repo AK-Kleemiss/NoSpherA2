@@ -114,5 +114,7 @@ private:
 	std::unique_ptr<dusk_solver> dusk_;
 	// Of a grown cluster with `cluster_symmetry`: densities on the way to the criterion and its derivatives on the way back are averaged
 	cluster_symmetry cluster_;
+	// `free_set`: the lowest Crit(free) of the steps that wrote files (-1 before the first) and its lambda
+	double free_best_ = -1.0, free_best_lambda_ = 0.0, free_last_lambda_ = 0.0;
 
 };

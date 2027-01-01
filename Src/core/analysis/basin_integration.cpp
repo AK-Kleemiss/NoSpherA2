@@ -107,23 +107,30 @@ bool bounded_eli_ascent(const WFN &wavy, const eli_spin_field &eli, d3 &p, doubl
 	d3 g;
 	eli(p, f, g, nullptr);
 	if (!std::isfinite(f)) return false;
-	double step = 0.05;
+	double step = 0.05, gn = 0.0;
+	d3 d;
+	//d depends on p and g only, so a rejected step keeps it and the next try skips the density pass at the same p
+	bool moved = true;
 	for (int it = 0; it < 500 && step > 1e-5; it++) {
-		//On the surface with the field pointing out, only its tangential part moves the walk; the full gradient projected back stops short
-		d3 d = g, n;
-		double rho = 0.0;
-		wavy.computeGrad(p, n, &rho);
-		const double gdn = g[0] * n[0] + g[1] * n[1] + g[2] * n[2], n2 = n[0] * n[0] + n[1] * n[1] + n[2] * n[2];
-		if (rho < 1.05 * basin_density_cutoff && gdn > 0.0 && n2 > 1e-30)
-			for (int i = 0; i < 3; i++) d[i] -= gdn / n2 * n[i];
-		const double gn = array_length(d);
+		if (moved) {
+			//On the surface with the field pointing out, only its tangential part moves the walk; the full gradient projected back stops short
+			d3 n;
+			d = g;
+			double rho = 0.0;
+			wavy.computeGrad(p, n, &rho);
+			const double gdn = g[0] * n[0] + g[1] * n[1] + g[2] * n[2], n2 = n[0] * n[0] + n[1] * n[1] + n[2] * n[2];
+			if (rho < 1.05 * basin_density_cutoff && gdn > 0.0 && n2 > 1e-30)
+				for (int i = 0; i < 3; i++) d[i] -= gdn / n2 * n[i];
+			gn = array_length(d);
+			moved = false;
+		}
 		if (!std::isfinite(gn) || gn < 1e-12 || gn < 1e-9 * array_length(g)) break;
 		d3 t{ p[0] + step * d[0] / gn, p[1] + step * d[1] / gn, p[2] + step * d[2] / gn };
 		if (!onto(t)) { step *= 0.5; continue; }
 		double ft;
 		d3 gt;
 		eli(t, ft, gt, nullptr);
-		if (std::isfinite(ft) && ft > f) { p = t; f = ft; g = gt; step = std::min(1.5 * step, 0.3); }
+		if (std::isfinite(ft) && ft > f) { p = t; f = ft; g = gt; step = std::min(1.5 * step, 0.3); moved = true; }
 		else step *= 0.5;
 	}
 	return true;
@@ -562,11 +569,10 @@ basin_memo::basin_memo(const d3 &lo, const d3 &hi, const double voxel, const siz
 	const size_t cap = std::max<size_t>(megabytes << 20, 1 << 19) / sizeof(uint64_t);
 	size_t size = 1 << 16;
 	while (size * 2 <= cap && static_cast<double>(size) < n) size <<= 1;
-	table = std::vector<std::atomic<uint64_t>>(size);
-	mask = size - 1;
-	//Linear probing degrades past three quarters full; inserts stop there and reads go on
-	//ponytail: a full table just stops learning; grow-and-rehash if a large system hits the cap
-	limit = size / 4 * 3;
+	full = size;
+	//Climbs visit a few per cent of the box's voxels (sucrose 1.8M of 33.5M slots), so an eighth (8 MB at least) first and
+	//grow() between passes; the first pass has no earlier one to size its headroom by
+	resize(std::min<size_t>(full, std::max<size_t>(full / 8, 1 << 20)));
 }
 
 uint64_t basin_memo::key(const d3 &p) const
@@ -587,6 +593,37 @@ static inline uint64_t memo_hash(uint64_t k)
 	return k;
 }
 
+void basin_memo::resize(const size_t size)
+{
+	std::vector<std::atomic<uint64_t>> old(std::move(table));
+	table = std::vector<std::atomic<uint64_t>>(size);
+	mask = size - 1;
+	//Linear probing degrades past three quarters full; inserts stop there and reads go on
+	//ponytail: a full-size table just stops learning; raise NOS_BASIN_MEMO_MB if a large system hits the cap
+	limit = size / 4 * 3;
+	//Every key is in old once, so an entry only needs a free slot; count, label and conflict bit move with it
+	const int n = static_cast<int>(old.size());
+#pragma omp parallel for schedule(static)
+	for (int j = 0; j < n; j++) {
+		const uint64_t e = old[j].load(std::memory_order_relaxed);
+		if (e == 0) continue;
+		for (size_t i = memo_hash(e & key_mask) & mask;; i = (i + 1) & mask) {
+			uint64_t z = 0;
+			if (table[i].compare_exchange_strong(z, e, std::memory_order_relaxed)) break;
+		}
+	}
+}
+
+void basin_memo::grow()
+{
+	const size_t n = used.load(std::memory_order_relaxed);
+	pass_max = std::max(pass_max, n - last);
+	last = n;
+	size_t size = table.size();
+	while (size < full && (4 * n > size || n + 2 * pass_max > size / 4 * 3)) size <<= 1;
+	if (size > table.size()) resize(size);
+}
+
 uint64_t basin_memo::find(const uint64_t k) const
 {
 	for (size_t i = memo_hash(k) & mask, n = 0; n <= mask; n++, i = (i + 1) & mask) {
@@ -602,7 +639,7 @@ void basin_memo::add(const uint64_t k, const uint64_t label)
 	for (size_t i = memo_hash(k) & mask, n = 0; n <= mask; n++, i = (i + 1) & mask) {
 		uint64_t e = table[i].load(std::memory_order_relaxed);
 		if (e == 0) {
-			if (used.load(std::memory_order_relaxed) >= limit) return;
+			if (used.load(std::memory_order_relaxed) >= limit) { if (table.size() < full) early.fetch_add(1, std::memory_order_relaxed); return; }
 			if (table[i].compare_exchange_strong(e, k | label << 42 | one, std::memory_order_relaxed)) {
 				used.fetch_add(1, std::memory_order_relaxed);
 				return;
@@ -889,6 +926,10 @@ vec integrate_basins_on_atomic_grids(const cube *cub, const cubei *basin_cube, c
 		const int nm = static_cast<int>(maxima.size());
 		//Once, outside the parallel loop: every sphere has to be drawn at the same margin
 		margin = basin_beta_margin();
+		//Per maximum: where its sphere is centred, the cap, the radius its rays start past, and whether it is measured at all
+		std::vector<d3> cen(nm);
+		vec caps(nm, 0.0), inners(nm, 0.0);
+		std::vector<char> measured(nm, 0);
 #pragma omp parallel for schedule(dynamic)
 		for (int m = 0; m < nm; m++) {
 			//Ascend onto the attractor first: a cube maximum is a voxel centre, and past the true top
@@ -927,24 +968,40 @@ vec integrate_basins_on_atomic_grids(const cube *cub, const cubei *basin_cube, c
 					if (n != m && basin_of(n) == basin_of(m))
 						inner = std::max(inner, std::sqrt(std::pow(c[0] - maxima[n][0], 2) + std::pow(c[1] - maxima[n][1], 2) + std::pow(c[2] - maxima[n][2], 2)));
 			}
-			double r = cap;
-			for (const d3 &u : dirs) {
-				double rr = inner + march;
-				bool fell = inner == 0.0;
-				for (; rr <= cap + 1e-12; rr += march) {
-					const d3 q{ c[0] + rr * u[0], c[1] + rr * u[1], c[2] + rr * u[2] };
-					d3 g;
-					gradient(q, g);
-					if (g[0] * u[0] + g[1] * u[1] + g[2] * u[2] < 0.0) fell = true;
-					else if (fell) break;
-				}
-				//never past the outer core shell's top within the cap: nothing measured
-				if (!fell) { r = 0.0; break; }
-				r = std::min(r, rr - march);
-				if (r <= march) break;
+			cen[m] = c; caps[m] = cap; inners[m] = inner; measured[m] = 1;
+		}
+		//The radius is the cap or the smallest ray end, 0 when a ray never falls: a minimum, so every (maximum, direction)
+		//runs as its own task, and a ray that has fallen stops once its end cannot go below the radius so far. Below a
+		//march no sphere is drawn, so a maximum already there skips its remaining rays
+		std::vector<std::atomic<double>> rmin(nm);
+		for (int m = 0; m < nm; m++) rmin[m].store(caps[m], std::memory_order_relaxed);
+		auto lower = [&](const int m, const double v) {
+			double cur = rmin[m].load(std::memory_order_relaxed);
+			while (v < cur && !rmin[m].compare_exchange_weak(cur, v, std::memory_order_relaxed)) {}
+		};
+		const int nt = nm * ndir;
+#pragma omp parallel for schedule(dynamic, 4)
+		for (int t = 0; t < nt; t++) {
+			const int m = t / ndir;
+			if (!measured[m] || rmin[m].load(std::memory_order_relaxed) <= march) continue;
+			const d3 &u = dirs[t % ndir], &c = cen[m];
+			double rr = inners[m] + march;
+			bool fell = inners[m] == 0.0, pruned = false;
+			for (; rr <= caps[m] + 1e-12; rr += march) {
+				if (fell && rr - march >= rmin[m].load(std::memory_order_relaxed)) { pruned = true; break; }
+				const d3 q{ c[0] + rr * u[0], c[1] + rr * u[1], c[2] + rr * u[2] };
+				d3 g;
+				gradient(q, g);
+				if (g[0] * u[0] + g[1] * u[1] + g[2] * u[2] < 0.0) fell = true;
+				else if (fell) break;
 			}
-			if (r <= 2.0 * march) continue;
-			bcen[m] = c;
+			//never past the outer core shell's top within the cap: nothing measured
+			if (!pruned) lower(m, fell ? rr - march : 0.0);
+		}
+		for (int m = 0; m < nm; m++) {
+			const double r = rmin[m].load(std::memory_order_relaxed);
+			if (!measured[m] || r <= 2.0 * march) continue;
+			bcen[m] = cen[m];
 			beta2[m] = std::pow(margin * r, 2);
 		}
 		//A core maximum inside its nucleus's sphere answers through that sphere; its own catch radius
@@ -1256,6 +1313,7 @@ vec integrate_basins_on_atomic_grids(const cube *cub, const cubei *basin_cube, c
 	auto climb = [&](const d3 &p, long long &lb, long long &ll, const int kind) { return settle(climb_walk(p, lb, ll, kind), p); };
 	//Only the caller's points, no quadrature: the memo then fills from the caller's own climbs
 	if (probe && probe_only) {
+		if (memo) memo->grow_full();
 		(*probe)([&](const d3 &p) { long long lb = 0, ll = 0; return climb(p, lb, ll, climb_outer); });
 		return pop;
 	}
@@ -1362,6 +1420,7 @@ vec integrate_basins_on_atomic_grids(const cube *cub, const cubei *basin_cube, c
 		ivec outer_probe(np, -1);
 		if (!(eli_field && !streaming)) {
 			next_point = 0;
+			if (memo) memo->grow();
 #pragma omp parallel num_threads(host_threads)
 			{
 				long long lb = 0, ll = 0;
@@ -1375,22 +1434,22 @@ vec integrate_basins_on_atomic_grids(const cube *cub, const cubei *basin_cube, c
 			}
 		}
 		next_point = 0;
+		if (memo) memo->grow();
 #pragma omp parallel num_threads(host_threads)
 		{
 			vec lp(nb, 0.0), lv(nb, 0.0), lspin(spin_pop ? 3 * (size_t)nb : 0, 0.0);
 			std::vector<basin_point> lpts;
 			double lo = 0.0, lc = 0.0, lu = 0.0;
 			long long lb = 0, ll = 0;
-			//ponytail: one triangle per basin per thread, nb * nmo^2 / 2 doubles each; the caller
-			//sizes the job, a molecule big enough to hurt here has other limits first
+			//One triangle per basin this thread's points of the atom reach, made on first use: its own and its neighbours', not all nb
+			//ponytail: the caller's AOM gate still prices threads * nb triangles; nb + threads * neighbours would admit larger systems
 			vec2 ls;
 			vec ls_out;
 			vec phi;
 			vec2 dbuf;
 			int phi_at = -1; //the point phi belongs to: the thread's fibers share it across their climbs
 			if (ovl) {
-				ls.assign(nb, vec(ovl->triangle(), 0.0));
-				ls_out.assign(ovl->triangle(), 0.0);
+				ls.resize(nb);
 				phi.resize(wavy.get_nmo(), 0.0);
 				dbuf.assign(wavy.get_ncen(), vec(16, 0.0));
 			}
@@ -1398,7 +1457,9 @@ vec integrate_basins_on_atomic_grids(const cube *cub, const cubei *basin_cube, c
 			//times the outer product of the orbitals it sees
 			auto accumulate = [&](const int b, const double wq) {
 				if (!ovl || wq == 0.0) return;
-				double *Sb = b > 0 ? ls[b - 1].data() : ls_out.data();
+				vec &St = b > 0 ? ls[b - 1] : ls_out;
+				if (St.empty()) St.assign(ovl->triangle(), 0.0);
+				double *Sb = St.data();
 				const int *idx = ovl->mo_index.data();
 				for (int a2 = 0; a2 < ovl->nmo; a2++) {
 					const double pa = wq * phi[idx[a2]];
@@ -1481,8 +1542,8 @@ vec integrate_basins_on_atomic_grids(const cube *cub, const cubei *basin_cube, c
 				if (points) points->insert(points->end(), lpts.begin(), lpts.end());
 				if (ovl) {
 					for (int b = 0; b < nb; b++)
-						for (size_t t = 0; t < ovl->S[b].size(); t++) ovl->S[b][t] += ls[b][t];
-					for (size_t t = 0; t < ovl->outside.size(); t++) ovl->outside[t] += ls_out[t];
+						if (!ls[b].empty()) for (size_t t = 0; t < ovl->S[b].size(); t++) ovl->S[b][t] += ls[b][t];
+					if (!ls_out.empty()) for (size_t t = 0; t < ovl->outside.size(); t++) ovl->outside[t] += ls_out[t];
 				}
 				outside += lo;
 				cutoff_outside += lc;
@@ -1557,6 +1618,7 @@ vec integrate_basins_on_atomic_grids(const cube *cub, const cubei *basin_cube, c
 		else std::cout << "; memo off";
 		std::cout << std::endl;
 	}
+	if (memo && memo->early_refusals()) std::cout << "  " << fieldname << "basin memo: " << memo->early_refusals() << " inserts refused below the full size; a pass outgrew the grown table" << std::endl;
 	if (g_basin_timing && g_adaptive_step) {
 		const long long st = g_adp_steps.exchange(0), tr = g_adp_tries.exchange(0);
 		const long long tu = g_adp_turn.exchange(0), fa = g_adp_fall.exchange(0);
@@ -1573,6 +1635,9 @@ vec integrate_basins_on_atomic_grids(const cube *cub, const cubei *basin_cube, c
 	}
 	std::cout << "Quadrature points sent along the field: " << boundary_points << ", left the grid: " << lost << std::endl;
 	//The caller's own points walk the same trajectories to the same basins, after the memo is filled
-	if (probe) (*probe)([&](const d3 &p) { long long lb = 0, ll = 0; return climb(p, lb, ll, climb_outer); });
+	if (probe) {
+		if (memo) memo->grow_full();
+		(*probe)([&](const d3 &p) { long long lb = 0, ll = 0; return climb(p, lb, ll, climb_outer); });
+	}
 	return pop;
 }

@@ -1,0 +1,252 @@
+    _   __     _____       __              ___   ___
+   / | / /___ / ___/____  / /_  ___  _____/   | |__ \
+  /  |/ / __ \\__ \/ __ \/ __ \/ _ \/ ___/ /| | __/ /
+ / /|  / /_/ /__/ / /_/ / / / /  __/ /  / ___ |/ __/
+/_/ |_/\____/____/ .___/_/ /_/\___/_/  /_/  |_/____/
+                /_/
+This software is part of the cuQCT software suite developed by Florian Kleemiss.
+Please give credit and cite corresponding pieces!
+This Software is published with BSD-2 clause license.
+
+================================================================================
+  QTAIM: critical points, atomic basins and delocalization indices
+================================================================================
+  Wavefunction : ni_co_4.gbw
+  Full run log : NoSpherA2.log (this file repeats the result sections of it)
+
+  References for this analysis:
+    [QTAIM] Bader, Atoms in Molecules: A Quantum Theory, Oxford University Press (1990), DOI 10.1093/oso/9780198551683.001.0001
+    [QTAIM] Bader, Chem. Rev. 91 (1991) 893, DOI 10.1021/cr00005a013
+    [LI/DI] Fradera, Austen & Bader, J. Phys. Chem. A 103 (1999) 304, DOI 10.1021/jp983362q
+
+--------------------------------------------------------------------------------
+  Critical points of the electron density
+--------------------------------------------------------------------------------
+Density critical points from the analytic field: NCP 9, BCP 8, RCP 0, CCP 0; Poincare-Hopf sum 1 against 1 (COMPLETE)
+Density Critical Points (17 found):
+
+  CP   1  [attractor   ]  converged   Ni0
+    Position  :        -0.0000        -0.0000        -0.0000
+    Rho       :     14533.1149
+    GradRho   :         0.0000        -0.0000        -0.0002   |GradRho| :         0.0002
+    HessRho_EigVals:    -9.1434e+08    -9.1434e+08    -9.1434e+08
+    DelSqRho  :-2743017215.8349
+   V         :    -6.8629e+08   G         :    266919.5235   K         :     6.8602e+08   L         :     6.8575e+08
+
+  CP   2  [attractor   ]  converged   O8
+    Position  :        -3.2507        -3.2507         3.2507
+    Rho       :       301.9880
+    GradRho   :         0.0000         0.0000        -0.0000   |GradRho| :         0.0000
+    HessRho_EigVals:    -1.5045e+06    -1.5045e+06    -1.5045e+06
+    DelSqRho  :  -4513488.1215
+   V         :    -1.1285e+06   G         :        75.9634   K         :     1.1284e+06   L         :     1.1284e+06
+
+  CP   3  [attractor   ]  converged   O7
+    Position  :        -3.2507         3.2507        -3.2507
+    Rho       :       301.9880
+    GradRho   :         0.0000        -0.0000         0.0000   |GradRho| :         0.0000
+    HessRho_EigVals:    -1.5045e+06    -1.5045e+06    -1.5045e+06
+    DelSqRho  :  -4513488.1217
+   V         :    -1.1285e+06   G         :        75.9634   K         :     1.1284e+06   L         :     1.1284e+06
+
+  CP   4  [attractor   ]  converged   O6
+    Position  :         3.2507        -3.2507        -3.2507
+    Rho       :       301.9880
+    GradRho   :        -0.0000         0.0000         0.0000   |GradRho| :         0.0000
+    HessRho_EigVals:    -1.5045e+06    -1.5045e+06    -1.5045e+06
+    DelSqRho  :  -4513488.1193
+   V         :    -1.1285e+06   G         :        75.9634   K         :     1.1284e+06   L         :     1.1284e+06
+
+  CP   5  [attractor   ]  converged   O5
+    Position  :         3.2507         3.2507         3.2507
+    Rho       :       301.9880
+    GradRho   :        -0.0000        -0.0000        -0.0000   |GradRho| :         0.0000
+    HessRho_EigVals:    -1.5045e+06    -1.5045e+06    -1.5045e+06
+    DelSqRho  :  -4513488.1168
+   V         :    -1.1285e+06   G         :        75.9634   K         :     1.1284e+06   L         :     1.1284e+06
+
+  CP   6  [attractor   ]  converged   C4
+    Position  :        -2.0126        -2.0126         2.0126
+    Rho       :       122.9653
+    GradRho   :        -0.0000        -0.0000         0.0000   |GradRho| :         0.0000
+    HessRho_EigVals:    -3.2527e+05    -3.2527e+05    -3.2527e+05
+    DelSqRho  :   -975812.7105
+   V         :    -2.4397e+05   G         :         7.7597   K         :     2.4396e+05   L         :     2.4395e+05
+
+  CP   7  [attractor   ]  converged   C3
+    Position  :        -2.0126         2.0126        -2.0126
+    Rho       :       122.9653
+    GradRho   :        -0.0000         0.0000        -0.0000   |GradRho| :         0.0000
+    HessRho_EigVals:    -3.2527e+05    -3.2527e+05    -3.2527e+05
+    DelSqRho  :   -975812.7132
+   V         :    -2.4397e+05   G         :         7.7597   K         :     2.4396e+05   L         :     2.4395e+05
+
+  CP   8  [attractor   ]  converged   C2
+    Position  :         2.0126        -2.0126        -2.0126
+    Rho       :       122.9653
+    GradRho   :         0.0000        -0.0000        -0.0000   |GradRho| :         0.0000
+    HessRho_EigVals:    -3.2527e+05    -3.2527e+05    -3.2527e+05
+    DelSqRho  :   -975812.7145
+   V         :    -2.4397e+05   G         :         7.7597   K         :     2.4396e+05   L         :     2.4395e+05
+
+  CP   9  [attractor   ]  converged   C1
+    Position  :         2.0126         2.0126         2.0126
+    Rho       :       122.9653
+    GradRho   :         0.0000         0.0000         0.0000   |GradRho| :         0.0000
+    HessRho_EigVals:    -3.2527e+05    -3.2527e+05    -3.2527e+05
+    DelSqRho  :   -975812.7097
+   V         :    -2.4397e+05   G         :         7.7597   K         :     2.4396e+05   L         :     2.4395e+05
+
+  CP  10  [bond        ]  converged   C4-O8 bond
+    Position  :        -2.4283        -2.4283         2.4283
+    Rho       :         0.4994
+    GradRho   :         0.0000         0.0000        -0.0000   |GradRho| :         0.0000
+    HessRho_EigVals:    -1.6335e+00    -1.6335e+00     3.9135e+00
+    DelSqRho  :         0.6464
+    Bond Ellipticity:         0.0000
+    Bond Path :   C4-O8   BPL :         2.1444   GPL :         2.1444   BPL-GPL :         0.0000 bohr
+   V         :    -2.0410e+00   G         :         1.1013   K         :     9.3971e-01   L         :    -1.6161e-01
+
+  CP  11  [bond        ]  converged   C3-O7 bond
+    Position  :        -2.4283         2.4283        -2.4283
+    Rho       :         0.4994
+    GradRho   :         0.0000        -0.0000         0.0000   |GradRho| :         0.0000
+    HessRho_EigVals:    -1.6335e+00    -1.6335e+00     3.9135e+00
+    DelSqRho  :         0.6464
+    Bond Ellipticity:         0.0000
+    Bond Path :   C3-O7   BPL :         2.1444   GPL :         2.1444   BPL-GPL :         0.0000 bohr
+   V         :    -2.0410e+00   G         :         1.1013   K         :     9.3971e-01   L         :    -1.6161e-01
+
+  CP  12  [bond        ]  converged   C2-O6 bond
+    Position  :         2.4283        -2.4283        -2.4283
+    Rho       :         0.4994
+    GradRho   :        -0.0000         0.0000         0.0000   |GradRho| :         0.0000
+    HessRho_EigVals:    -1.6335e+00    -1.6335e+00     3.9135e+00
+    DelSqRho  :         0.6464
+    Bond Ellipticity:         0.0000
+    Bond Path :   C2-O6   BPL :         2.1444   GPL :         2.1444   BPL-GPL :         0.0000 bohr
+   V         :    -2.0410e+00   G         :         1.1013   K         :     9.3971e-01   L         :    -1.6161e-01
+
+  CP  13  [bond        ]  converged   C1-O5 bond
+    Position  :         2.4283         2.4283         2.4283
+    Rho       :         0.4994
+    GradRho   :        -0.0000        -0.0000        -0.0000   |GradRho| :         0.0000
+    HessRho_EigVals:    -1.6335e+00    -1.6335e+00     3.9135e+00
+    DelSqRho  :         0.6464
+    Bond Ellipticity:         0.0000
+    Bond Path :   C1-O5   BPL :         2.1444   GPL :         2.1444   BPL-GPL :        -0.0000 bohr
+   V         :    -2.0410e+00   G         :         1.1013   K         :     9.3971e-01   L         :    -1.6161e-01
+
+  CP  14  [bond        ]  converged   C4-Ni0 bond
+    Position  :        -1.0090        -1.0090         1.0090
+    Rho       :         0.1280
+    GradRho   :         0.0000         0.0000        -0.0000   |GradRho| :         0.0000
+    HessRho_EigVals:    -1.6043e-01    -1.6043e-01     7.8199e-01
+    DelSqRho  :         0.4611
+    Bond Ellipticity:         0.0000
+    Bond Path :   Ni0-C4   BPL :         3.4860   GPL :         3.4860   BPL-GPL :         0.0000 bohr
+   V         :    -2.3669e-01   G         :         0.1760   K         :     6.0704e-02   L         :    -1.1528e-01
+
+  CP  15  [bond        ]  converged   C3-Ni0 bond
+    Position  :        -1.0090         1.0090        -1.0090
+    Rho       :         0.1280
+    GradRho   :         0.0000        -0.0000         0.0000   |GradRho| :         0.0000
+    HessRho_EigVals:    -1.6043e-01    -1.6043e-01     7.8199e-01
+    DelSqRho  :         0.4611
+    Bond Ellipticity:         0.0000
+    Bond Path :   Ni0-C3   BPL :         3.4860   GPL :         3.4860   BPL-GPL :         0.0000 bohr
+   V         :    -2.3669e-01   G         :         0.1760   K         :     6.0703e-02   L         :    -1.1528e-01
+
+  CP  16  [bond        ]  converged   C2-Ni0 bond
+    Position  :         1.0090        -1.0090        -1.0090
+    Rho       :         0.1280
+    GradRho   :        -0.0000         0.0000         0.0000   |GradRho| :         0.0000
+    HessRho_EigVals:    -1.6043e-01    -1.6043e-01     7.8199e-01
+    DelSqRho  :         0.4611
+    Bond Ellipticity:         0.0000
+    Bond Path :   Ni0-C2   BPL :         3.4860   GPL :         3.4860   BPL-GPL :         0.0000 bohr
+   V         :    -2.3669e-01   G         :         0.1760   K         :     6.0703e-02   L         :    -1.1528e-01
+
+  CP  17  [bond        ]  converged   C1-Ni0 bond
+    Position  :         1.0090         1.0090         1.0090
+    Rho       :         0.1280
+    GradRho   :        -0.0000        -0.0000        -0.0000   |GradRho| :         0.0000
+    HessRho_EigVals:    -1.6043e-01    -1.6043e-01     7.8199e-01
+    DelSqRho  :         0.4611
+    Bond Ellipticity:         0.0000
+    Bond Path :   Ni0-C1   BPL :         3.4860   GPL :         3.4860   BPL-GPL :         0.0000 bohr
+   V         :    -2.3669e-01   G         :         0.1760   K         :     6.0703e-02   L         :    -1.1528e-01
+
+
+--------------------------------------------------------------------------------
+  QTAIM basins: populations, charges, volumes and maxima
+--------------------------------------------------------------------------------
+
+QTAIM Analysis (atomic quadrature grids):
+  basin  label               electrons     charge      volume         maximum        x          y          z
+      1  Ni0                   27.4469     0.5531    129.1146      14533.1149     -0.000     -0.000     -0.000
+      2  C1                     4.9571     1.0429    130.7055        122.9653      2.013      2.013      2.013
+      3  C2                     4.9576     1.0424    129.2126        122.9653      2.013     -2.013     -2.013
+      4  C3                     4.9587     1.0413    128.1838        122.9653     -2.013      2.013     -2.013
+      5  C4                     4.9580     1.0420    131.2849        122.9653     -2.013     -2.013      2.013
+      6  O5                     9.1710    -1.1710    255.8011        301.9880      3.251      3.251      3.251
+      7  O6                     9.1706    -1.1706    255.9706        301.9880      3.251     -3.251     -3.251
+      8  O7                     9.1708    -1.1708    256.1634        301.9880     -3.251      3.251     -3.251
+      9  O8                     9.1703    -1.1703    255.9764        301.9880     -3.251     -3.251      3.251
+  total in basins: 83.9611   outside every basin: 0.0388
+
+--------------------------------------------------------------------------------
+  Localization and delocalization indices
+--------------------------------------------------------------------------------
+
+Delocalization indices (42 occupied orbitals):
+  sum over basins and outside of S^A - identity: 1.65e-05   (the quadrature's own error; AIMAll's integrations reach ~1e-3)
+
+  basin  label                 N(A)     lambda(A)   sum_B delta(A,B)/2   residual
+  B includes the region beyond rho = 1e-04 e/bohr^3.
+      1  Ni0                   27.4469     25.1791            2.2678      0.0000
+      2  C1                     4.9571      3.5487            1.4084     -0.0000
+      3  C2                     4.9576      3.5492            1.4084     -0.0000
+      4  C3                     4.9587      3.5500            1.4087     -0.0000
+      5  C4                     4.9580      3.5492            1.4088     -0.0000
+      6  O5                     9.1710      8.2543            0.9167      0.0000
+      7  O6                     9.1706      8.2539            0.9167      0.0000
+      8  O7                     9.1708      8.2541            0.9167      0.0000
+      9  O8                     9.1703      8.2536            0.9167      0.0000
+
+  basin pair                                delta(A,B)
+  C4                O8                      1.6113
+  C3                O7                      1.6113
+  C2                O6                      1.6112
+  C1                O5                      1.6111
+  Ni0               C4                      0.9711
+  Ni0               C2                      0.9710
+  Ni0               C3                      0.9706
+  Ni0               C1                      0.9705
+  Ni0               O5                      0.1606
+  Ni0               O6                      0.1605
+  Ni0               O8                      0.1605
+  Ni0               O7                      0.1603
+  C3                C4                      0.0640
+  C1                C3                      0.0639
+  C1                C2                      0.0636
+  C2                C4                      0.0634
+  C1                C4                      0.0633
+  C2                C3                      0.0631
+  C4                O6                      0.0132
+  C2                O7                      0.0132
+  C3                O8                      0.0131
+  C1                O7                      0.0131
+  C3                O5                      0.0131
+  C4                O7                      0.0131
+  C2                O5                      0.0131
+  C1                O6                      0.0131
+  C4                O5                      0.0131
+  C1                O8                      0.0131
+  C3                O6                      0.0130
+  C2                O8                      0.0130
+  6 further pairs below 0.01
+
+================================================================================
+  End of qtaim results
+================================================================================

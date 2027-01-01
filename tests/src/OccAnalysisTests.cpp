@@ -5,7 +5,9 @@
 
 #include "core/NoSpherA2.h"
 #include "core/analysis/electrostatics.h"
+#include "core/nbo/cobi.h"
 #include "core/nbo/iao.h"
+#include "core/nbo/ibo.h"
 #include "core/nbo/nao.h"
 #include "core/wfn/wfn_class.h"
 
@@ -58,7 +60,7 @@ namespace
 		ASSERT_EQ(run_nos(d, {"-occ", "m.toml", "-cobi", "-no_date"}), 0);
 		const std::string log = results(d / "NoSpherA2.log");
 		std::smatch q, b;
-		ASSERT_TRUE(std::regex_search(log, q, std::regex("sum of ICOBI\n +\\S+ +(\\S+) +\\S+\n +\\S+ +(\\S+)"))) << atoms;
+		ASSERT_TRUE(std::regex_search(log, q, std::regex("sum of ICOBI.*\n +\\S+ +(\\S+) +\\S+ +\\S+\n +\\S+ +(\\S+)"))) << atoms;
 		ASSERT_TRUE(std::regex_search(log, b, std::regex("\n +[A-Z][a-z]?1-[A-Z]2 +\\S+ +(\\S+)"))) << atoms;
 		EXPECT_NEAR(std::stod(q[1]), ref[0], 2e-3) << atoms;
 		EXPECT_NEAR(std::stod(q[2]), ref[1], 2e-3) << atoms;
@@ -157,6 +159,16 @@ TEST(OccAnalysisTests, GFunctionsOfDusksMoldenKeepTheElectrons)
 	EXPECT_NEAR(rho[0], rho[1], 1e-7);
 }
 
+//A charged molecule with an ECP: nothing but [Pseudo] says that the electrons of the core are missing
+TEST(OccAnalysisTests, MoldenOfAnAnionStatesTheEcpCore)
+{
+	const std::filesystem::path d = job("I 0 0 0\n", 1, "charge = -1\n");
+	ASSERT_EQ(run_nos(d, {"-dusk", "m.toml", "-no_date"}), 0);
+	const WFN w(d / "m.owf.molden");
+	EXPECT_EQ(w.get_atom_ECP_electrons(0), 28);
+	EXPECT_NEAR(natural_population_analysis(w).total.population, 26.0, 1e-5);
+}
+
 //One wrong MO coefficient: NPA and NBO stop instead of printing charges that do not add up
 TEST(OccAnalysisDeathTest, NaturalChargesThatDoNotAddUp)
 {
@@ -228,4 +240,27 @@ TEST(OccAnalysisTests, EqcAndNocvOfTheScfInMemory)
 	EXPECT_NEAR(value("sum of all NOCV"), orb, 2e-3);
 	EXPECT_NEAR(value("Delta E\\(electrostatic\\)") + value("Delta E\\(Pauli\\)") + orb, value("Delta E"), 2e-4);
 	std::filesystem::remove_all(d);
+}
+
+//The weighted charge of d0 metals and lanthanides against an independent NumPy implementation on the same IAOs (PBE0/def2-SVP, planar MF3
+//at 1.84, 2.10 and 2.03 A); IAO charge, IBOs and ICOBI are untouched, and without d shells both charges are the same
+TEST(OccAnalysisTests, WeightedIaoChargesOfD0MetalsAndLanthanides)
+{
+	const struct { const char *metal; double d; int mult; double iao, weighted; } ref[3] = { { "Sc", 1.84, 1, 1.5719, 2.0623 }, { "La", 2.1, 1, 1.6608, 2.2078 }, { "Gd", 2.03, 8, 1.6456, 2.1915 } };
+	for (const auto& m : ref) {
+		std::ostringstream xyz;
+		xyz << m.metal << " 0 0 0\nF " << m.d << " 0 0\nF " << -0.5 * m.d << " " << m.d * std::sqrt(0.75) << " 0\nF " << -0.5 * m.d << " " << -m.d * std::sqrt(0.75) << " 0\n";
+		const std::filesystem::path d = job(xyz.str(), 4, "multiplicity = " + std::to_string(m.mult) + "\n");
+		std::string toml = results(d / "m.toml");
+		std::ofstream(d / "m.toml") << toml.replace(toml.find("\"hf\""), 4, "\"pbe0\"");
+		ASSERT_EQ(run_nos(d, {"-occ", "m.toml", "-no_date"}), 0);
+		const CobiResult r = cobi_matrices(WFN(d / "m.owf.molden"));
+		EXPECT_NEAR(r.charge[0], m.iao, 1e-3) << m.metal;
+		EXPECT_NEAR(r.charge_w[0], m.weighted, 1e-3) << m.metal;
+		EXPECT_NEAR(std::accumulate(r.charge_w.begin(), r.charge_w.end(), 0.0), 0.0, 1e-4) << m.metal;
+	}
+	const std::filesystem::path d = job(water, 3, "");
+	ASSERT_EQ(run_nos(d, {"-occ", "m.toml", "-no_date"}), 0);
+	const IBOResult r = intrinsic_bond_orbitals(WFN(d / "m.owf.molden"));
+	for (int a = 0; a < 3; a++) EXPECT_NEAR(r.charge[a], r.charge_w[a], 1e-9);
 }
