@@ -103,7 +103,8 @@ IBOResult intrinsic_bond_orbitals(const WFN &wavy, const bool boys)
 		for (int mu = first[a]; mu < first[a + 1]; mu++) q += B(mu, i) * B(mu, j);
 		return q;
 	};
-	//Boys: <i|r_c|j> over the occupied MOs; libcint r is about the origin, the functional is origin-invariant
+	//Boys: <i|r_c|j> over the occupied MOs, about the centroid of the electrons: a shift changes the functional by a constant, and the
+	//thresholds are relative to its value
 	r.boys = boys;
 	std::array<dMatrix2, 3> R;
 	if (boys) {
@@ -118,18 +119,21 @@ IBOResult intrinsic_bond_orbitals(const WFN &wavy, const bool boys)
 					D(i, j) = iao_basis.flip[i] != iao_basis.flip[j] ? -v : v;
 				}
 			R[c] = congruence(C, D);
+			double centre = 0.0;
+			for (int i = 0; i < nocc; i++) centre += R[c](i, i) / nocc;
+			for (int i = 0; i < nocc; i++) R[c](i, i) -= centre;
 		}
 	}
 	//Two orbitals wholly on one atom leave the IBO functional unchanged under any mutual rotation, so a 1s would mix freely
 	//with a lone pair: core and valence are localised apart
 	int ncore = 0;
-	dMatrix2 U = boys ? identity(nocc) : core_first(wavy, iao_basis, ncore);
+	dMatrix2 U = boys ? dMatrix2() : core_first(wavy, iao_basis, ncore);
 	LocalisationProblem problem;
 	problem.ncore = ncore;
 	if (boys) problem.O.assign(R.begin(), R.end());
 	else problem.first = first, problem.L = B;
 	r.functional_start = localisation_functional(problem);
-	r.found = localise(problem, U, boys ? 0 : 10);
+	r.found = localise(problem, U);
 	U = r.found.U;
 	B = mm(B, U);
 	//the same freedom inside one space: orbitals wholly on one atom are fixed by diagonalising the Fock matrix among them
@@ -238,14 +242,14 @@ void print_ibo(const IBOResult &r, const WFN &wavy, std::ostream &file)
 		total += r.charge[a];
 	}
 	file << "  " << left << setw(6) << "Total" << right << setw(11) << total << "\n";
-	file << (r.boys ? "\nLocalisation sum_k |<k|r|k>|^2 (bohr^2): " : "\nLocalisation sum_k sum_A (q_A^k)^4: ") << setprecision(10) << r.functional_start << " (canonical) -> " << r.found.f
+	file << (r.boys ? "\nLocalisation sum_k |<k|r|k>|^2 about the centroid (bohr^2): " : "\nLocalisation sum_k sum_A (q_A^k)^4: ") << setprecision(10) << r.functional_start << " (canonical) -> " << r.found.f
 		 << ", " << nocc << " doubly occupied orbitals\n" << setprecision(5);
 	if (r.found.maximum) file << "Converged to a maximum";
 	else file << "NOT CONVERGED: these orbitals are no maximum (gradient " << scientific << r.found.gradient << ", largest second derivative " << r.found.curvature << fixed << ")";
 	file << " after " << r.found.sweeps << " sweeps and " << r.found.steps << " second-order steps";
 	if (r.found.equal + r.found.lower > 0) {
 		file << "; of " << r.found.same + r.found.equal + r.found.lower << " starts " << r.found.same << " end on these orbitals";
-		if (r.found.equal > 0) file << ", " << r.found.equal << " on other orbitals with the same value, as aromatic rings have them";
+		if (r.found.equal > 0) file << ", " << r.found.equal << " on other orbitals with the same value, as aromatic rings and linear molecules have them";
 		if (r.found.lower > 0) file << ", " << r.found.lower << " on a lower maximum";
 	}
 	file << "\n";

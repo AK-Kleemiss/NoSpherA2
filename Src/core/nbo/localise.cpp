@@ -177,8 +177,35 @@ namespace
 		}
 	};
 
+	//whether no eigenvalue of the second derivative is above tol: tol - H has a Cholesky factor. Two pairs couple only through a common
+	//orbital a, H(ab, ac) = sum_k 4 h''(O_aa) O_ab O_ac + (2 h'(O_aa) - h'(O_bb) - h'(O_cc)) O_bc
+	bool nothing_leads_up(const localiser &l, const double tol)
+	{
+		const int np = static_cast<int>(l.pairs.size()), n = l.n;
+		dMatrix2 H(np, np);
+		ivec2 of(n, ivec(n, -1));
+		for (int p = 0; p < np; p++) of[l.pairs[p][0]][l.pairs[p][1]] = of[l.pairs[p][1]][l.pairs[p][0]] = p, H(p, p) = tol;
+		for (int k = 0; k < l.m; k++) {
+			dMatrix2 O(n, n);
+			for (int i = 0; i < n; i++)
+				for (int j = 0; j <= i; j++) O(i, j) = O(j, i) = l.o(k, i, j);
+			for (int a = 0; a < n; a++)
+				for (int b = 0; b < n; b++) {
+					const int x = of[a][b];
+					if (x < 0) continue;
+					const double u = 4.0 * l.h2(O(a, a)) * O(a, b), v = 2.0 * l.h1(O(a, a)) - l.h1(O(b, b));
+					for (int c = 0; c < n; c++) {
+						const int y = of[a][c];
+						if (y >= 0) H(x, y) -= ((b < a) == (c < a) ? 1.0 : -1.0) * (u * O(a, c) + (v - l.h1(O(c, c))) * O(b, c));
+					}
+				}
+		}
+		vec L;
+		return cholesky(H, L);
+	}
+
 	//Davidson for the largest eigenvalue of the symmetric operator A with diagonal d, from the vectors V,
-	//until the residual is below tol or settles its sign
+	//until the residual is below tol or settles its sign; an estimate from below
 	double largest_eigenvalue(const std::function<vec(const vec &)> &A, const vec &d, vec2 V, vec &x, const double tol)
 	{
 		const int N = static_cast<int>(d.size());
@@ -312,8 +339,39 @@ double localisation_functional(const LocalisationProblem &p)
 
 Localisation localise(const LocalisationProblem &p, const dMatrix2 &start, const int restarts)
 {
-	localiser l(p, start);
-	Localisation best = climb(l);
+	const int given = nrows(start) > 0 ? 1 : 0;
+	std::vector<localiser> l;
+	sequence next;
+	for (int s = 0; s <= restarts; s++) {
+		if (s < given) l.emplace_back(p, start);
+		else if (p.O.empty()) {
+			vec x(l[0].pairs.size());
+			for (double &e : x) e = 4.0 * next();
+			l.emplace_back(p, mm(start, l[0].exponential(l[0].matrix(x))));
+		}
+		else {
+			dMatrix2 M(nrows(p.O[0]), nrows(p.O[0])), V;
+			for (const dMatrix2 &O : p.O) add_to(M, O, next());
+			vec w;
+			err_checkf(sym_eig(M, w, V), "Boys: no eigenvectors of the position along a direction", std::cout);
+			l.emplace_back(p, V);
+		}
+		if (l[0].pairs.empty()) break;
+	}
+	//every start on one thread: the matrices are small, and the result does not depend on how many threads there are
+	const int ns = static_cast<int>(l.size());
+	std::vector<Localisation> end(ns);
+#pragma omp parallel for schedule(dynamic)
+	for (int s = 0; s < ns; s++) end[s] = climb(l[s]);
+	int top = 0, sweeps = 0, steps = 0;
+	for (int s = 0; s < ns; s++) {
+		if (end[s].maximum > end[top].maximum || (end[s].maximum == end[top].maximum && end[s].f > end[top].f + 1e-7 * std::max(1.0, end[top].f))) top = s;
+		sweeps += end[s].sweeps, steps += end[s].steps;
+	}
+	Localisation best = end[top];
+	best.sweeps = sweeps, best.steps = steps;
+	//the estimate of the curvature comes from below; up to 100 orbitals the full matrix decides
+	if (l[top].pairs.size() <= 5000) best.maximum = best.maximum && nothing_leads_up(l[top], 1e-6);
 	//the orbitals are told apart by their diagonal elements (atomic populations, centroids)
 	const auto diagonals = [](const localiser &x) {
 		vec2 v(x.n, vec(x.m));
@@ -321,28 +379,16 @@ Localisation localise(const LocalisationProblem &p, const dMatrix2 &start, const
 			for (int k = 0; k < x.m; k++) v[i][k] = x.o(k, i, i);
 		return v;
 	};
-	vec2 found = diagonals(l);
-	vec f = { best.f };
-	vec3 all = { found };
-	sequence next;
-	for (int r = 0; r < restarts && !l.pairs.empty(); r++) {
-		vec x(l.pairs.size());
-		for (double &e : x) e = 4.0 * next();
-		localiser t(p, mm(start, l.exponential(l.matrix(x))));
-		const Localisation other = climb(t);
-		f.push_back(other.f), all.push_back(diagonals(t));
-		const int sweeps = best.sweeps + other.sweeps, steps = best.steps + other.steps;
-		if (other.maximum > best.maximum || (other.maximum == best.maximum && other.f > best.f + 1e-7 * std::max(1.0, best.f))) best = other, found = all.back();
-		best.sweeps = sweeps, best.steps = steps;
-	}
-	for (int q = 0; q < static_cast<int>(f.size()); q++) {
-		if (f[q] < best.f - 1e-6 * std::max(1.0, best.f)) { best.lower++; continue; }
+	const vec2 found = diagonals(l[top]);
+	for (int q = 0; q < ns; q++) {
+		if (end[q].f < best.f - 1e-6 * std::max(1.0, best.f)) { best.lower++; continue; }
+		const vec2 other = diagonals(l[q]);
 		bool same = true;
 		for (const vec &a : found) {
 			double d = 1e300;
-			for (const vec &b : all[q]) {
+			for (const vec &b : other) {
 				double s = 0.0;
-				for (int k = 0; k < l.m; k++) s = std::max(s, std::abs(a[k] - b[k]));
+				for (int k = 0; k < l[0].m; k++) s = std::max(s, std::abs(a[k] - b[k]));
 				d = std::min(d, s);
 			}
 			same = same && d < 1e-2;

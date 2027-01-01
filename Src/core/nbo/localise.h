@@ -21,12 +21,14 @@ struct Localisation {
 	dMatrix2 U;                     //localised orbital k = sum_i U(i, k) orbital i
 	double f = 0.0;
 	double gradient = 0.0;          //norm of df/dX
-	double curvature = 0.0;         //largest eigenvalue of the second derivative; above zero the point is no maximum
+	double curvature = 0.0;         //estimate from below of the largest eigenvalue of the second derivative; above zero the point is no maximum
 	int sweeps = 0, steps = 0;      //Jacobi sweeps and second-order steps
-	bool maximum = false;           //the gradient vanishes and no direction leads up
+	bool maximum = false;           //the gradient vanishes and no direction leads up (up to 100 orbitals by a Cholesky factorisation)
 	int same = 0, equal = 0, lower = 0; //starts that end on these orbitals, on others with the same f, on a lower f
 };
 
-//The highest maximum of f reached from the rotation U of the orbitals and from a fixed series of other rotations. Where f has several
-//maxima (aromatic rings, the ligands of a sandwich) the first alone would depend on the order of the atoms
-Localisation localise(const LocalisationProblem &p, const dMatrix2 &U, int restarts = 10);
+//The highest maximum of f reached from the rotation start of the orbitals and from a fixed series of others. Where f has several
+//maxima (aromatic rings, the ligands of a sandwich) one start alone would depend on the order of the atoms.
+//Boys with an empty start: every start is the eigenvectors of the position along a fixed direction. They do not change with the
+//rotation the orbitals come in, which differs from platform to platform in a degenerate shell
+Localisation localise(const LocalisationProblem &p, const dMatrix2 &start, int restarts = 10);

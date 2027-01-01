@@ -132,7 +132,8 @@ TEST(IboTests, BoysOfALinearMoleculeConverges)
 	if (p.empty()) GTEST_SKIP() << "tests/ECP_HgI2/HgI2_def2.gbw not found";
 	const Localisation found = intrinsic_bond_orbitals(WFN(p), true).found;
 	EXPECT_TRUE(found.maximum);
-	EXPECT_LT(found.sweeps, 500);
+	EXPECT_EQ(found.same + found.equal + found.lower, 11);
+	EXPECT_LT(found.sweeps, 11 * 500);
 	const auto dir = std::filesystem::temp_directory_path() / "nos_ibo_boys", back = std::filesystem::current_path();
 	std::filesystem::create_directories(dir);
 	std::filesystem::copy_file(p, dir / "hgi2.gbw", std::filesystem::copy_options::overwrite_existing);
@@ -271,12 +272,59 @@ TEST(IboTests, EveryRotationAwayFromTheMaximumLowersTheFunctional)
 	}
 }
 
-//The Boys orbitals of the allyl cation: after 11 sweeps no pair of orbitals can raise the functional, but turning several at once can
-TEST(IboTests, BoysLeavesTheSaddlePointOfTheAllylCation)
+//No rotation of one pair of these three orbitals raises the Boys functional above 3, but one of all three reaches 3.51. Sweeps leave
+//them as they are, in exact numbers, so only the second-order step gets away
+TEST(IboTests, BoysLeavesASaddlePoint)
+{
+	LocalisationProblem p;
+	for (int c = 0; c < 3; c++) {
+		dMatrix2 O(3, 3);
+		O(c, c) = 1.0, O((c + 1) % 3, (c + 2) % 3) = O((c + 2) % 3, (c + 1) % 3) = 0.625;
+		p.O.push_back(O);
+	}
+	EXPECT_EQ(localisation_functional(p), 3.0);
+	const Localisation r = localise(p, la::identity(3), 0);
+	EXPECT_TRUE(r.maximum);
+	EXPECT_GT(r.steps, 0);
+	EXPECT_NEAR(r.f, 3.51355, 1e-5);
+}
+
+//The orbitals of a degenerate shell come out of the SCF in any rotation. The Boys orbitals do not depend on it, even from one start
+TEST(IboTests, BoysDoesNotDependOnTheRotationOfTheOrbitals)
+{
+	const int n = 8;
+	std::mt19937 gen(5);
+	std::normal_distribution<double> nd;
+	for (int t = 0; t < 10; t++) {
+		LocalisationProblem p, q;
+		dMatrix2 M(n, n), V;
+		for (int i = 0; i < n * n; i++) M.data()[i] = nd(gen);
+		vec w;
+		ASSERT_TRUE(la::sym_eig(la::mm(M, M, true), w, V));
+		for (int c = 0; c < 3; c++) {
+			dMatrix2 R(n, n);
+			for (int i = 0; i < n; i++)
+				for (int j = 0; j <= i; j++) R(i, j) = R(j, i) = nd(gen);
+			p.O.push_back(R), q.O.push_back(la::congruence(V, R));
+		}
+		const Localisation a = localise(p, dMatrix2(), 0), b = localise(q, dMatrix2(), 0);
+		EXPECT_TRUE(a.maximum && b.maximum);
+		EXPECT_NEAR(a.f, b.f, 1e-9) << t;
+		//V b.U = a.U but for the order and the signs of the orbitals
+		const dMatrix2 D = la::mm(a.U, la::mm(V, b.U), true);
+		for (int i = 0; i < n; i++) {
+			double m = 0.0;
+			for (int j = 0; j < n; j++) m = std::max(m, std::abs(D(i, j)));
+			EXPECT_NEAR(m, 1.0, 1e-6) << t;
+		}
+	}
+}
+
+//The Boys functional of the allyl cation has two maxima, 0.0023 bohr^2 apart: the higher one is taken
+TEST(IboTests, BoysTakesTheHigherMaximumOfTheAllylCation)
 {
 	const std::string xyz = "C -0.00000 0.00000 0.50154\nC 1.17847 0.00000 -0.20658\nC -1.17847 -0.00000 -0.20658\nH -0.00000 -0.00000 1.58601\nH 2.14469 -0.00000 0.29181\nH -2.14469 0.00000 0.29181\nH 1.17787 0.00000 -1.29401\nH -1.17787 -0.00000 -1.29401\n";
 	const IBOResult r = ibo_of(xyz, 8, "method = \"hf\"\nbasis = \"def2-tzvp\"\ncharge = 1\n", true);
 	EXPECT_TRUE(r.found.maximum);
-	EXPECT_GT(r.found.steps, 0);
-	EXPECT_GT(r.found.f, 58.197);
+	EXPECT_NEAR(r.found.f, 58.19171, 1e-4);
 }
