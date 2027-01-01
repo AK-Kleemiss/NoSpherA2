@@ -21,7 +21,7 @@
 
 void run_scf_for_analysis(options& opt, const char* flag, std::ostream& log)
 {
-	err_checkf(opt.wfn.empty(), std::string("Two wavefunctions for ") + flag + ": " + opt.wfn.string() + " and -occ " + opt.occ + ". Give one", log);
+	err_checkf(opt.wfn.empty(), std::string("Two wavefunctions for ") + flag + ": " + opt.wfn.string() + " and -dusk " + opt.occ + ". Give one", log);
 	opt.wfn = opt.occ;
 	if (!opt.occ.ends_with(".toml")) return;
 	log << "SCF of " << opt.occ << " for " << flag << std::endl;

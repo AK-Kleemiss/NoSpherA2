@@ -80,7 +80,7 @@ CobiResult cobi_matrices(const WFN &wavy, const CobiBasis basis)
 		if (!r.note.empty()) r.basis = CobiBasis::NAO;
 	}
 	err_checkf(wavy.get_nr_basis_set_loaded() == ncen && !wavy.get_d_f_switch(), "COBI needs the contracted spherical basis: give a .gbw, .fchk or "
-		".molden of the calculation or run -occ, not a .wfn/.wfx", std::cout);
+		".molden of the calculation or run -dusk, not a .wfn/.wfx", std::cout);
 	dMatrix2 S, T;  //T: (AO, orthonormal function)
 	if (r.basis != CobiBasis::IAO) {
 		S = ao_overlap(wavy);
@@ -196,14 +196,14 @@ vec2 cobi_orbitals(const CobiResult &r, const ivec &atoms)
 	return res;
 }
 
-double icohp(const CobiResult &r, const int a, const int b)
+double icohp(const CobiResult &r, const int a, const int b, const int spin)
 {
 	const ivec fa = functions_of(r, a), fb = functions_of(r, b);
 	double sum = 0.0;
-	for (int s = 0; s < static_cast<int>(r.H.size()); s++)
+	for (int s = std::max(spin, 0); s < (spin < 0 ? static_cast<int>(r.H.size()) : spin + 1); s++)
 		for (const int m : fa)
 			for (const int n : fb) sum += r.P[s](m, n) * r.H[s](m, n);
-	return 2.0 * r.weight * sum * eV;
+	return r.weight * sum * eV;
 }
 
 void cobi_report(const WFN &wavy, const CobiOptions &opt, const std::filesystem::path &stem, std::ostream &out)
@@ -236,8 +236,8 @@ void cobi_report(const WFN &wavy, const CobiOptions &opt, const std::filesystem:
 		out << "  " << left << setw(6) << label(wavy, a) << right << setw(10) << r.charge[a] << setw(15) << v << "\n";
 	}
 	ivec2 shown;
-	out << "\nTwo-centre indices >= 0.05: ICOBI (bond order)" << (r.H.empty() ? "" : ", ICOHP (eV, both orders of the pair)") << ", and the ICOBI between shells of angular momentum l-l' (>= 0.02)\n"
-		<< "  Bond           d / A     ICOBI" << (r.H.empty() ? "" : "       ICOHP") << "\n";
+	out << "\nTwo-centre indices >= 0.05: ICOBI (bond order)" << (r.H.empty() ? "" : ", ICOHP (eV, negative = bonding; every pair once and both spins added, as LOBSTER lists a run without spin)") << ", and the ICOBI between shells of angular momentum l-l' (>= 0.02)\n"
+		<< "  Bond           d / A     ICOBI" << (r.H.empty() ? "" : ns == 1 ? "       ICOHP" : "       ICOHP       alpha        beta") << "\n";
 	static const char *ls = "spdfghik";
 	for (int a = 0; a < ncen; a++)
 		for (int b = a + 1; b < ncen; b++) {
@@ -245,6 +245,7 @@ void cobi_report(const WFN &wavy, const CobiOptions &opt, const std::filesystem:
 			shown.push_back({a, b});
 			out << "  " << left << setw(12) << label(wavy, {a, b}) << right << setw(8) << distance(wavy, a, b) << setw(10) << pair(a, b);
 			if (!r.H.empty()) out << setw(12) << icohp(r, a, b);
+			if (!r.H.empty() && ns == 2) out << setw(12) << icohp(r, a, b, 0) << setw(12) << icohp(r, a, b, 1);
 			std::map<std::pair<int, int>, double> channel;
 			for (const dMatrix2 &P : r.P)
 				for (const int m : functions_of(r, a))

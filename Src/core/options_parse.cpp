@@ -226,7 +226,7 @@ std::filesystem::path options::line_wfn(const std::string &flag, const int i)
 
 bool options::occ_on_line() const
 {
-	return std::find(arguments.begin(), arguments.end(), "-occ") != arguments.end();
+	return std::any_of(arguments.begin(), arguments.end(), [](const std::string& a) { return a == "-dusk" || a == "-occ"; });
 }
 
 void options::flag_wavefunction(int &i)
@@ -1035,10 +1035,10 @@ bool options::digest_partition_options(const std::string &temp, int &i)
 
 		label_tsc_output = true;
 	}
-	else if (temp == "-occ")
+	else if (temp == "-dusk" || temp == "-occ") //-occ: the old name, which Olex2 and the GUI call; the GUI also reads messages that begin with it
 	{
 		occ = arguments[i + 1];
-		err_checkf(std::filesystem::exists(occ), "-occ: OCC input doesn't exist: " + occ, std::cout);
+		err_checkf(std::filesystem::exists(occ), "-occ: input doesn't exist: " + occ, std::cout);
 
 	}
 	else
@@ -2824,7 +2824,7 @@ std::string options::unrunnable_analysis() const
 	for (const auto &a : needs_a_wavefunction)
 		if (a.first)
 			return std::string(a.second) + " was asked for, but no wavefunction was given.\n" +
-				   "       Name one with -wfn <file.gbw|.wfx|.fchk|.molden|.wfn> or with -occ;\n" +
+				   "       Name one with -wfn <file.gbw|.wfx|.fchk|.molden|.wfn> or with -dusk;\n" +
 				   "       -rgbi, -npa, -ibo and -cobi also take it right after the flag.";
 	return "";
 }

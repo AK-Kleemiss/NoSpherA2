@@ -578,6 +578,15 @@ dMatrix2 ao_overlap(const WFN &wavy)
 	return S;
 }
 
+void check_natural_charge(const NAOResult &nao, const WFN &wavy, std::ostream &log)
+{
+	double charge = 0.0, nuclei = 0.0;
+	for (const NAOAtom &a : nao.atoms) charge += a.charge, nuclei += a.charge + a.population;
+	const double expected = nuclei - wavy.count_nr_electrons();
+	err_checkf(std::abs(charge - expected) < 1e-3, "NAO/NPA: the natural charges add up to " + std::to_string(charge) + ", the molecule has " + std::to_string(expected) +
+			   ": the basis set and the density of " + wavy.get_path().string() + " do not belong together", log);
+}
+
 NPAResult natural_population_analysis(const WFN &wavy)
 {
 	const std::vector<NAOBasisFunction> ao = spherical_ao_map(wavy);
@@ -610,6 +619,7 @@ NPAResult natural_population_analysis(const WFN &wavy)
 				   std::cout);
 		res.total = analyse(P, S, ao, wavy);
 	}
+	check_natural_charge(res.total, wavy, std::cout);
 	return res;
 }
 

@@ -31,11 +31,11 @@ given, the flags that always took a file (`-topology`, `-eli_analysis`, `-nbo`, 
 `-interaction_energy`, `-hirshfeld_surface`, `-atom_dens_diff`, ...) and `-nbo_parse` (an NBO output, not a
 wavefunction) take their files only after the flag.
 
-**SCF and analysis in one run.** `-occ <file.toml>` in place of the wavefunction, before or after the flag, runs
+**SCF and analysis in one run.** `-dusk <file.toml>` in place of the wavefunction, before or after the flag, runs
 the SCF on DUSK and hands the converged wavefunction to the analysis without rereading a file:
-`-occ water.toml -fba`, and the same for `-eli_analysis`, `-qtaim`, `-partition`, `-rgbi`, `-npa`, `-ibo` and
+`-dusk water.toml -fba`, and the same for `-eli_analysis`, `-qtaim`, `-partition`, `-rgbi`, `-npa`, `-ibo` and
 `-cobi`. Output files take the name of the `.toml` (`water.rgbi_log`, ...). An SCF that does not converge ends the
-run with an error before any analysis starts; `-wfn` beside `-occ` is refused for the first four.
+run with an error before any analysis starts; `-wfn` beside `-dusk` is refused for the first four.
 
 ## Contents
 
@@ -99,7 +99,7 @@ you are memory-constrained.
 | `-old_tsc` | 0 | off | Write text `.tsc` instead of binary `.tscb`. |
 | `-tshb` | 0 | off | With `-ri_fit` or `-SALTED`, write the fitted densities as `experimental.tshb` (Gaussians times real spherical harmonics, keyed like the table's scatterers, version 4) instead of the table; olex2.refine evaluates them analytically. One file per run: every `-mtc`/`-cmtc` part goes into it (an atom from the first part that has it, as in the table) Thakkar-filled atoms and the atoms of a part without orbitals (an `.xyz`) as Slater records in their fill charge, with the relativistic (heavier than Kr) or beyond-+1 ion differences as fitted Gaussians. With `-do_XCW` each lambda step writes `NA2_<lambda>.tshb` instead of its table: an RI fit of the converged density in the `-ri_fit` basis (AutoAux without it), restrained by `-multipole_moments` if given; it is another partition than the XCW table, R1 1.6e-3 to 3.4e-3 between the two on the P1 test. The table is written instead, with a `-tshb:` line giving the reason, for `-IAM`, a grid partition and `-cif`. |
 | `-tsc_block <n>` | 1 | derived from `-mem` | Reflections per streamed block. `0` means hold the whole table in memory. |
-| `-mem <MB>` | 1 | `1000.0` | Memory budget the block size is derived from. Half of it (else half of the memory the job can have) is DUSK's budget for `-occ`, XCW and EQC; stored integrals, RI tensors and post-HF blocks beyond it are streamed from `dusk-<pid>-<n>.tmp` files in the working directory (deleted afterwards); XCW recomputes integrals beyond it instead. See [what each way costs](#memory-for-the-two-electron-integrals). |
+| `-mem <MB>` | 1 | `1000.0` | Memory budget the block size is derived from. Half of it (else half of the memory the job can have) is DUSK's budget for `-dusk`, XCW and EQC; stored integrals, RI tensors and post-HF blocks beyond it are streamed from `dusk-<pid>-<n>.tmp` files in the working directory (deleted afterwards); XCW recomputes integrals beyond it instead. See [what each way costs](#memory-for-the-two-electron-integrals). |
 | `-tsc_labels` | 0 | off | Key the table rows by atom label instead of atom ID. |
 | `-tsc_labels <table> <cif> [out]` | 2-3 | `<table>.labels.tsc` | Rewrite an existing table's IDs into labels using the CIF. One-shot. |
 | `-merge <a.tsc> <b.tsc> ...` | 2+ | | Merge tables into `combined.tscb` (`combined.tsc` with `-old_tsc` before it), matching the reflections by h k l. Only reflections that every table has are written; the output says how many were left out, with an example, and the merge stops when no reflection is common. `0 0 0` is kept only when all tables have it. The order may differ, and a Friedel mate stands in for a missing reflection unless the tables say `AD: TRUE`, which all or none must. The first file wins for an atom in several, with a warning. Given `.tshb` files instead, merges them into `combined.tshb`, the first file winning for an atom in several, as the table merge does; `-merge a.tshb b.tshb -cif x.cif [y.cif ...]` checks the result against every atom of the CIFs, and the header says `COVERAGE: complete` only when every input does and no CIF atom is missing, `partial` otherwise (always without `-cif`). One-shot. |
@@ -116,7 +116,7 @@ you are memory-constrained.
 | `-ECP [0..3]` | 0-1 | `0` | ECP treatment. `1` = ORCA-style def2-ECP, `2` = xTB, `3` = pTB; `0` (also a bare `-ECP`) adds a Gaussian core shape. Also spelled `-ecp`, `-Ecp`. A pTB file (`.xtb`, `.stda`) declares its mode-3 cores without it; `-ECP 0` there would replace them with the Gaussian shape. The cubes (`-def`, `-HDEF`, `-esp`) take the cores of modes 1 to 3 too. |
 | `-method <name>` | 1 | | Record the QM method used (goes into the table header). |
 | `-refine [acc]` | 0-1 | `0.1` | Numerical integral accuracy for the refinement path. |
-| `-occ <file>` | 1 | | An occ-style input (`.toml`) that DUSK runs, or a wavefunction file. With `method = "mp2"` or `"ccsd"` the density is the correlated one (relaxed MP2, unrelaxed CCSD), not the SCF one; see [Correlated densities](#correlated-densities-mp2-ccsd-ccsdt) for methods and keys. `method = "casci"` / `"fci"` runs DUSK's determinant CI and writes `<stem>.molden` and `<stem>.ci_rdm2` (see below); `"cis"`, `"tda"`, `"tdhf"`, `"tddft"` write `<stem>.molden` and `<stem>.td_dens`. |
+| `-dusk <file>` | 1 | | Also `-occ`, its old name. An occ-style input (`.toml`) that DUSK runs, or a wavefunction file. With `method = "mp2"` or `"ccsd"` the density is the correlated one (relaxed MP2, unrelaxed CCSD), not the SCF one; see [Correlated densities](#correlated-densities-mp2-ccsd-ccsdt) for methods and keys. `method = "casci"` / `"fci"` runs DUSK's determinant CI and writes `<stem>.molden` and `<stem>.ci_rdm2` (see below); `"cis"`, `"tda"`, `"tdhf"`, `"tddft"` write `<stem>.molden` and `<stem>.td_dens`. |
 
 The `[scf]` keys the DUSK driver reads: `input` (the `.xyz`, beside the `.toml` when not found from the working
 directory), `method` (`hf`/`rhf`, `uhf`, a functional by its libxc name or one of DUSK's aliases such as `pbe`, `b3lyp`,
@@ -130,7 +130,7 @@ atoms and `rohf`/`roks`. The iterations go to `NoSpherA2_OCC.log` (`<stem>.log` 
 
 ### Memory for the two-electron integrals
 
-`-occ` (in `NoSpherA2.log`) and XCW (in `SCF.log`) print, before the first iteration, what the two-electron
+`-dusk` (in `NoSpherA2.log`) and XCW (in `SCF.log`) print, before the first iteration, what the two-electron
 integrals of this molecule and basis need and how long one Fock build takes for each way to keep them.
 `-no_date` leaves the table out. For a 23-atom molecule in def2-TZVP with `-mem 6000`:
 
@@ -151,14 +151,14 @@ This run: recomputed.
 - **s / build** times the number of builds (10 to 40 for an SCF, 20 to 40 plus 10 to 100 per further lambda for
   XCW) is a rough run time. The recomputing time comes from a short test on this machine, the file times from the
   disk speeds named in the row. Expect a factor of 2 either way.
-- A file only pays off where its row is below the recomputing one. `-occ` measures that itself and
+- A file only pays off where its row is below the recomputing one. `-dusk` measures that itself and
   recomputes if the disk is slower; XCW recomputes unless `save_eri` names a file.
-- Fitting (`df_basis` for XCW, `df-basis` for `-occ`) changes the total energy by about 1 mEh. If its
+- Fitting (`df_basis` for XCW, `df-basis` for `-dusk`) changes the total energy by about 1 mEh. If its
   integrals do not fit, it is much slower than the exact way: raise `-mem` to the value shown, or do not fit.
 
 ### Correlated densities: MP2, MP3, MP4, CCSD, CCSD(T)
 
-`-occ` with a correlated `method` runs DUSK's HF (RHF, or UHF for a multiplicity above 1) with exact integrals and then
+`-dusk` with a correlated `method` runs DUSK's HF (RHF, or UHF for a multiplicity above 1) with exact integrals and then
 the density of that method (`dusk/mp2.hpp`, `dusk/mpn.hpp`, `dusk/cc.hpp`, `dusk/local.hpp`); its natural orbitals go on
 to the scattering factors like any other wavefunction, and `output = "fchk"` writes them with the correlated density as
 `Total SCF Density` and the natural occupations in place of the orbital energies.
@@ -169,7 +169,7 @@ to the scattering factors like any other wavefunction, and `output = "fchk"` wri
 | `"mp3"`, `"mp4(sdq)"`, `"mp4"` | unrelaxed MPn, the definition of ORCA's AutoCI `density unrelaxed`. |
 | `"ccsd"` | unrelaxed CCSD from the Lambda equations; `ccsd_density = "relaxed"` the orbital-relaxed one; `ccsd_local = true` local CCSD (closed shell). |
 | `"ccsd(t)"` | unrelaxed CCSD(T): the derivative of the orbital-invariant (semicanonical) (T) at fixed orbitals, with its occupied-occupied and virtual-virtual blocks, the density of ORCA's AutoCI and of PySCF `ccsd_t_rdm_slow` with `for_grad=True` (DUSK issue #46). `ccsd_density = "relaxed"` the orbital-relaxed one. |
-| `"casci"` | DUSK's determinant CASCI on the RHF orbitals (`dusk/ci.hpp`: Knowles-Handy/Olsen strings, Davidson); `[scf]` keys `ci_active_orbitals`, `ci_active_electrons` (required), `ci_virtuals` (`canonical`, or `valence`: valence virtual orbitals first, the antibonding partners of the bonds; see [Correlated wavefunctions](Correlated-Wavefunctions.md#3-dusk-inside-nosphera2--occ)), `ci_internal` (default (N - active electrons)/2), `ci_roots` (1), `ci_root` (0, the root whose density is used), `ci_multiplicity` (1; 2S + 1 of the roots kept, roots of other spin are dropped by their <S^2>), `ci_tol` (1e-10, the residual of every root), `ci_max_memory_mb` (default `-mem`). Writes `<stem>.molden` (natural orbitals) and `<stem>.ci_rdm2` (that root's active 1- and 2-RDM) beside the toml; `-fba` / `-eli_family` on the molden read the 2-RDM. |
+| `"casci"` | DUSK's determinant CASCI on the RHF orbitals (`dusk/ci.hpp`: Knowles-Handy/Olsen strings, Davidson); `[scf]` keys `ci_active_orbitals`, `ci_active_electrons` (required), `ci_virtuals` (`canonical`, or `valence`: valence virtual orbitals first, the antibonding partners of the bonds; see [Correlated wavefunctions](Correlated-Wavefunctions.md#3-dusk-inside-nosphera2--dusk)), `ci_internal` (default (N - active electrons)/2), `ci_roots` (1), `ci_root` (0, the root whose density is used), `ci_multiplicity` (1; 2S + 1 of the roots kept, roots of other spin are dropped by their <S^2>), `ci_tol` (1e-10, the residual of every root), `ci_max_memory_mb` (default `-mem`). Writes `<stem>.molden` (natural orbitals) and `<stem>.ci_rdm2` (that root's active 1- and 2-RDM) beside the toml; `-fba` / `-eli_family` on the molden read the 2-RDM. |
 | `"fci"` | the same over every orbital, no internal ones. |
 | `"cis"`, `"tdhf"` | DUSK's CIS (TDA) or TDHF (RPA) on the RHF orbitals, or on UHF/UKS ones with `multiplicity` != 1 (`dusk/tddft.hpp`; the natural orbitals are then per spin, and `td_triplet` is refused); `[scf]` keys `td_roots` (5), `td_root` (0, the root whose density is used), `td_triplet` (false), `td_solver` (`auto`: the dense matrices up to 200 occupied-virtual pairs, else Davidson on products; `dense`, `davidson` force one), `td_relaxed` (false; true: the relaxed Z-vector density of a singlet root becomes the wavefunction). A `df-basis` takes the response's Coulomb products by RI. Writes `<stem>.molden` (natural orbitals of the density used) and `<stem>.td_dens` beside the toml: the root's AO transition density, the difference density used (relaxed with `td_relaxed`) and the ground-state density, in DUSK's (BITE's) AO order, with the natural orbitals in that order. |
 | `"tda"`, `"tddft"` | TDA or full RPA on the SCF (RKS, or UKS for `multiplicity` != 1) of `td_functional` (default `hf`): LDA, GGA, global and range-separated hybrids and meta-GGAs under DUSK's names (libxc's where DUSK has no alias, e.g. `hyb_gga_xc_cam_b3lyp`), the xc kernel from libxc on the toml's DFT grid (meta-GGAs by finite differences). Same keys. The density is unrelaxed unless `td_relaxed`. |
@@ -433,9 +433,9 @@ delocalisation indices (LI/DI).
 | --- | --- | --- | --- |
 | `-topology [wfn]` | 0-1 | | `<wfn>` or `-wfn`. Every critical point of rho — nuclear, bond, ring, cage — with the Poincare-Hopf check, and at each the energy densities G, V = lap(rho)/4 - 2G, H = G + V, \|V\|/G and H/rho (a.u.), for a bond point also Espinosa's E = V/2 in Eh and kJ/mol (an estimate for closed-shell contacts such as hydrogen bonds, not a bond energy of a covalent bond). Console output, and `<stem>.topology.json` beside the wavefunction: `atoms` (`label`, `Z`, `position`), `critical_points` (`index`, `type` attractor/bond/ring/cage/degenerate, `signature`, `seed`, `nna`, `position`, `rho`, `laplacian`, `gradient_norm`, `eigenvalues`, `nearest_atom`, `nearest_atom_distance`, `G`, `V`, `H`, `V_over_G`, `H_over_rho`; a bond point adds `ellipticity`, `atoms` (its two nearest nuclei), `E_espinosa_hartree`, `E_espinosa_kJ_mol` and the traced bond path `path`: `atoms` it links, null for an end at a non-nuclear attractor, `length`, `geometric_length`, `gaps` (how far each end stops from its nucleus, 0 unless the maximum lies more than 0.3 bohr off it, as at an ECP atom), `points`), `counts`, `poincare_hopf` and `complete`; lengths in bohr. `-eli_analysis`, `-qtaim` and `-fba` write the same file for the points they list. One-shot. |
 | `-eli_analysis [wfn] [<resolution> <radius>]` | 0-3 | `0.05` / `3.0` | QTAIM + ELI-D basins of `<wfn>` or `-wfn`, populations, LI/DI. Without `<wfn>` a number that names no file is the resolution. Sets `-resolution` and `-radius`, overwriting ones written before it. |
-| `-eli_contributions` | 0 | off (on in `-fba`) | With `-eli_analysis`, always in `-fba`: split every ELI-D basin population into its contributors, as a table with one column each for QTAIM atoms (Raub-Jansen: each ELI-D integration point goes to the QTAIM basin it lies in), Pipek-Mezey IBOs, Boys IBOs and NLMOs. For a single determinant an orbital's share is n_i ∫_Ω \|φ_i\|², so each column sums to the basin population. The orbital columns need a closed-shell wavefunction with occupations 0/2 (an open shell prints QTAIM only); the IBO columns need a `.gbw`, spherical `.molden` or `-occ` and MINAO for every element, the NLMO column a spherical basis on every atom. A skipped column says why. All columns number atoms from 0, as the QTAIM and ELI-D tables do; repeated LP/BD labels carry (1), (2), ... |
+| `-eli_contributions` | 0 | off (on in `-fba`) | With `-eli_analysis`, always in `-fba`: split every ELI-D basin population into its contributors, as a table with one column each for QTAIM atoms (Raub-Jansen: each ELI-D integration point goes to the QTAIM basin it lies in), Pipek-Mezey IBOs, Boys IBOs and NLMOs. For a single determinant an orbital's share is n_i ∫_Ω \|φ_i\|², so each column sums to the basin population. The orbital columns need a closed-shell wavefunction with occupations 0/2 (an open shell prints QTAIM only); the IBO columns need a `.gbw`, spherical `.molden` or `-dusk` and MINAO for every element, the NLMO column a spherical basis on every atom. A skipped column says why. All columns number atoms from 0, as the QTAIM and ELI-D tables do; repeated LP/BD labels carry (1), (2), ... |
 | `-eli_family [wfn] [points]` | 0-2 | | ELI-D alpha/beta/triplet and ELI-q of `<wfn>` or `-wfn` as point values; with `-wfn` the points file must not carry a wavefunction extension. Console output. One-shot. ELIA and ELI-q_s,2 need the 2-RDM: an ORCA CAS/CI `.gbw` with its `PrintWF det` output as `<stem>.out` beside it; see [Correlated wavefunctions](Correlated-Wavefunctions.md#6-what-is-exact-what-is-approximate-what-is-refused). |
-| `-fba [wfn]` | 0-1 | | Full bonding analysis of `<wfn>`, `-wfn` or the SCF of `-occ` in one run: RGBI, IBOs (`<stem>.ibo_log`; skipped with the reason for an open shell or an element MINAO lacks), COBI (`<stem>.cobi_log`, reads the `-cobi_*` options), Laplacian along every bond, the QTAIM and ELI-D basins of `-eli_analysis`, and native NBO with NPA, E2 and NRT, plus the `-eli_contributions` table. On natural-orbital input the DI is the Mueller one and E2 becomes E2(D) against the sibling `<base>.gbw`; the exact DI/λ needs an ORCA CAS/CI `PrintWF det` output as `<stem>.out` beside the `.gbw`. See [Correlated wavefunctions](Correlated-Wavefunctions.md). |
+| `-fba [wfn]` | 0-1 | | Full bonding analysis of `<wfn>`, `-wfn` or the SCF of `-dusk` in one run: RGBI, IBOs (`<stem>.ibo_log`; skipped with the reason for an open shell or an element MINAO lacks), COBI (`<stem>.cobi_log`, reads the `-cobi_*` options), Laplacian along every bond, the QTAIM and ELI-D basins of `-eli_analysis`, and native NBO with NPA, E2 and NRT, plus the `-eli_contributions` table. On natural-orbital input the DI is the Mueller one and E2 becomes E2(D) against the sibling `<base>.gbw`; the exact DI/λ needs an ORCA CAS/CI `PrintWF det` output as `<stem>.out` beside the `.gbw`. See [Correlated wavefunctions](Correlated-Wavefunctions.md). |
 | `-qtaim_eli <rho.cube> <eli.cube> <atoms> [bg]` | 3-4 | `bg 0` | Mask an ELI-D cube to the QTAIM basins of the listed atoms. `<atoms>` is comma-separated, **0-based**. One-shot. |
 | `-qtaim_eli <wfn> <atoms> [res] [radius] [bg]` | 2-5 | | The same, computing both fields from a wavefunction. One-shot. |
 | `-basin_grid <n>` | 1 | `1` | Basin-integration grid level. |
@@ -466,7 +466,8 @@ Localised-orbital bonding descriptors. Two independent routes:
 natural population analysis on its own. `-ibo` gives IAO partial charges and
 intrinsic bond orbitals (Knizia, JCTC 9 (2013) 4834) against the MINAO
 reference basis, closed shell only. MINAO covers H to Rn: all electrons up to Kr, above that the valence over the
-def2 (cc-pVnZ-PP) effective core, La to Lu with 4f, 5d and 6s. Cores are localised apart from the valence orbitals, and
+def2 (cc-pVnZ-PP) effective core, La to Lu with 4f, 5d and 6s. A lanthanide whose core potential holds the 4f shell is refused
+(`-cobi` takes NAOs then). Cores are localised apart from the valence orbitals, and
 orbitals that lie wholly on one atom, among which the functional has no preference, are those
 that diagonalise the Fock matrix. The log says whether the localisation reached a maximum (no gradient and no direction that leads
 up, from the second derivative). The IBOs are the highest maximum of eleven starts, always the same ones. Where several maxima
@@ -511,8 +512,8 @@ transfer and E2(D), and the DI uses the Mueller pair density; see
 | `-nrt_parent <file.json>` | 1 | search's own | Native only, closed shell, implies `-nrt`: the NBO search places this Lewis structure (NBO's `$CHOOSE`) and NRT starts from it. JSON `{"format": "NoSpherA2 Lewis structure", "version": 1, "atoms": N, "lone_pairs": {"O1": 2}, "bonds": [["O1", "H2", 1]]}`: atoms as element + 1-based index or a bare index, valence lone pairs only, bond orders 1-3; a `.native.nbo.json` is read through its `"parent_lewis"`. Refused with a one-line reason on an unknown label, wrong element, duplicate bond, order outside 1-3, an electron count that does not add up, `three_centre` or `alpha`/`beta` entries, or a bond beyond `-nrt_bond_scale`. The log compares its rho(NL) with the search's own best structure. |
 | `-npa [wfn]` | 0-1 | off | Natural population analysis with the per-orbital table. |
 | `-npa_summary [wfn]` | 0-1 | off | NPA, totals only. |
-| `-ibo [wfn]` | 0-1 | off | IAO charges and IBOs (Pipek-Mezey-like, exponent 4), listed as core / lone pair / bond-like / delocalised with IAO and Mulliken populations per atom. Closed-shell `.gbw`, spherical `.molden` or `-occ`; refuses unrestricted. `-ibo_cube` writes them as cubes. |
-| `-cobi [wfn]` | 0-1 | off | COBI: ICOBI and ICOHP of every pair with ICOBI >= 0.05, split by angular momentum, and every \|ICOBI(3)\| >= 0.01. `<stem>.cobi_mo` lists the share of every MO, `<stem>.cobi_curve` COBI(E) and ICOBI(E) from 40 eV below the HOMO to 10 eV above the LUMO. `.gbw`, spherical `.molden` or `-occ`, closed or open shell; an `.fchk` and natural orbitals give the integrated indices without ICOHP and files. Part of `-fba`. |
+| `-ibo [wfn]` | 0-1 | off | IAO charges and IBOs (Pipek-Mezey-like, exponent 4), listed as core / lone pair / bond-like / delocalised with IAO and Mulliken populations per atom. Closed-shell `.gbw`, spherical `.molden` or `-dusk`; refuses unrestricted. `-ibo_cube` writes them as cubes. |
+| `-cobi [wfn]` | 0-1 | off | COBI: ICOBI and ICOHP of every pair with ICOBI >= 0.05, split by angular momentum, and every \|ICOBI(3)\| >= 0.01. `<stem>.cobi_mo` lists the share of every MO, `<stem>.cobi_curve` COBI(E) and ICOBI(E) from 40 eV below the HOMO to 10 eV above the LUMO. `.gbw`, spherical `.molden` or `-dusk`, closed or open shell; an `.fchk` and natural orbitals give the integrated indices without ICOHP and files. Part of `-fba`. |
 | `-cobi_basis iao\|nao\|loewdin` | 1 | `iao` | Its orthonormal local basis. Where MINAO lacks an element, and for natural orbitals and `.fchk`, `iao` becomes `nao` and the table says so. Implies `-cobi` except in `-fba`. |
 | `-cobi_atoms <"C1,H2,C3"> [...]` | 1+ | | Also ICOBI(n) over each list of 2 to 9 atoms (1-based; the element may be left out and is not checked). Implies `-cobi` except in `-fba`. |
 | `-cobi_sigma <eV>` | 1 | `0.3` | Gaussian width of COBI(E). Implies `-cobi` except in `-fba`. |
@@ -539,8 +540,10 @@ which LOBSTER computes for solids, for a molecule:
   spins with prefactor 1 instead of 2<sup>1-z</sup>, the same number for a closed shell.
 * ICOBI(3) is typically positive for electron-deficient (B-H-B +0.41, allyl cation +0.38) and negative for
   electron-rich three-centre bonds (XeF<sub>2</sub> -0.28, I<sub>3</sub><sup>-</sup> -0.39; PBE0/def2-TZVP).
-* ICOHP = 2 Σ P<sub>μν</sub> H<sub>μν</sub> in eV counts both orders of a pair and both spins, so that all pairs and the on-site
-  terms add up to the sum of the occupied orbital energies. Check the convention before comparing with another program.
+* ICOHP = Σ P<sub>μν</sub> H<sub>μν</sub> in eV, μ on the first atom and ν on the second: every pair once, both spins added, negative
+  when bonding. This is what LOBSTER lists in `ICOHPLIST.lobster` (plots usually show -COHP). Twice the sum over all pairs and the on-site
+  terms add up to the sum of the occupied orbital energies. LOBSTER lists a spin-polarised run per spin; for an open shell the table has
+  the sum and both spins.
 * Molecular orbital energies have no common zero with a crystal's, and the local basis differs from LOBSTER's: compare
   trends, not digits.
 
@@ -558,7 +561,7 @@ Console table and `<stem>.pda.json`. One-shot.
 
 | Option | Args | Default | Description |
 | --- | --- | --- | --- |
-| `-pda [wfn]` | 0-1 | | Analyse `<wfn>` or `-wfn`: HF or DFT orbitals (one determinant), or the natural orbitals of a CI with its determinants beside them: `<stem>.ci_dets` of `-occ` with `casci`/`fci`, or ORCA's `PrintWF det` output as `<stem>.out`. At most 200 electrons. |
+| `-pda [wfn]` | 0-1 | | Analyse `<wfn>` or `-wfn`: HF or DFT orbitals (one determinant), or the natural orbitals of a CI with its determinants beside them: `<stem>.ci_dets` of `-dusk` with `casci`/`fci`, or ORCA's `PrintWF det` output as `<stem>.out`. At most 200 electrons. |
 | `-pda_samples <n>` | 1 | `10000` | Snapshots of \|Ψ\|². The error of a weight falls with the square root. |
 | `-pda_dsim <bohr>` | 1 | `0.2` | Maxima whose electrons can be matched with no pair further apart than this count as one arrangement. |
 

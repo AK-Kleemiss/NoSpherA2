@@ -1779,6 +1779,7 @@ NboResults native_nbo(WFN& wavy, const NboOptions& options, std::ostream& log, N
 	if (!in.open_shell) {
 		const auto t_nao = clock();
 		const NAOResult nao = build_naos(in.density[0], in.overlap, in.ao, atoms, ecp);
+		check_natural_charge(nao, wavy, log);
 		res.nao_seconds = std::chrono::duration<double>(clock() - t_nao).count();
 		double electrons = 0.0;
 		for (const NAOAtom& a : nao.atoms) electrons += a.population;
@@ -1831,6 +1832,7 @@ NboResults native_nbo(WFN& wavy, const NboOptions& options, std::ostream& log, N
 		const dMatrix2 total_density = add(in.density[0], in.density[1]);
 		const dMatrix2 spin_density = add(in.density[0], in.density[1], -1.0);
 		const NAOResult total_nao = build_naos(total_density, in.overlap, in.ao, atoms, ecp);
+		check_natural_charge(total_nao, wavy, log);
 		res.nao_seconds = std::chrono::duration<double>(clock() - t_nao).count();
 		const dMatrix2 spin_nao[2] = { nao_density(in.density[0], in.overlap, total_nao.C), nao_density(in.density[1], in.overlap, total_nao.C) };
 		for (int s = 0; s < 2; s++) {

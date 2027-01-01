@@ -4,6 +4,9 @@
 #include <gtest/gtest.h>
 
 #include "core/NoSpherA2.h"
+#include "core/nbo/iao.h"
+#include "core/nbo/nao.h"
+#include "core/wfn/wfn_class.h"
 
 namespace
 {
@@ -83,7 +86,7 @@ TEST(OccAnalysisTests, FullBondingAnalysisOfTheScfInMemoryIsTheFiles)
 TEST(OccAnalysisTests, OpenShellSkipsTheIbosOnly)
 {
 	const std::filesystem::path d = job("N 0 0 0\nO 0 0 1.15\n", 2, "multiplicity = 2\n");
-	ASSERT_EQ(run_nos(d, {"-fba", "-cobi_atoms", "N1,O2", "-occ", "m.toml", "-no_date"}), 0);
+	ASSERT_EQ(run_nos(d, {"-fba", "-cobi_atoms", "N1,O2", "-dusk", "m.toml", "-no_date"}), 0);
 	EXPECT_NE(results(d / "m.ibo_log").find("skipped: an open shell"), std::string::npos);
 	EXPECT_NE(results(d / "m.cobi_log").find("ICOBI(2) N1-O2"), std::string::npos);
 	EXPECT_TRUE(std::filesystem::exists(d / "m.nbo_log"));
@@ -136,4 +139,50 @@ TEST(OccAnalysisTests, MinaoHasPotassiumAndTheLanthanides)
 	const int n[3] = { 2, 4, 4 };
 	const double ref[3][3] = { { 0.6481, -0.6481, 0.5799 }, { 1.3838, -0.4613, 0.7781 }, { 1.5630, -0.5210, 0.6834 } };
 	for (int m = 0; m < 3; m++) expect_iao(atoms[m], n[m], ref[m]);
+}
+
+//DUSK's molden has normalised g primitives, ORCA's has them over sqrt(3): both read as the same density. The fchk is right either way
+TEST(OccAnalysisTests, GFunctionsOfDusksMoldenKeepTheElectrons)
+{
+	const std::filesystem::path d = job("N 0 0 0\nN 0 0 1.1\n", 2, "");
+	vec rho;
+	for (const std::string o : { "molden", "fchk" }) {
+		std::ofstream(d / "m.toml") << "[scf]\ninput = \"m.xyz\"\nmethod = \"hf\"\nbasis = \"def2-qzvppd\"\noutput = \"" << o << "\"\n";
+		ASSERT_EQ(run_nos(d, {"-occ", "m.toml", "-no_date"}), 0);
+		const WFN w(d / ("m.owf." + o));
+		EXPECT_NEAR(natural_population_analysis(w).total.population, 14.0, 1e-5) << o;
+		rho.push_back(w.compute_dens({ 0.3, 0.9, 0.6 }));
+	}
+	EXPECT_NEAR(rho[0], rho[1], 1e-7);
+}
+
+//One wrong MO coefficient: NPA and NBO stop instead of printing charges that do not add up
+TEST(OccAnalysisDeathTest, NaturalChargesThatDoNotAddUp)
+{
+	const std::filesystem::path d = job(water, 3, "");
+	ASSERT_EQ(run_nos(d, {"-occ", "m.toml", "-no_date"}), 0);
+	std::ifstream in(d / "m.owf.molden");
+	std::ofstream out(d / "bad.molden");
+	std::string s;
+	for (bool mo = false, done = false; std::getline(in, s); mo = mo || s.find("[MO]") != std::string::npos) {
+		if (mo && !done && std::regex_search(s, std::regex("^ *1 "))) s = "1 1.05", done = true;
+		out << s << "\n";
+	}
+	in.close(); //Windows runs the test again from its start for EXPECT_EXIT and has to write this file
+	out.close();
+	EXPECT_EXIT(run_nos(d, {"-npa_summary", "bad.molden", "-no_date"}), ::testing::ExitedWithCode(ERROR_CHECK_EXIT_CODE), "");
+	EXPECT_NE(results(d / "NoSpherA2.log").find("natural charges add up"), std::string::npos);
+	EXPECT_EXIT(run_nos(d, {"-nbo", "bad.molden", "-no_date"}), ::testing::ExitedWithCode(ERROR_CHECK_EXIT_CODE), "");
+	EXPECT_NE(results(d / "NoSpherA2.log").find("does not describe this wavefunction"), std::string::npos);
+}
+
+//A lanthanide whose core potential holds the 4f shell has no MINAO: -ibo refuses it, -cobi takes NAOs
+TEST(OccAnalysisTests, NoIaosForALanthanideWithTheFShellInItsCore)
+{
+	const std::filesystem::path d = job("Lu 0 0 0\nH 1.92 0 0\nH -.96 1.6628 0\nH -.96 -1.6628 0\n", 4, "");
+	ASSERT_EQ(run_nos(d, {"-occ", "m.toml", "-no_date"}), 0);
+	WFN w(d / "m.owf.molden");
+	EXPECT_EQ(iao_refusal(w), "");
+	w.set_atom_ECP_electrons(0, 60);
+	EXPECT_NE(iao_refusal(w).find("4f"), std::string::npos);
 }
