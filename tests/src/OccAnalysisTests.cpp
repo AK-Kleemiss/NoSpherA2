@@ -154,3 +154,22 @@ TEST(OccAnalysisTests, GFunctionsOfDusksMoldenKeepTheElectrons)
 	}
 	EXPECT_NEAR(rho[0], rho[1], 1e-7);
 }
+
+//One wrong MO coefficient: NPA and NBO stop instead of printing charges that do not add up
+TEST(OccAnalysisDeathTest, NaturalChargesThatDoNotAddUp)
+{
+	const std::filesystem::path d = job(water, 3, "");
+	ASSERT_EQ(run_nos(d, {"-occ", "m.toml", "-no_date"}), 0);
+	std::ifstream in(d / "m.owf.molden");
+	std::ofstream out(d / "bad.molden");
+	std::string s;
+	for (bool mo = false, done = false; std::getline(in, s); mo = mo || s.find("[MO]") != std::string::npos) {
+		if (mo && !done && std::regex_search(s, std::regex("^ *1 "))) s = "1 1.05", done = true;
+		out << s << "\n";
+	}
+	out.close();
+	EXPECT_EXIT(run_nos(d, {"-npa_summary", "bad.molden", "-no_date"}), ::testing::ExitedWithCode(ERROR_CHECK_EXIT_CODE), "");
+	EXPECT_NE(results(d / "NoSpherA2.log").find("natural charges add up"), std::string::npos);
+	EXPECT_EXIT(run_nos(d, {"-nbo", "bad.molden", "-no_date"}), ::testing::ExitedWithCode(ERROR_CHECK_EXIT_CODE), "");
+	EXPECT_NE(results(d / "NoSpherA2.log").find("does not describe this wavefunction"), std::string::npos);
+}
