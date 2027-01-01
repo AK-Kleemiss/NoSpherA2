@@ -1,5 +1,7 @@
 # Unit Test Status
 
+**2027-01-01 (NRT bond order ranges in parallel):** `NboNativeTests.BondOrderRangesDoNotDependOnTheThreads` is new: the allyl radical with 1 and 4 threads gives the same ranges, and every bond order lies in its range. Sucrose, `-fba` at PBE0/def2-SVP on 24 threads: 448 s before, 201 s after, same tables.
+
 **2027-01-01 (MINAO of Zn, 4d and 5d metals):** `OccAnalysisTests.MinaoHasTheShellsOfZincZirconiumAndPalladium` is new: charges and bond orders of ZnMe2, ZrH4 and PdH2 within 2e-3 of PySCF with the same `minao.csv`. It fails for all three with BasisSetGenerator e7ae1a0.
 
 **2027-01-01 (IBO: cores apart from the valence orbitals):** `IboTests.EpoxideClassification` also wants the O 1s and C 1s within 0.3 Eh of their canonical energies. The `.ibo_log` joins the comparison in `OccAnalysisTests.FullBondingAnalysisOfTheScfInMemoryIsTheFiles`, which the mixed orbitals failed. The Pipek-Mezey column of `ELI_contributions_epoxide` and `ELI_contributions_epoxide_orca7` was regenerated (23 lines each, by at most 0.013 e, the O core).

@@ -2798,10 +2798,6 @@ void native_nrt(NboNrt& nrt, const NAOResult& nao, const NboLewis& lewis,
 	}
 	std::map<std::pair<int, int>, std::pair<double, double>> ranges;
 	const auto bond_range = [&](const int a, const int b) {
-		//one bisection per pair orbit of the symmetry maps
-		const std::set<std::pair<int, int>> orbit = pair_orbit(a, b);
-		const auto known = ranges.find(*orbit.begin());
-		if (known != ranges.end()) return known->second;
 		vec t(nr);
 		for (int i = 0; i < nr; i++) {
 			t[i] = unit * cands[nearw[i]].topo.at(a, b);
@@ -2824,8 +2820,17 @@ void native_nrt(NboNrt& nrt, const NAOResult& nao, const NboLewis& lewis,
 			}
 			ext[s] = dotv(t, best);
 		}
-		return ranges[*orbit.begin()] = { ext[0], ext[1] };
+		return std::pair<double, double>{ ext[0], ext[1] };
 	};
+	//one bisection per pair orbit of the symmetry maps, for its first bond
+	std::vector<std::array<int, 2>> first;
+	for (int a = 0; a < na; a++)
+		for (int b = a + 1; b < na; b++)
+			if (bo[a][b] > 0.0 && ranges.emplace(*pair_orbit(a, b).begin(), std::pair<double, double>{}).second) first.push_back({ a, b });
+	std::vector<std::pair<double, double>> found(first.size());
+#pragma omp parallel for schedule(dynamic) num_threads(nthreads)
+	for (int i = 0; i < (int)first.size(); i++) found[i] = bond_range(first[i][0], first[i][1]);
+	for (size_t i = 0; i < first.size(); i++) ranges[*pair_orbit(first[i][0], first[i][1]).begin()] = found[i];
 
 	//Ionic share of a bond order is |i| b per structure, i = c_A^2 - c_B^2: linear in |i|, not i^2 (NBO 7 convention);
 	//Ni(CO)4's donor and back-donor Ni-C orbitals have opposite i and must not cancel
@@ -2842,7 +2847,7 @@ void native_nrt(NboNrt& nrt, const NAOResult& nao, const NboLewis& lewis,
 			o.total = t;
 			o.ionic = ion * t;
 			o.covalent = t - o.ionic;
-			const std::pair<double, double> range = bond_range(a, b);
+			const std::pair<double, double> range = ranges.at(*pair_orbit(a, b).begin());
 			o.range_lo = range.first;
 			o.range_hi = range.second;
 			nrt.bond_orders.push_back(o);
