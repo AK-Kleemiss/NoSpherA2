@@ -158,6 +158,16 @@ TEST(OccAnalysisTests, GFunctionsOfDusksMoldenKeepTheElectrons)
 	EXPECT_NEAR(rho[0], rho[1], 1e-7);
 }
 
+//A charged molecule with an ECP: nothing but [Pseudo] says that the electrons of the core are missing
+TEST(OccAnalysisTests, MoldenOfAnAnionStatesTheEcpCore)
+{
+	const std::filesystem::path d = job("I 0 0 0\n", 1, "charge = -1\n");
+	ASSERT_EQ(run_nos(d, {"-dusk", "m.toml", "-no_date"}), 0);
+	const WFN w(d / "m.owf.molden");
+	EXPECT_EQ(w.get_atom_ECP_electrons(0), 28);
+	EXPECT_NEAR(natural_population_analysis(w).total.population, 26.0, 1e-5);
+}
+
 //One wrong MO coefficient: NPA and NBO stop instead of printing charges that do not add up
 TEST(OccAnalysisDeathTest, NaturalChargesThatDoNotAddUp)
 {

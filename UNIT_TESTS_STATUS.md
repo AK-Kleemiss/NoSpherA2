@@ -1,5 +1,7 @@
 # Unit Test Status
 
+**2027-01-01 (molden files with ECPs):** `OccAnalysisTests.MoldenOfAnAnionStatesTheEcpCore` (iodide from `-dusk`) and `WfnReadIoTests.PyscfMoldenOfAChargedEcpMolecule` (IO- written by PySCF, density against PySCF) are new.
+
 **2027-01-01 (weighted IAO charge):** `-ibo` and `-cobi` print a second charge in which the d and f shells of the IAOs count by their occupation. `OccAnalysisTests.WeightedIaoChargesOfD0MetalsAndLanthanides` is new (ScF3, LaF3 and GdF3 against an independent NumPy implementation; water has the same charge in both columns) and `cobi.good` has the new column. Mean deviation for 67 compounds of Sc, Y, La, Ce, Eu, Gd, Yb, Lu, Ti, Zr and Hf: 0.14 e to the NPA and 0.19 e to QTAIM, for the IAO charge 0.50 and 0.71 e.
 
 **2027-01-01 (Boys orbitals independent of rounding):** the Boys functional starts eleven times from the eigenvectors of the position along fixed directions instead of once from the canonical orbitals, the starts run in parallel, and a Cholesky factorisation proves the maximum (`localise.cpp`). New: `IboTests.BoysLeavesASaddlePoint` (an exact saddle point of three orbitals, given as the start) and `BoysDoesNotDependOnTheRotationOfTheOrbitals`; `BoysLeavesTheSaddlePointOfTheAllylCation`, which depended on rounding, is now `BoysTakesTheHigherMaximumOfTheAllylCation`. 870 wavefunctions of 435 molecules (PBE0, HF) keep the value of the functional when the canonical orbitals are rotated among each other; with one start from the canonical orbitals 81 did not.

@@ -841,6 +841,21 @@ namespace
 		}
 	}
 
+	//PySCF (IO-, PBE/def2-TZVP, occupied orbitals): the charge less the ECP core stands for the nuclear charge, coefficients of
+	//normalised primitives, libcint's f phases. rho from PySCF's own AO values
+	TEST(WfnReadIoTests, PyscfMoldenOfAChargedEcpMolecule)
+	{
+		WFN w(nos_test_repo_root() / "tests" / "molden_file" / "IO_minus_pyscf.molden");
+		EXPECT_EQ(w.get_atom_charge(0), 53);
+		EXPECT_EQ(w.get_atom_ECP_electrons(0), 28);
+		EXPECT_EQ(w.get_atom_ECP_electrons(1), 0);
+		EXPECT_TRUE(w.get_has_ECPs());
+		EXPECT_NEAR(w.count_nr_electrons(), 34.0, 1e-9);
+		EXPECT_NEAR(w.compute_dens(d3{ 0.5, 0.3, -0.4 }), 4.3916568009, 4e-6);
+		EXPECT_NEAR(w.compute_dens(d3{ 1.5, 1.9, 0.7 }), 0.17164004169, 2e-7);
+		EXPECT_NEAR(w.compute_dens(d3{ -1.2, 0.8, 1.6 }), 0.064469076261, 1e-7);
+	}
+
 	//the F2 molden without spherical flags is as spherical as one with them, holding s and p only: 2 x (4 s + 4 p x 3) = 32 primitives, 8
 	//restricted MOs of a valence-only (7 electrons per F) basis and a density that is mirror symmetric about the bond
 	//midpoint; the file's contraction coefficients carry the primitive norms (both contractions integrate to one by
