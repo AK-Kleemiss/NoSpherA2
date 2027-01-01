@@ -157,3 +157,17 @@ TEST(CrystalEmbeddingTests, InducedDipolesShortenTheCycles)
 	for (int i = 0; i < 5; i++) last = energy(k + "embedding_cycle = true\n");
 	EXPECT_LT(std::abs(induced - last), 0.7 * std::abs(bare - last));
 }
+
+//N2 on an inversion centre with one of its two hydrogen-bonded waters: the fitted density is not that of a neutral asymmetric unit, its use in the crystal is
+TEST(CrystalEmbeddingTests, PartlyGrownMoleculesStayNeutral)
+{
+	write("m.xyz", "5\n\nN 0.55 0.0 0.0\nN -0.55 0.0 0.0\nO 3.4 0.3 0.2\nH 2.5 0.1 0.1\nH 3.9 0.1 -0.6\n");
+	write("m.cif", cif(8.0, 90.0, "'x,y,z'\n'-x,-y,-z'"));
+	std::filesystem::remove(dir() / "m.owf.tshb");
+	const std::string k = crystal("self") + "embedding_cycle = true\n";
+	energy(k);
+	double last = 0.0;
+	for (int i = 0; i < 6; i++) last = energy(k);
+	EXPECT_NE(last_log.find("previous cycle"), std::string::npos);
+	EXPECT_NEAR(energy(k), last, 1e-5);
+}

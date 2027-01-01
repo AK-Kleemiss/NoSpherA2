@@ -30,13 +30,19 @@ namespace {
 
 	double dist2(const d3& a, const d3& b) { return (a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]) + (a[2] - b[2]) * (a[2] - b[2]); }
 
-	//1 / number of images that put an atom on the position of central atom a: below 1 on special positions and for grown atoms
-	vec site_weights(const std::vector<crystal_energies::symop>& ops, const vec2& M, const vec2& Mi, const std::vector<bite::Atom>& at)
+	//1 / number of images that put an atom on the position of atom a: below 1 on special positions and for grown atoms. source: the operation and the atom that
+	//give atom a its density. With only part of the symmetry copies in an SCF, equivalent atoms differ: the one with the most atoms around it knows its partners
+	vec site_weights(const std::vector<crystal_energies::symop>& ops, const vec2& M, const vec2& Mi, const std::vector<bite::Atom>& at, std::vector<std::pair<int, int>>& source)
 	{
-		vec w(at.size());
+		vec w(at.size()), around(at.size(), 0.0);
+		for (int a = 0; a < static_cast<int>(at.size()); a++)
+			for (int b = 0; b < static_cast<int>(at.size()); b++)
+				if (a != b) around[a] += std::pow(dist2(at[a].position, at[b].position), -3);
+		source.resize(at.size());
 		for (int a = 0; a < static_cast<int>(at.size()); a++) {
 			const d3 fa = mul(Mi, at[a].position);
 			int n = 0;
+			double best = 0.0;
 			for (int s = 0; s < static_cast<int>(ops.size()); s++)
 				for (int b = 0; b < static_cast<int>(at.size()); b++) {
 					if (at[b].Z != at[a].Z) continue;
@@ -46,7 +52,9 @@ namespace {
 						d[x] = ops[s].rot[x][0] * fb[0] + ops[s].rot[x][1] * fb[1] + ops[s].rot[x][2] * fb[2] + ops[s].trans[x] - fa[x];
 						d[x] -= std::round(d[x]);
 					}
-					if (dist2(mul(M, d), d3{ 0, 0, 0 }) < 0.04) n++;
+					if (dist2(mul(M, d), d3{ 0, 0, 0 }) >= 0.04) continue;
+					n++;
+					if (around[b] > best * (1.0 + 1e-4)) best = around[b], source[a] = { s, b };
 				}
 			w[a] = 1.0 / n;
 		}
@@ -238,7 +246,7 @@ namespace {
 			}
 			//the crystal's density is this one: U = (D V[D] + E_nuc[D]) / 2 per molecule, whose derivative is V[D]. The crystal follows once a multipole
 			//of an atom has moved by 5e-3 a.u.
-			const vec c = fit->fit(orb, D.a);
+			const vec c = completed(fit->fit(orb, D.a));
 			const vec2 q = moments(c);
 			double change = q_old.empty() ? 1.0 : 0.0;
 			for (int a = 0; a < static_cast<int>(q_old.size()); a++)
@@ -256,6 +264,7 @@ namespace {
 		std::vector<d3> x;
 		std::vector<vec2> R;
 		std::map<std::pair<int, int>, vec2> Y;
+		std::vector<std::pair<int, int>> source;
 		vec site, Z, Z_aux, V_nuc, r1;
 		vec2 q_old;
 		std::vector<image_atom> env;
@@ -271,6 +280,7 @@ namespace {
 				for (int j = 0; j < 2 * l + 1; j++) out[i] += f * d[i][j] * c[j];
 		}
 		vec2 moments(const vec& c) const;
+		vec completed(const vec& c) const;
 		void polarise(std::vector<atom_density>& d, const vec& response, const std::vector<image_atom>& around, const std::vector<bite::Atom>& at, std::ostream& log) const;
 		void add_distant(const vec2& q);
 		double nuclear_energy(const std::vector<bite::Shell>& s, const vec& c) const;
@@ -292,6 +302,33 @@ namespace {
 			q[a][0] -= Z_aux[a];
 		}
 		return q;
+	}
+
+	//Every atom takes the coefficients of its source, and what is missing to a neutral asymmetric unit goes evenly into the most diffuse s functions
+	vec crystal_field::completed(const vec& c) const
+	{
+		ivec first(own.size() + 1, 0);
+		for (int s = 0; s < static_cast<int>(own.size()); s++) first[s + 1] = first[s] + 2 * own[s].l + 1;
+		vec out(c.size(), 0.0);
+		for (int a = 0; a < na; a++) {
+			const int b = source[a].second;
+			const bool same = own_start[b + 1] - own_start[b] == own_start[a + 1] - own_start[a] && first[own_start[b + 1]] - first[own_start[b]] == first[own_start[a + 1]] - first[own_start[a]];
+			for (int s = own_start[a]; s < own_start[a + 1]; s++)
+				if (same) rotated(source[a].first, own[s].l, c.data() + first[own_start[b] + s - own_start[a]], 1.0, out.data() + first[s]);
+				else std::copy(c.begin() + first[s], c.begin() + first[s + 1], out.begin() + first[s]);
+		}
+		const vec2 q = moments(out);
+		double net = 0.0, n = 0.0;
+		for (int a = 0; a < na; a++) net -= site[a] * q[a][0], n += site[a];
+		for (int a = 0; a < na; a++) {
+			int k = -1;
+			for (int s = own_start[a]; s < own_start[a + 1]; s++)
+				if (own[s].l == 0 && (k < 0 || own[s].exponents.back() < own[k].exponents.back())) k = s;
+			double I = 0.0;
+			for (int p = 0; p < static_cast<int>(own[k].exponents.size()); p++) I += own[k].coefficients[p] * std::pow(constants::PI / own[k].exponents[p], 1.5) / std::sqrt(constants::FOUR_PI);
+			out[first[k]] += net / n / I;
+		}
+		return out;
 	}
 
 	//Dipoles that the field of the other molecules induces on the atoms, from D4 polarisabilities (the charge- and coordination-scaled C6 in the
@@ -447,7 +484,7 @@ namespace {
 			for (int i = 0; i < 3; i++) c0[i] += x[a][i] / na;
 		}
 		per_volume = std::abs(Mi[0][0] * (Mi[1][1] * Mi[2][2] - Mi[1][2] * Mi[2][1]) - Mi[0][1] * (Mi[1][0] * Mi[2][2] - Mi[1][2] * Mi[2][0]) + Mi[0][2] * (Mi[1][0] * Mi[2][1] - Mi[1][1] * Mi[2][0]));
-		site = site_weights(ops, M, Mi, at);
+		site = site_weights(ops, M, Mi, at, source);
 		vec w = site;
 		const ivec kept = distinct_images(ops, M, Mi, at, w);
 		const double radius = constants::ang2bohr(task.radius);
@@ -501,13 +538,16 @@ namespace {
 			}
 			else q = moments(c);
 		}
+		//with grown atoms the density of an SCF need not add up to a neutral asymmetric unit (completed), without them it has to
+		const bool grown = std::any_of(site.begin(), site.end(), [](const double w) { return w < 0.999; });
 		double net = fit ? scf.molecule().charge : 0.0;
 		for (int a = 0; a < na && !fit; a++) net -= site[a] * q[a][0];
-		err_checkf(std::abs(net) < 1e-2, "embedding: the asymmetric unit carries a charge of " + std::to_string(net) + "; the molecule (and embedding_partners) have to hold all its atoms", log);
+		err_checkf(std::abs(net) < (grown && !charges ? 0.6 : 1e-2), "embedding: the asymmetric unit carries a charge of " + std::to_string(net) + "; the molecule (and embedding_partners) have to hold all its atoms", log);
 		int lmax = 2, n_close = 0;
 		for (int s = 0; s < static_cast<int>(own.size()); s++) lmax = std::max(lmax, own[s].l);
-		for (int s = 0; s < static_cast<int>(kept.size()); s++)
-			for (int l = 0; l <= lmax; l++) Y[{ kept[s], l }] = crystal_energies::real_sh_rotation(l, R[kept[s]]);
+		for (int s = 0; s < static_cast<int>(R.size()); s++)
+			for (int l = 0; l <= lmax; l++) Y[{ s, l }] = crystal_energies::real_sh_rotation(l, R[s]);
+		if (!charges && !fit) c = completed(c);
 		const double t_density = lap();
 		const double exponent = charges ? 1e8 : 1.0;
 		std::vector<bite::PointCharge> nuclei;
