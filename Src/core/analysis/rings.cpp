@@ -58,12 +58,37 @@ ivec2 smallest_rings(const ivec2 &neighbours, const int longest)
 	return rings;
 }
 
+//Atoms of the largest piece of a's neighbours that hangs together without a: its hapticity
+static int hapticity(const ivec2 &neighbours, const int a)
+{
+	ivec left = neighbours[a];
+	int most = 0;
+	while (!left.empty()) {
+		ivec piece = {left.back()};
+		left.pop_back();
+		for (int i = 0; i < static_cast<int>(piece.size()); i++)
+			for (const int b : neighbours[piece[i]]) {
+				const auto at = std::find(left.begin(), left.end(), b);
+				if (at == left.end()) continue;
+				piece.push_back(b);
+				left.erase(at);
+			}
+		most = std::max(most, static_cast<int>(piece.size()));
+	}
+	return most;
+}
+
 ivec2 rings_and_ligand_rings(const ivec2 &neighbours, const ivec &Z)
 {
 	const auto metal = [&](const int a) { const int z = Z[a]; return z == 3 || z == 4 || (z > 10 && z < 14) || (z > 18 && z < 32) || (z > 36 && z < 51) || (z > 54 && z < 85) || z > 86; };
-	ivec2 rings = smallest_rings(neighbours), ligands(neighbours.size());
-	for (int a = 0; a < static_cast<int>(neighbours.size()); a++)
-		if (!metal(a)) std::copy_if(neighbours[a].begin(), neighbours[a].end(), std::back_inserter(ligands[a]), [&](const int b) { return !metal(b); });
+	const auto without = [](const ivec2 &g, const auto &gone) {
+		ivec2 rest(g.size());
+		for (int a = 0; a < static_cast<int>(g.size()); a++)
+			if (!gone(a)) std::copy_if(g[a].begin(), g[a].end(), std::back_inserter(rest[a]), [&](const int b) { return !gone(b); });
+		return rest;
+	};
+	ivec2 rings = smallest_rings(neighbours);
+	const ivec2 bare = without(neighbours, metal), ligands = without(bare, [&](const int a) { return Z[a] > 13 && hapticity(bare, a) > 3; });
 	const int n = static_cast<int>(rings.size());
 	for (const ivec &r : smallest_rings(ligands))
 		if (std::none_of(rings.begin(), rings.begin() + n, [&](const ivec &k) { return std::is_permutation(k.begin(), k.end(), r.begin(), r.end()); })) rings.push_back(r);
