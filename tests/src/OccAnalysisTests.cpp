@@ -4,6 +4,7 @@
 #include <gtest/gtest.h>
 
 #include "core/NoSpherA2.h"
+#include "core/nbo/iao.h"
 #include "core/nbo/nao.h"
 #include "core/wfn/wfn_class.h"
 
@@ -172,4 +173,15 @@ TEST(OccAnalysisDeathTest, NaturalChargesThatDoNotAddUp)
 	EXPECT_NE(results(d / "NoSpherA2.log").find("natural charges add up"), std::string::npos);
 	EXPECT_EXIT(run_nos(d, {"-nbo", "bad.molden", "-no_date"}), ::testing::ExitedWithCode(ERROR_CHECK_EXIT_CODE), "");
 	EXPECT_NE(results(d / "NoSpherA2.log").find("does not describe this wavefunction"), std::string::npos);
+}
+
+//A lanthanide whose core potential holds the 4f shell has no MINAO: -ibo refuses it, -cobi takes NAOs
+TEST(OccAnalysisTests, NoIaosForALanthanideWithTheFShellInItsCore)
+{
+	const std::filesystem::path d = job("Lu 0 0 0\nH 1.92 0 0\nH -.96 1.6628 0\nH -.96 -1.6628 0\n", 4, "");
+	ASSERT_EQ(run_nos(d, {"-occ", "m.toml", "-no_date"}), 0);
+	WFN w(d / "m.owf.molden");
+	EXPECT_EQ(iao_refusal(w), "");
+	w.set_atom_ECP_electrons(0, 60);
+	EXPECT_NE(iao_refusal(w).find("4f"), std::string::npos);
 }

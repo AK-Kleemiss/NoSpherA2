@@ -94,6 +94,11 @@ std::string iao_refusal(const WFN &wavy)
 	for (int a = 0; a < wavy.get_ncen(); a++)
 		if (!mb->has_element(wavy.get_atom_charge(a)))
 			return std::string("the MINAO reference basis has no ") + constants::atnr2letter(wavy.get_atom_charge(a)) + " (it ends at Rn)";
+	//MINAO's Ce to Lu have the 4s4p4d4f5s5p5d6s shells outside a 28-electron core
+	for (int a = 0; a < wavy.get_ncen(); a++)
+		if (wavy.get_atom_charge(a) >= 58 && wavy.get_atom_charge(a) <= 71 && wavy.get_atom_ECP_electrons(a) > 28)
+			return "the core potential of " + std::string(constants::atnr2letter(wavy.get_atom_charge(a))) + " holds " + std::to_string(wavy.get_atom_ECP_electrons(a)) +
+				" electrons, the 4f among them; MINAO has the valence outside 28 (def2)";
 	ivec at, l;
 	function_centres(Int_Params(minao_functions(wavy)), at, l);
 	for (int a = 0; a < wavy.get_ncen(); a++)

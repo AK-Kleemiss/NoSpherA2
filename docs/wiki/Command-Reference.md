@@ -466,7 +466,8 @@ Localised-orbital bonding descriptors. Two independent routes:
 natural population analysis on its own. `-ibo` gives IAO partial charges and
 intrinsic bond orbitals (Knizia, JCTC 9 (2013) 4834) against the MINAO
 reference basis, closed shell only. MINAO covers H to Rn: all electrons up to Kr, above that the valence over the
-def2 (cc-pVnZ-PP) effective core, La to Lu with 4f, 5d and 6s. Cores are localised apart from the valence orbitals, and
+def2 (cc-pVnZ-PP) effective core, La to Lu with 4f, 5d and 6s. A lanthanide whose core potential holds the 4f shell is refused
+(`-cobi` takes NAOs then). Cores are localised apart from the valence orbitals, and
 orbitals that lie wholly on one atom, among which the functional has no preference, are those
 that diagonalise the Fock matrix. IAO charges of d<sup>0</sup> metals come out low (Zr in ZrCl<sub>4</sub> +1.21, NPA +1.49);
 take `-npa` or `-qtaim` for those.
