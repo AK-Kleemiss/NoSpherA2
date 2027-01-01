@@ -115,6 +115,15 @@ tested and there is no time trend. Peak memory is roughly
 table": 3.5 GB for a medium protein, 40 GB for 8566 atoms against 293k
 reflections.
 
+## CIF atoms are left out of the table
+
+The log and the console name every CIF atom that has no atom of its element in the wavefunction at its position. The two
+must agree on each Cartesian axis to twice the coordinate esd, at least 0.02 and at most 0.2 bohr. Lattice and symmetry
+copies are not tried. Use the CIF the wavefunction was computed from. A `-mtc`/`-cmtc` run warns once, after its last
+part, and names only the atoms of the listed disorder parts that no wavefunction supplied.
+There is no warning when a SALTED run fills an element its model lacks with spherical atoms, nor under `-tsc_labels` for an
+atom whose label an earlier part already used: compare the scatterer count with the CIF.
+
 ## Disorder tables are keyed by atom ID
 
 Rows in a multi-fragment (`-mtc`) table are keyed by atom ID in hex, not by

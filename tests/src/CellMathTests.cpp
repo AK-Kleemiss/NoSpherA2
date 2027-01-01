@@ -476,6 +476,47 @@ namespace NoSpherA2UnitTests
 		EXPECT_LT(cell_coverage_error(sym0, trans0, cl, asym), 1e-12);
 	}
 
+	// x, 2x, z on the mirror and 1/3, 2/3, z on the 3-fold axis of P3m1 keep their multiplicity when rounded to 4 or 3 decimals
+	TEST(CellMathIoTests, RoundedTrigonalSpecialPositionsKeepTheirMultiplicity)
+	{
+		const std::filesystem::path p = write_text("p3m1.cif",
+			"data_t\n_cell_length_a 10.0\n_cell_length_b 10.0\n_cell_length_c 6.0\n"
+			"_cell_angle_alpha 90.0\n_cell_angle_beta 90.0\n_cell_angle_gamma 120.0\n_cell_volume 519.6\n"
+			"loop_\n_space_group_symop_operation_xyz\n"
+			"'x, y, z'\n'-y, x-y, z'\n'-x+y, -x, z'\n'-y, -x, z'\n'-x+y, y, z'\n'x, x-y, z'\n");
+		std::ostringstream log;
+		cell cl(p, log, false, true);
+		std::filesystem::remove(p);
+		std::vector<asym_atom> asym = { make_asym("H1", 1, { 0.2729, 0.5459, 0.1 }), make_asym("H2", 1, { 0.1276, 0.2553, 0.1 }),
+			make_asym("H3", 1, { 0.273, 0.545, 0.1 }), make_asym("N1", 7, { 0.333, 0.667, 0.2 }), make_asym("C1", 6, { 0.27, 0.53, 0.1 }) };
+		cl.asym_unit_cryst_mult(asym);
+		for (int a = 0; a < 3; a++) EXPECT_EQ(asym[a].cryst_mult, 2) << asym[a].label;
+		EXPECT_EQ(asym[3].cryst_mult, 6);
+		EXPECT_EQ(asym[4].cryst_mult, 1);
+	}
+
+	// an xyz atom no operation puts on a CIF atom, and an operation list that is no group, stop with a message
+	TEST(CellMathIoDeathTest, UnrelatedGrownAtomAndIncompleteGroupExit)
+	{
+		cell cl = p1bar_cell();
+		std::vector<asym_atom> asym = { make_asym("C1", 6, { 0.1, 0.2, 0.3 }) };
+		std::vector<asym_atom> xyz = { make_xyz(cl, "x", 6, 0.3, 0.2, 0.3) };
+		cl.grow_asym_atoms(asym, xyz);
+		EXPECT_EXIT({ std::cout.rdbuf(std::cerr.rdbuf()); cl.resolve_internal_symmetry(asym); },
+			::testing::ExitedWithCode(CELLMATH_ERROR_EXIT_CODE), "No symmetry operation maps an atom");
+		const std::filesystem::path p = write_text("open.cif",
+			"data_t\n_cell_length_a 10.0\n_cell_length_b 10.0\n_cell_length_c 6.0\n"
+			"_cell_angle_alpha 90.0\n_cell_angle_beta 90.0\n_cell_angle_gamma 120.0\n_cell_volume 519.6\n"
+			"loop_\n_space_group_symop_operation_xyz\n'x, y, z'\n'-y, x-y, z'\n");
+		std::ostringstream log;
+		cell open(p, log, false, true);
+		std::filesystem::remove(p);
+		std::vector<asym_atom> one = { make_asym("C1", 6, { 0.1, 0.2, 0.3 }) };
+		hkl_list hkl = { { 1, 0, 0 } }, enlarged;
+		EXPECT_EXIT({ std::cout.rdbuf(std::cerr.rdbuf()); open.apply_grown(hkl, enlarged, one); },
+			::testing::ExitedWithCode(CELLMATH_ERROR_EXIT_CODE), "do not form a group");
+	}
+
 	// a salt in I-4 whose two ions sit on different -4 sites (PPh4+ UF6-, Z' = 1/4): every site of the cell has to be
 	// counted once, whichever operations the projection keeps (1/|stab| alone once gave R1 25 %). Each ion has its own -4 and
 	// the 2z of both needs another lattice translation per ion: the cluster has none of them, so all stay in the sum
@@ -699,7 +740,7 @@ namespace NoSpherA2UnitTests
 	}
 
 	// xyz atoms that coincide with an asymmetric atom, also when shifted by a
-	// lattice translation, must not be appended a second time
+	// lattice translation, must not be appended a second time; the shifted one is counted
 	TEST(CellMathIoTests, LatticeShiftedXyzAtomsAreNotGrown)
 	{
 		const std::filesystem::path p = write_text("nogrow.cif", p1bar_cif());
@@ -710,7 +751,7 @@ namespace NoSpherA2UnitTests
 		std::vector<asym_atom> xyz = {
 			make_xyz(cl, "x0", 6, 1.1, 0.2, -0.7),
 			make_xyz(cl, "x1", 6, 0.1, 0.2, 0.3) };
-		cl.grow_asym_atoms(asym, xyz);
+		EXPECT_EQ(cl.grow_asym_atoms(asym, xyz), 1);
 		EXPECT_EQ(asym.size(), 1u);
 		EXPECT_FALSE(xyz[0].grown);
 		EXPECT_FALSE(xyz[1].grown);

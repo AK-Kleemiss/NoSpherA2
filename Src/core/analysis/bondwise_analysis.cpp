@@ -485,6 +485,18 @@ int autobonds(bool debug, WFN &wavy, const std::filesystem::path &inputfile, con
 
 void write_bond_path_profiles(const WFN &wavy, const std::vector<topology::bond_path> &paths, const std::string &stem, std::ostream *log)
 {
+	//Every path point's rho and Laplacian first, in parallel and each by the same call as before; the files follow in path order
+	std::vector<std::pair<int, int>> at;
+	for (int p = 0; p < (int)paths.size(); p++)
+		if (paths[p].a >= 0)
+			for (int k = 0; k < (int)paths[p].points.size(); k++) at.push_back({ p, k });
+	vec rho(at.size()), lap(at.size());
+#pragma omp parallel for schedule(dynamic, 16)
+	for (int i = 0; i < (int)at.size(); i++) {
+		d3 grad{ 0.0, 0.0, 0.0 };
+		rho[i] = calculate_density(wavy, paths[at[i].first].points[at[i].second], grad, lap[i]);
+	}
+	size_t i = 0;
 	std::map<std::pair<int, int>, int> seen; //a second path between one pair must not overwrite the first
 	for (const topology::bond_path &bp : paths) {
 		if (bp.a < 0) continue;
@@ -500,14 +512,11 @@ void write_bond_path_profiles(const WFN &wavy, const std::vector<topology::bond_
 		std::ofstream result(std::filesystem::current_path() / std::filesystem::path(name + ".dat"), std::ios::out);
 		result << "# s x y z rho laplacian, bohr and a.u.; the bond critical point is point " << bp.bcp_index + 1 << "\n";
 		double s = 0.0;
-		for (size_t k = 0; k < bp.points.size(); k++) {
+		for (size_t k = 0; k < bp.points.size(); k++, i++) {
 			if (k) s += array_length(bp.points[k], bp.points[k - 1]);
-			d3 grad{ 0.0, 0.0, 0.0 };
-			double lap = 0.0;
-			const double rho = calculate_density(wavy, bp.points[k], grad, lap);
 			result << std::scientific << std::setprecision(6) << std::setw(14) << s;
 			for (int c = 0; c < 3; c++) result << std::setw(14) << bp.points[k][c];
-			result << std::setw(14) << rho << std::setw(14) << lap << "\n";
+			result << std::setw(14) << rho[i] << std::setw(14) << lap[i] << "\n";
 		}
 	}
 }

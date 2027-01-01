@@ -179,7 +179,7 @@ struct basin_stage_timer {
 	void lap(const std::string &what);
 };
 //Which basin the streaming climbs through a voxel ended in, so a later climb entering a block they all agreed on can stop.
-//Fixed capacity, open addressing, no deletion, lock-free: one word per voxel packs the key (3 x 14-bit indices), the
+//Open addressing, no deletion, lock-free: one word per voxel packs the key (3 x 14-bit indices), the
 //1-based basin (13 bits), a visit count saturating at 255 and a sticky conflict bit. Results depend on climb order;
 //NOS_BASIN_MEMO=0 turns it off, NOS_BASIN_MEMO_MB caps the table (256 MB by default).
 struct basin_memo {
@@ -192,6 +192,13 @@ struct basin_memo {
 	int settled(const d3 &p) const;
 	size_t entries() const { return used.load(std::memory_order_relaxed); }
 	size_t capacity() const { return table.size(); }
+	//Between passes, no climb running: doubles the table toward the size the box asked for while it is over a quarter full or
+	//has less room than twice the largest pass so far. Lookups match exact keys, so it holds what a full-size table would
+	void grow();
+	//The full size at once, for a pass with no serial point to grow in
+	void grow_full() { if (table.size() < full) resize(full); }
+	//Inserts refused below the full size: a pass outgrew grow's headroom, the only way the table differs from a full-size one
+	size_t early_refusals() const { return early.load(std::memory_order_relaxed); }
 private:
 	static constexpr int bits = 14;
 	static constexpr uint64_t key_mask = (1ull << 3 * bits) - 1, label_mask = (1ull << 13) - 1;
@@ -199,10 +206,11 @@ private:
 	d3 origin;
 	double inv;
 	std::vector<std::atomic<uint64_t>> table;
-	size_t mask, limit;
-	std::atomic<size_t> used{ 0 };
+	size_t mask = 0, limit = 0, full = 0, last = 0, pass_max = 0;
+	std::atomic<size_t> used{ 0 }, early{ 0 };
 	uint64_t find(uint64_t k) const;
 	void add(uint64_t k, uint64_t label);
+	void resize(size_t size);
 };
 //ovl, when given, receives the basin overlap matrices; only for the orbital density (field == nullptr).
 //cub or basin_cube null: streaming quadrature, every point climbs the analytic field to one of the maxima; step and

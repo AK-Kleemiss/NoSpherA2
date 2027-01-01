@@ -223,7 +223,7 @@ void WFN::read_known_wavefunction_format(const std::filesystem::path &fileName, 
 
 //An ECP wavefunction describes fewer electrons than its nuclei carry and no format above says so, so every analysis
 //filling orbitals from Z would use electrons the basis lacks. The core is declared only when the shortfall matches the
-//def2 core counts exactly (the -ECP table); any other shortfall leaves the wavefunction alone.
+//def2 core counts exactly (the -ECP table); any other shortfall leaves the wavefunction alone, with a warning when most of the core is missing.
 void WFN::declare_ECPs_if_core_electrons_are_missing(std::ostream &file)
 {
 	if (has_ECPs || nmo <= 0 || ncen <= 0)
@@ -242,7 +242,14 @@ void WFN::declare_ECPs_if_core_electrons_are_missing(std::ostream &file)
 		file << "\nWARNING: the file gives the molecule a charge of +" << charge << ", so its orbitals lack the core electrons of an ECP."
 			<< " Charges, form factors and potentials are wrong unless -ECP 1 is given; better convert the original wavefunction again.\n";
 	if (missing != table_core)
+	{
+		//a cation of an all-electron basis lacks a few electrons, an ECP most of the core
+		if (2 * missing > table_core)
+			file << "\nWARNING: the orbitals hold " << std::llround(occupied) << " electrons, " << missing << " fewer than the nuclei carry at charge " << charge
+				<< ", but the def2 ECP core of these atoms is " << table_core << ": no ECP core is declared from the file.\n"
+				<< "If these are ECP atoms, their core counts only with the right -charge or with -ECP 1 (for a part of -mtc only -mtc_ECP 1); cubes, -esp among them, take only -charge.\n";
 		return;
+	}
 	//Newline first: this runs between the caller's "Reading: x" and its " done!"
 	file << "\nThe orbitals hold " << std::llround(occupied) << " electrons, " << missing
 		<< " fewer than the nuclei carry, and that is exactly the def2 ECP core of these atoms: "
@@ -370,7 +377,7 @@ bool WFN::read_molden(const std::filesystem::path &filename, std::ostream &file,
 		if (line.find("[") == string::npos)
 			title += trim(line);
 	comment += title;
-	const bool angstrom = line.find("ngs") != string::npos;
+	const bool angstrom = to_lower(line).find("angs") != string::npos;
 	//----------------------------- Atoms: label index charge x y z ------------------------------
 	while (read_line_or_fail(rf, line, "the atoms", file), line.find("[") == string::npos)
 	{
@@ -1845,7 +1852,7 @@ const vec WFN::get_norm_const(std::ostream &file, bool debug) const
 bool WFN::read_fchk(const std::filesystem::path &filename, std::ostream &log, const bool debug)
 {
 	int r_u_ro_switch = 0;
-	std::ifstream fchk(filename, std::ios::in);
+	std::ifstream fchk(filename, std::ios::binary);
 	if (!fchk.is_open())
 	{
 		log << "ERROR while opening .fchk file!" << std::endl;
@@ -2362,12 +2369,8 @@ bool WFN::read_ptb(const std::filesystem::path &filename, std::ostream &file, co
 
 	for (int i = 0; i < nmomax; i++)
 	{
-		if (i < alpha_els)
-			err_checkf(push_back_MO(MO(i, occ[i], eval[i], 0)), "Error adding MO to WFN!", file);
-		else {
-			err_checkf(push_back_MO(MO(i, occ[i], eval[i], 1)), "Error adding MO to WFN!", file);
-			is_unrestricted = true;
-		}
+		//one set of orbitals for both spins, the empty ones included
+		err_checkf(push_back_MO(MO(i, occ[i], eval[i], 0)), "Error adding MO to WFN!", file);
 	}
 	err_checkf(nmo == nmomax, "Error adding MOs to WFN!", file);
 

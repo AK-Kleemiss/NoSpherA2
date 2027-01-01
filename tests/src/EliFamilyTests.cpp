@@ -509,6 +509,20 @@ TEST(EliFamily, BrokenSymmetryIsDecidedByTheOrbitals)
 	for (int i = 0; i < n0; i++) wave.delete_MO(0);
 	ASSERT_EQ(wave.get_nmo(), 2 * n0);
 	ASSERT_EQ(eli_family::spin_split(wave), eli_family::SpinSplit::unrestricted);
+	//labelled natural spin orbitals of a correlated density, one relaxed occupation just above 1
+	WFN natural = wave;
+	for (int i = 0; i < 2 * n0; i++) {
+		MO m = natural.get_MO(0);
+		m.set_occ(i == 0 ? 1.000006 : 0.98 * m.get_occ());
+		natural.push_back_MO(m);
+		natural.delete_MO(0);
+	}
+	EXPECT_EQ(eli_family::spin_split(natural), eli_family::SpinSplit::unrestricted);
+	//no beta electron at all: the emptied beta set is gone, the flag of the reader stays
+	for (int i = natural.get_nmo() - 1; i >= 0; i--) if (natural.get_MO_op(i) != 0) natural.delete_MO(i);
+	ASSERT_EQ(natural.get_nmo(), n0);
+	natural.set_is_unrestricted(true);
+	EXPECT_EQ(eli_family::spin_split(natural), eli_family::SpinSplit::unrestricted);
 	EXPECT_FALSE(eli_family::alpha_beta_orbitals_differ(wave));
 	std::string warn;
 	EXPECT_EQ(eli_family::eli_variants_for(wave, &warn).size(), 2u) << warn;
@@ -573,9 +587,8 @@ TEST(EliSpinTests, GridMembersAreThePointFunctions)
 	const std::vector<eli_family::Member> m = eli_family::eli_variants_for(w);
 	ASSERT_NE(std::find(m.begin(), m.end(), eli_family::Member::eli_d_triplet), m.end());
 	std::vector<cube> c = eli_spin_cubes(w, true, true);
-	bool nodate = true;
 	std::ostringstream log;
-	Calc_Eli_Spin(c, w, log, nodate);
+	Calc_Eli_Spin(c, w, 20.0, log, true, false);
 	const double factor = eli_family::triplet_density_factor(w);
 	double worst = 0, sum_bb = 0;
 	for (int i = 0; i < 5; i++)
@@ -591,6 +604,43 @@ TEST(EliSpinTests, GridMembersAreThePointFunctions)
 	EXPECT_GT(sum_bb, 1e-3);
 }
 
+//with wrap the spin fields of the periodic images are summed first and each ELI-D is formed once from the sums
+TEST(EliSpinTests, PeriodicImagesAreSummedBeforeEliD)
+{
+	const std::filesystem::path f = nos_test_repo_root() / "tests" / "ch3_occ" / "ch3.owf.fchk";
+	if (!std::filesystem::exists(f)) GTEST_SKIP() << "missing fixture " << f.string();
+	WFN w(f);
+	std::vector<cube> c = eli_spin_cubes(w, true, true);
+	std::ostringstream log;
+	Calc_Eli_Spin(c, w, 2.0, log, true, true);
+	const double factor = eli_family::triplet_density_factor(w);
+	const std::vector<d3> centres = source_positions(w);
+	double worst = 0;
+	int overlapping = 0;
+	for (int i = 0; i < 5; i++)
+		for (int j = 0; j < 6; j++)
+			for (int k = 0; k < 7; k++) {
+				eli_family::SpinFields sum, one;
+				int images = 0;
+				for (int m = 0; m < 27; m++) {
+					const d3 p = c[cube_type::Eli_aa].get_pos(i + (m / 9 - 1) * 5, j + (m / 3 % 3 - 1) * 6, k + (m % 3 - 1) * 7);
+					if (!near_any(p, centres, constants::ang2bohr(2.0))) continue;
+					images++;
+					eli_family::spin_fields(w, p, one);
+					for (int s = 0; s < 2; s++) {
+						sum.rho[s] += one.rho[s], sum.T[s] += one.T[s];
+						for (int x = 0; x < 3; x++) sum.grad[s][x] += one.grad[s][x];
+					}
+				}
+				overlapping += images > 1;
+				worst = std::max(worst, std::abs(c[cube_type::Eli_aa].get_value(i, j, k) - eli_family::eli_d(sum.rho[0], eli_family::g_same_spin(sum, 0))));
+				worst = std::max(worst, std::abs(c[cube_type::Eli_bb].get_value(i, j, k) - eli_family::eli_d(sum.rho[1], eli_family::g_same_spin(sum, 1))));
+				worst = std::max(worst, std::abs(c[cube_type::Eli_triplet].get_value(i, j, k) - eli_family::eli_d(factor * (sum.rho[0] + sum.rho[1]), eli_family::g_triplet(sum))));
+			}
+	EXPECT_LT(worst, 1e-10);
+	EXPECT_GT(overlapping, 20);
+}
+
 TEST(EliSpinTests, ClosedShellWritesAaEqualToEliD)
 {
 	const std::filesystem::path f = nos_test_repo_root() / "tests" / "allyl_occ" / "allyl_cation.owf.fchk";
@@ -599,9 +649,8 @@ TEST(EliSpinTests, ClosedShellWritesAaEqualToEliD)
 	const std::vector<eli_family::Member> m = eli_family::eli_variants_for(w);
 	EXPECT_EQ(std::find(m.begin(), m.end(), eli_family::Member::eli_d_bb), m.end());
 	std::vector<cube> c = eli_spin_cubes(w, false, false);
-	bool nodate = true;
 	std::ostringstream log;
-	Calc_Eli_Spin(c, w, log, nodate);
+	Calc_Eli_Spin(c, w, 20.0, log, true, false);
 	double worst = 0;
 	for (int i = 0; i < 5; i++)
 		for (int j = 0; j < 6; j++)

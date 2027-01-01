@@ -39,7 +39,8 @@ struct salted_novelty
 class SALTEDPredictor
 {
 public:
-	SALTEDPredictor(WFN wavy, options &opt_in);
+	//merged_part: one model of a merged prediction, whose fill charges the merge never reads
+	SALTEDPredictor(WFN wavy, options &opt_in, const bool merged_part = false);
 	SALTEDPredictor() = default;
 	//The parts of a run share one load of the model; the caller owns the store and frees it after the last part
 	void share_model(const std::shared_ptr<SALTED_model_store>& s);
@@ -86,6 +87,10 @@ private:
 	// The atoms of wavy predict() makes descriptor centres, sorted, all when empty; score_only stops it after env_score
 	ivec centres{};
 	bool score_only = false;
+	//Bytes the per-centre arrays of predict() may take: -mem, else 4 GiB or half of what is available
+	size_t mem_budget = 0;
+	//Centres per slice of gen_SALTED_densities from mem_budget and the model's shapes (read_model_data first)
+	int centre_chunk();
 	// -no_salted_charge_correction clears it; a sub model of a merged prediction never corrects its share
 	bool charge_correction = true;
 	vec correct_charge(vec coefs);
@@ -136,7 +141,8 @@ private:
 	//The symbol bookkeeping of setup_atomic_environment without the descriptors: atomic_symbols, atom_idx,
 	//natom_dict and natoms of the current centres; returns featomic's sample selection
 	std::vector<int32_t> collect_centres();
-	void setup_atomic_environment();
+	//slice: a slice of a sliced prediction, whose featomic system is always cut to its centres' environment
+	void setup_atomic_environment(const bool slice = false);
 
 	vec weights{};
 	std::unordered_map<std::string, salted_block> Vmat{};
@@ -149,6 +155,8 @@ private:
 	bool projector_folded = false;
 	// VERSION 4, zeta = 1: ENVW holds VW^T F, the projector is in it (fold_salted_file)
 	bool env_folded = false;
+	// ENVW without REF0: no reference features, env_score stays -1 and the subgroup pick cannot move an atom
+	bool env_unscored = false;
 	// VERSION 4, zeta != 1: the (species, l) keys GENV holds G for, in place of features and projector
 	std::unordered_map<std::string, SALTED_BINARY_FILE::block_ref> g_index{};
 	// Held open for the whole prediction, indexed by (species, lambda)
@@ -164,7 +172,7 @@ private:
 	std::unordered_map<int, std::vector<int64_t>> vfps{};
 	std::unordered_map<int, vec> wigner3j{};
 	std::unordered_map<std::string, salted_block> power_env_sparse{};
-	// zeta = 1, unfolded: the l = 0 reference features before the projector goes in
+	// zeta = 1: the l = 0 reference features, FEATS before the projector goes in or REF0 of a folded file
 	std::unordered_map<std::string, salted_block> ref0{};
 	std::unordered_map<std::string, vec> av_coefs{};
 	std::unordered_map<int, int> featsize{};
@@ -183,7 +191,7 @@ private:
 
 // Writes the model `in` to `out` as VERSION 4: weights and features folded into ENVW (zeta = 1) or
 // GENV + FEATL + PROJW (zeta != 1), which replace FEATS, PROJ and WEIGH
-void fold_salted_file(const std::filesystem::path& in, const std::filesystem::path& out);
+void fold_salted_file(const std::filesystem::path& in, const std::filesystem::path& out, const std::string& ref0_species = "");
 // -SALTED_distance: the kernel novelty of every atom of xyz against model (file or folder) in the log and in
 // <xyz stem>_salted_distance.csv in the working directory
 std::vector<salted_novelty> salted_distance(const std::filesystem::path& model, const std::filesystem::path& xyz, const double eigcut, options& opt);

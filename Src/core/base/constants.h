@@ -111,7 +111,8 @@ namespace constants
 	constexpr double a0 = 0.529177210903E-10;              // in m
 	constexpr std::complex<double> cnull = std::complex<double>(0.0, 0.0);
 
-	constexpr double ctelf = 0.21940410461360746;
+	//1 / (3/10 (3 pi^2)^(2/3)), the closed-shell uniform-gas reference of ELF for the total density
+	constexpr double ctelf = 0.34828230646978133;
 
 	constexpr int pow_2[] = { 1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768, 65536, 131072, 262144, 524288, 1048576 };
 

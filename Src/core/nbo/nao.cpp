@@ -343,6 +343,8 @@ NAOResult build_naos(const dMatrix2 &P_in, const dMatrix2 &S_in, const std::vect
 		if (ncols(done) > 0) {
 			B = add(B, mm(done, mm(done, mm(S, B), true)), -1.0);
 			const dMatrix2 SB = mm(S, B);
+			//one S pass per column: the columns are independent
+#pragma omp parallel for schedule(dynamic)
 			for (int j = 0; j < nb; ++j)
 			{
 				double norm2 = 0.0;

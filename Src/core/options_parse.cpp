@@ -627,7 +627,10 @@ bool options::digest_run_options(const std::string &temp, int &i)
 		constants::hide_gpu_notes = false;
 	}
 	else if (temp == "-pbc")
+	{
 		pbc = stoi(arguments[i + 1]);
+		err_checkf(pbc >= 0, "-pbc takes the number of shells of neighbouring cells, 0 or more, not " + arguments[i + 1], std::cout);
+	}
 	else if (temp == "-profiling" || temp == "-profile")
 	{
 		profiling = true;
@@ -814,7 +817,9 @@ bool options::digest_partition_options(const std::string &temp, int &i)
 	else if (temp == "-salted_fold")
 	{
 		err_checkf(i + 2 < argc, "-salted_fold needs the model and the file to write", std::cout);
-		fold_salted_file(arguments[i + 1], arguments[i + 2]);
+		//optional third: a species whose l = 0 reference features stay in (REF0), for the subgroup pick
+		const bool r = i + 3 < argc && arguments[i + 3][0] != '-';
+		fold_salted_file(arguments[i + 1], arguments[i + 2], r ? arguments[i + 3] : "");
 		finished = true; return true;
 	}
 	else if (temp == "-salted_ecp")
@@ -1869,6 +1874,11 @@ bool options::digest_ri_options(const std::string &temp, int &i)
 		multipole_strength = std::stod(arguments[++i]);
 		err_checkf(multipole_strength > 0.0, "-multipole_strength must be positive", std::cout);
 	}
+	else if (temp == "-ri_metric") {
+		const std::string m = arguments[++i];
+		err_checkf(m == "coulomb" || m == "overlap", "-ri_metric takes coulomb or overlap", std::cout);
+		ri_metric_overlap = m == "overlap";
+	}
 	else if (temp == "-write_ri_coefs") {
 		WFN wavy(wfn);
 		WFN wavy_aux = generate_aux_wfn(wavy, aux_basis, false);
@@ -1950,7 +1960,8 @@ bool options::digest_ri_options(const std::string &temp, int &i)
 			}
 		}
 
-		std::cout << coefs.size() << " vs. " << nr_coefs << " ceofficients" << std::endl;
+		err_checkf((int)coefs.size() == nr_coefs, "-ri_cube: " + coef_file + " holds " + std::to_string(coefs.size()) +
+			" coefficients, the -ri_fit basis needs " + std::to_string(nr_coefs), std::cout);
 
 		// First name of coef_file, second name of xyz file
 		cube_from_coef_npy(coefs, wavy_aux);
@@ -2499,6 +2510,14 @@ void options::loadXCWsettings() {
 		handlers["i_sigma"] = [&](std::istream& is) {
 			if (!(is >> xcw_settings.i_sigma_cutoff))
 				throw std::runtime_error("Expected value after 'i_sigma'");
+			};
+
+		//the seed is optional: no keyword starts with a digit
+		handlers["free_set"] = [&](std::istream& is) {
+			if (!(is >> xcw_settings.free_percent) || !(xcw_settings.free_percent > 0 && xcw_settings.free_percent <= 50))
+				throw std::runtime_error("Expected a percentage above 0 and at most 50 after 'free_set'");
+			if (is >> std::ws, std::isdigit(is.peek()) && !(is >> xcw_settings.free_seed))
+				throw std::runtime_error("Could not read the seed after 'free_set'");
 			};
 
 		handlers["weighted"] = [&](std::istream&) {

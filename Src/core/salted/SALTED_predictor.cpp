@@ -16,6 +16,7 @@
 #include "citations.h"
 #include "tuning.h"
 #include <numeric>
+#include <unordered_map>
 #include <nlohmann/json.hpp>
 #include <cstring>
 #include <filesystem>
@@ -45,13 +46,15 @@ std::string salted_structure_class(const WFN& wavy)
 	return !organic_C ? "inorganic" : has_metal ? "organometallic" : "organic";
 }
 
-SALTEDPredictor::SALTEDPredictor(WFN wavy_in, options& opt_in)
+SALTEDPredictor::SALTEDPredictor(WFN wavy_in, options& opt_in, const bool merged_part)
 {
 	std::filesystem::path _path = opt_in.salted_model_dir;
 	SALTED_DIR = opt_in.salted_model_dir;
 	debug = opt_in.debug;
 	charge_correction = opt_in.salted_charge_correction;
 	input_wavy = wavy_in;
+	mem_budget = opt_in.mem_given && opt_in.mem > 0.0 ? static_cast<size_t>(opt_in.mem * 1048576.0)
+		: std::min<size_t>(size_t(4) << 30, available_memory_bytes() / 2);
 
 	if (opt_in.salted_model_dir.empty() && opt_in.coef_file != "") {
 		std::cout << "Using density coefficients found in: " << opt_in.coef_file << std::endl;
@@ -159,7 +162,8 @@ SALTEDPredictor::SALTEDPredictor(WFN wavy_in, options& opt_in)
 	featomic_system = SALTED_Utils::gen_featomic_system(wavy_in, isolated, z);
 	if (!use_thakkar.empty()) {
 		spherical_fill_used = true;
-		estimate_fill_charges(wavy_in, use_thakkar, opt_in);
+		// a dense EEQ over the whole structure, N^2 doubles; the merge estimates the atoms no model covers itself
+		if (!merged_part) estimate_fill_charges(wavy_in, use_thakkar, opt_in);
 	}
 
 	//wavy.write_xyz("temp_rascaline.xyz"); //Also this
@@ -192,17 +196,24 @@ void SALTEDPredictor::estimate_fill_charges(const WFN& wavy_in, const std::vecto
 	opt_in.spherical_fill_charges.clear();
 	fill_records.clear();
 	try {
+		// Coincident atoms (a mixed Y/Yb site, both PART copies of a riding H) put r = 0 into EEQ's 1/r and turn every charge NaN
+		// (COD 1561371, 4002984): one EEQ site per position, its first atom's element, and every atom there takes that site's charge
 		dusk::Molecule mol;
+		std::map<std::array<long long, 3>, int> site_of;
+		ivec site(ncen_in);
 		const bool bohr = wavy_in.get_isBohr();
 		for (int a = 0; a < ncen_in; a++) {
 			const auto x = [&](const int ax) { const double c = wavy_in.get_atom_coordinate(a, ax); return bohr ? c : constants::ang2bohr(c); };
-			mol.atoms.push_back({ wavy_in.get_atom_charge(a), { x(0), x(1), x(2) } });
+			const auto k = [&](const int ax) { return std::llround(constants::bohr2ang(x(ax)) * 1e4); };
+			const auto it = site_of.emplace(std::array<long long, 3>{ k(0), k(1), k(2) }, static_cast<int>(mol.atoms.size()));
+			site[a] = it.first->second;
+			if (it.second) mol.atoms.push_back({ wavy_in.get_atom_charge(a), { x(0), x(1), x(2) } });
 		}
-		const std::vector<double> q = dusk::eeq_charges(mol, static_cast<double>(wavy_in.get_charge()));
+		const std::vector<double> qs = dusk::eeq_charges(mol, static_cast<double>(wavy_in.get_charge()));
 		for (int a = 0; a < ncen_in; a++) {
 			if (!use_thakkar[a]) continue;
-			filled_eeq_charge += q[a];
-			const double qf = HE_Spherical_Atom::carried_charge(wavy_in.get_atom_charge(a), q[a]);
+			filled_eeq_charge += qs[site[a]];
+			const double qf = HE_Spherical_Atom::carried_charge(wavy_in.get_atom_charge(a), qs[site[a]]);
 			applied_fill_charge += qf;
 			opt_in.spherical_fill_charges.push_back({ wavy_in.get_atom_coordinate(a, 0), wavy_in.get_atom_coordinate(a, 1), wavy_in.get_atom_coordinate(a, 2), qf });
 			fill_records.push_back(opt_in.spherical_fill_charges.back());
@@ -300,7 +311,7 @@ void SALTEDPredictor::build_merged(const WFN& wavy_in, options& opt_in, const pa
 		sub_opt.needs_Thakkar_fill = false;
 		sub_opt.spherical_fill_charges.clear();
 		sub_opt.salted_charge_correction = false;   // the stitched density is corrected once
-		auto sub = std::make_unique<SALTEDPredictor>(wavy_in, sub_opt);
+		auto sub = std::make_unique<SALTEDPredictor>(wavy_in, sub_opt, true);
 		if (!sub->basis_set_loaded())
 			load_basis_into_WFN(sub->wavy, sub->get_model_basis());
 		sub_models.push_back(std::move(sub));
@@ -340,8 +351,8 @@ void SALTEDPredictor::build_merged(const WFN& wavy_in, options& opt_in, const pa
 	// to X, which the lead model never did. An atom bonded to an atom of such a model's element (d < 1.3 (r_a + r_b),
 	// the CSD covalent radii b2c bonds with) comes from that model, and bonded to the elements of two models it is
 	// their mean weighted by 1/x^2, x = d / (r_a + r_b) to that model's nearest atom: the shorter bond, relative to the
-	// radii, counts more. Only where the model predicts the atom at all (one trained on X alone does not) and in the
-	// basis its element already has here: the merged basis is one per element.
+	// radii, counts more. Only where the model predicts the atom at all (one trained on X alone does not); in the model's
+	// own basis for that element where it differs from the element's model (a DFB lead), set per atom below.
 	// ponytail: exponent 2 is a guess, fit it on mixed-metal holdouts once there are enough of them
 	auto same_basis = [&](const int m1, const int m2, const int Z) {
 		const auto p1 = (*sub_models[m1]->get_model_basis())[Z], p2 = (*sub_models[m2]->get_model_basis())[Z];
@@ -349,6 +360,22 @@ void SALTEDPredictor::build_merged(const WFN& wavy_in, options& opt_in, const pa
 			return x.type == y.type && x.exp == y.exp && x.coefficient == y.coefficient; });
 	};
 	auto radius = [](const int Z) { return Z < 114 ? constants::covalent_radii[Z] : 1.5; };
+	// Every partner with x <= 1.3 lies within one cell of edge 1.3 (2 r_max); the 27 cells' atoms in ascending index
+	// are the pair loop's candidates in its order, so shell[0] is unchanged.
+	const int ncen = wavy_in.get_ncen();
+	double r_max = 0.0;
+	for (int a = 0; a < ncen; a++) r_max = std::max(r_max, radius(wavy_in.get_atom_charge(a)));
+	const double cell_h = constants::ang2bohr(1.3 * 2.0 * r_max);
+	auto cell_key = [](const std::array<long long, 3>& c) { return ((c[0] + (1LL << 20)) << 42) | ((c[1] + (1LL << 20)) << 21) | (c[2] + (1LL << 20)); };
+	std::vector<std::array<long long, 3>> cell_of(ncen);
+	std::unordered_map<long long, ivec> cells;
+	for (int a = 0; a < ncen; a++)
+	{
+		const d3 p = wavy_in.get_atom_pos(a);
+		for (int i = 0; i < 3; i++) cell_of[a][i] = static_cast<long long>(std::floor(p[i] / cell_h));
+		cells[cell_key(cell_of[a])].push_back(a);
+	}
+	ivec partners;
 	atom_also.assign(wavy_in.get_ncen(), {});
 	ivec n_shell(sub_models.size(), 0);
 	int n_mean = 0;
@@ -357,21 +384,33 @@ void SALTEDPredictor::build_merged(const WFN& wavy_in, options& opt_in, const pa
 	{
 		const int Za = wavy_in.get_atom_charge(a), own = atom_model[a];
 		if (own < 0) continue;
+		partners.clear();
+		for (long long dx = -1; dx <= 1; dx++)
+			for (long long dy = -1; dy <= 1; dy++)
+				for (long long dz = -1; dz <= 1; dz++)
+				{
+					const auto it = cells.find(cell_key({ cell_of[a][0] + dx, cell_of[a][1] + dy, cell_of[a][2] + dz }));
+					if (it != cells.end()) partners.insert(partners.end(), it->second.begin(), it->second.end());
+				}
+		std::sort(partners.begin(), partners.end());
 		std::vector<std::pair<int, double>> shell;  // model, x to its nearest atom
-		for (int b = 0; b < wavy_in.get_ncen(); b++)
+		for (int k = 0; k < (int)partners.size(); k++)
 		{
+			const int b = partners[k];
 			const int Zb = wavy_in.get_atom_charge(b), m = element_model[Zb - 1];
 			if (m < 0 || m == own || sub_index[m][a] < 0) continue;
 			const double x = array_length(wavy_in.get_atom_pos(a), wavy_in.get_atom_pos(b)) / constants::ang2bohr(radius(Za) + radius(Zb));
 			// Below half the radius sum b is no bond partner but a co-sited atom (EXYZ, EADP mixed sites) or another
 			// disorder part: x = 0 made the weight 1/x^2 infinite and the mean NaN, and it handed a to b's model.
 			if (x > 1.3 || x < 0.5) continue;
-			if (!same_basis(m, own, Za - 1)) { other_basis.insert({ m, Za }); continue; }
+			if (!same_basis(m, own, Za - 1)) other_basis.insert({ m, Za });
 			auto it = std::find_if(shell.begin(), shell.end(), [m](const auto& s) { return s.first == m; });
 			if (it == shell.end()) shell.push_back({ m, x });
 			else it->second = std::min(it->second, x);
 		}
 		if (shell.empty()) continue;
+		//the mean adds blocks coefficient by coefficient, so only models in the basis of the first one take part
+		shell.erase(std::remove_if(shell.begin() + 1, shell.end(), [&](const auto& s) { return !same_basis(s.first, shell[0].first, Za - 1); }), shell.end());
 		atom_model[a] = shell[0].first;
 		atom_in_model[a] = sub_index[shell[0].first][a];
 		if (shell.size() > 1)
@@ -410,8 +449,8 @@ void SALTEDPredictor::build_merged(const WFN& wavy_in, options& opt_in, const pa
 	if (n_mean > 0)
 		std::cout << n_mean << " first-shell atom(s) are bonded to the elements of two or more models and take their mean, weighted by 1/(d/(r_a + r_b))^2." << std::endl;
 	for (const auto& [m, Z] : other_basis)
-		std::cout << "Model " << model_name(m) << " has its own basis for " << constants::atnr2letter(Z)
-				  << ", so its first-shell " << constants::atnr2letter(Z) << " atoms stay with the model that owns the element." << std::endl;
+		std::cout << "Model " << model_name(m) << " predicts its first-shell " << constants::atnr2letter(Z)
+				  << " atoms in its own basis for " << constants::atnr2letter(Z) << "." << std::endl;
 
 	// Only an atom that no model handles goes to the spherical fill.
 	std::vector<char> use_thakkar(wavy_in.get_ncen(), 0);
@@ -471,6 +510,15 @@ void SALTEDPredictor::build_merged(const WFN& wavy_in, options& opt_in, const pa
 		name += (name.empty() ? "" : "_plus_") + sub->get_dfbasis_name();
 	merged->set_name(name);
 	load_basis_into_WFN(wavy, merged);
+	//a first-shell atom of a model with its own basis for that element keeps the model's: the blocks are per atom
+	for (int a = 0; a < wavy.get_ncen(); a++)
+	{
+		const int Z = wavy.get_atom_charge(a) - 1, m = atom_model[a];
+		if (m == element_model[Z] || same_basis(m, element_model[Z], Z)) continue;
+		wavy.clear_atom_basis_set(a);
+		for (const auto& p : (*sub_models[m]->get_model_basis())[Z])
+			wavy.push_back_atom_basis_set(a, p.exp, p.coefficient, p.type, p.shell);
+	}
 	model_basis = merged;
 	bbasis_set_loaded = true;
 	config.dfbasis = name;
@@ -519,6 +567,12 @@ vec SALTEDPredictor::merge_predictions()
 		std::pair<int, int> best = own;
 		for (const auto& c : atom_alt[a])
 			if (score(c) > score(best)) best = c;
+		if (debug)
+		{
+			std::cout << "SOAP score atom " << a << ": " << score(own);
+			for (const auto& c : atom_alt[a]) std::cout << " / alt " << score(c);
+			std::cout << "\n";
+		}
 		if (best == own) continue;
 		moved[best.first]++;
 		s_new[best.first] += score(best);
@@ -530,6 +584,11 @@ vec SALTEDPredictor::merge_predictions()
 		if (moved[m] > 0)
 			std::cout << "SOAP similarity: " << moved[m] << " atom(s) to " << (sub_models[m]->SALTED_DIR.filename() / sub_models[m]->get_salted_filename()).string()
 					  << " (closest reference " << s_new[m] / moved[m] << " vs " << s_old[m] / moved[m] << " in the default)" << std::endl;
+	for (int m = 0; m < nm; m++)
+		if (!at[m].empty() && sub_models[m]->env_unscored)
+			std::cout << "SOAP similarity: " << (sub_models[m]->SALTED_DIR.filename() / sub_models[m]->get_salted_filename()).string()
+					  << " has no reference features (zeta = 1, folded without REF0), so " << at[m].size()
+					  << " atom(s) keep the structure class' model" << std::endl;
 	// Each model predicts the atoms it keeps, all of its structure as neighbours; one that keeps all runs as before
 	std::vector<ivec> need(nm);
 	for (int a = 0; a < wavy.get_ncen(); a++)
@@ -848,7 +907,7 @@ std::vector<salted_novelty> salted_distance(const std::filesystem::path& model, 
 //             the lambdas below, l = 0 always (k0 is made from it). V6: features 524 -> 216 MB.
 // Input is an unfolded file or one with PROJW only. salted/pack_model.py writes the same blocks. The sums are plain loops and VW takes one BLAS thread (a
 // threaded GEMM sums in an order set by the thread count), so a file folds the same everywhere. The run ends here
-void fold_salted_file(const std::filesystem::path& in, const std::filesystem::path& out)
+void fold_salted_file(const std::filesystem::path& in, const std::filesystem::path& out, const std::string& ref0_species)
 {
 	MKL_Set_Num_Threads(1);
 	SALTED_BINARY_FILE file(in);
@@ -863,12 +922,15 @@ void fold_salted_file(const std::filesystem::path& in, const std::filesystem::pa
 	const auto proj = file.index_lambda_based_data(proj_key);
 	const auto feat = file.index_lambda_based_data("FEATS");
 	const bool zeta1 = config.zeta == 1.0;
+	//zeta != 1 keeps F at l = 0 in FEATL anyway
+	err_checkf(ref0_species.empty() || (zeta1 && std::find(config.species.begin(), config.species.end(), ref0_species) != config.species.end()),
+		"REF0 is for a species of a zeta = 1 model, " + ref0_species + " is not one here", std::cout);
 
 	// Lambda-based blocks as SALTED writes them: datatype word, species count, then per species its tag,
 	// lambda count and one 2D dataset per lambda
-	std::string envw, genv, featl, projw;
+	std::string envw, genv, featl, projw, ref0;
 	auto put = [](std::string& b, const auto v) { b.append(reinterpret_cast<const char*>(&v), sizeof(v)); };
-	for (std::string* b : { &envw, &genv, &featl, &projw })
+	for (std::string* b : { &envw, &genv, &featl, &projw, &ref0 })
 	{
 		put(*b, int32_t(3));   // the datatype word; nothing reads it
 		put(*b, int32_t(0));   // species count, counted up below
@@ -905,7 +967,10 @@ void fold_salted_file(const std::filesystem::path& in, const std::filesystem::pa
 		int L = nlam;
 		while (!zeta1 && L > 1 && nmax.at(spe + std::to_string(L - 1)) <= 2 * L - 1) L--;
 		if (zeta1)
+		{
 			species(envw, spe, nlam);
+			if (spe == ref0_species) species(ref0, spe, 1);
+		}
 		else
 		{
 			species(genv, spe, nlam);
@@ -940,6 +1005,7 @@ void fold_salted_file(const std::filesystem::path& in, const std::filesystem::pa
 						for (size_t f = 0; f < nc; f++)
 							E(n, f) += VW(r, n) * F(r, f);
 				matrix(envw, E);
+				if (l == 0 && spe == ref0_species) matrix(ref0, F);
 			}
 			else if (l < L)
 			{
@@ -964,12 +1030,14 @@ void fold_salted_file(const std::filesystem::path& in, const std::filesystem::pa
 		+ " used, " + std::to_string(weights.size()) + " stored): its BASIS block is not the set it was trained with", std::cout);
 	std::set<std::string> drop{ "FEATS", proj_key };
 	if (file.has_block("WEIGH")) drop.insert("WEIGH");   // in VW now
-	if (zeta1)
+	if (zeta1 && !ref0_species.empty())
+		file.write_with_blocks(out, 4, drop, { { "ENVW", envw }, { "REF0", ref0 } });
+	else if (zeta1)
 		file.write_with_blocks(out, 4, drop, { { "ENVW", envw } });
 	else
 		file.write_with_blocks(out, 4, drop, { { "FEATL", featl }, { "PROJW", projw }, { "GENV", genv } });
 	std::cout << "Wrote " << out.string() << ": weights and features folded in, "
-			  << (zeta1 ? "zeta = 1, ENVW" : "GENV for" + report) << std::endl;
+			  << (zeta1 ? "zeta = 1, ENVW" + (ref0_species.empty() ? std::string() : " + REF0 of " + ref0_species) : "GENV for" + report) << std::endl;
 }
 
 void calculateConjugate(SALTEDDescriptors& v2)
@@ -1012,7 +1080,7 @@ std::vector<int32_t> SALTEDPredictor::collect_centres()
 	return sel;
 }
 
-void SALTEDPredictor::setup_atomic_environment()
+void SALTEDPredictor::setup_atomic_environment(const bool slice)
 {
 	std::vector<int32_t> sel = collect_centres();
 
@@ -1051,7 +1119,7 @@ void SALTEDPredictor::setup_atomic_environment()
 	// which is the whole environment the expansion sees (positions and cutoffs in Angstrom)
 	featomic::SimpleSystem local_system;
 	const featomic::SimpleSystem* sys = &featomic_system;
-	if (!sel.empty() && featomic_system.size() > 5000 && featomic_system.size() > 4 * sel.size())
+	if (!sel.empty() && (slice ? featomic_system.size() > sel.size() : featomic_system.size() > 5000 && featomic_system.size() > 4 * sel.size()))
 	{
 		const double rc = std::max(config.rcut1, config.rcut2) + 0.01;
 		const double rc2 = rc * rc;
@@ -1166,6 +1234,11 @@ void SALTEDPredictor::read_model_data() {
 	// are read in read_model_lambda() and dropped again, each block used once per run
 	feat_index = file.index_lambda_based_data(env_folded ? "ENVW" : file.has_block("FEATL") ? "FEATL" : "FEATS");
 	if (!env_folded) proj_index = file.index_lambda_based_data(projector_folded ? "PROJW" : "PROJ");
+	// ENVW drops F; REF0 (-salted_fold ... <species>) keeps the l = 0 references of a species for env_score
+	env_unscored = env_folded && !file.has_block("REF0");
+	if (env_folded && !env_unscored)
+		for (const auto &[k, ref] : file.index_lambda_based_data("REF0"))
+			if (ref.rows != 0 && present.count(k.substr(0, k.size() - 1))) ref0[k] = std::make_shared<const dMatrix2>(file.load_block(ref));
 	if (file.has_block("GENV"))
 		for (const auto &[k, ref] : file.index_lambda_based_data("GENV"))
 			if (ref.rows != 0) g_index[k] = ref;   // 0 x 0 below the lambda G starts at
@@ -1406,7 +1479,7 @@ vec SALTEDPredictor::predict()
 	if (config.sparsify)
 	{
 		size_t n = 0;
-		for (int lam = 0; lam <= lmax_max; lam++)
+		for (int lam = 0; lam <= (score_only ? 0 : lmax_max); lam++)
 			n = std::max(n, (size_t)natoms * ((size_t)2 * lam + 1) * vfps[lam].size());
 		p.resize(n);
 	}
@@ -1858,6 +1931,41 @@ vec SALTEDPredictor::predict()
 	return pred_coefs;
 }
 
+int SALTEDPredictor::centre_chunk()
+{
+	if (const char* ck = tuning("NOS_SALTED_CHUNK")) return std::stoi(ck);
+	// doubles per centre: p and its species copy pvec_lam at the widest lambda, the kernel and psi rows of every
+	// lambda (psi_nm holds them all), H of a GENV block, k0, and the complex descriptors
+	const int lmax_max = SALTED_Utils::get_lmax_max(lmax);
+	size_t feat = 0, kern = 0, genv = 0, k0 = 0;
+	for (int lam = 0; lam <= lmax_max; lam++)
+	{
+		const size_t L = 2 * lam + 1;
+		size_t f = 0, c = 0;
+		if (config.sparsify) f = vfps[lam].size();
+		else
+			for (int l1 = 0; l1 <= config.nang1; l1++)
+				for (int l2 = 0; l2 <= config.nang2; l2++)
+					if ((lam + l1 + l2) % 2 == 0 && abs(l2 - lam) <= l1 && l1 <= (l2 + lam)) f += (size_t)config.nspe1 * config.nspe2 * config.nrad1 * config.nrad2;
+		for (const std::string& spe : model_species)
+		{
+			if (lam > lmax[spe]) continue;
+			const std::string k = spe + std::to_string(lam);
+			size_t w = nmax[k];
+			if (g_index.count(k)) genv = std::max(genv, w * f);
+			else if (!env_folded) w = std::max(w, config.zeta == 1.0 ? proj_index.at(k).cols : feat_index.at(k).rows);
+			c = std::max(c, L * w);
+			k0 = std::max(k0, (size_t)Mspe[spe]);
+		}
+		feat = std::max(feat, L * f);
+		kern += c;
+	}
+	const size_t desc = (size_t)config.nspe1 * config.nrad1 * (config.nang1 + 1) * (config.nang1 + 1)
+		+ (size_t)config.nspe2 * config.nrad2 * (config.nang2 + 1) * (config.nang2 + 1);
+	const size_t per = sizeof(double) * (2 * feat + 2 * kern + genv + k0 + 2 * desc);
+	return (int)std::max<size_t>(1, std::min<size_t>(8192, mem_budget / std::max<size_t>(per, 1)));
+}
+
 vec SALTEDPredictor::gen_SALTED_densities()
 {
 	using namespace std;
@@ -1882,12 +1990,14 @@ vec SALTEDPredictor::gen_SALTED_densities()
 	if (debug)
 		start = get_time();
 
-	// featomic and the per-lambda features hold every centre at once, of order 1 MB per centre for a typical
-	// model (a 237k-atom structure asked featomic for 256 GiB): beyond the chunk size the centres are predicted
+	// featomic and the per-lambda features hold every centre at once, 1-3 MB per centre for the GARLIC models
+	// (a 237k-atom structure asked featomic for 256 GiB): beyond the chunk size the centres are predicted
 	// in slices, each against the whole structure as environment, and scattered into one coefficient vector
-	int chunk = 8192;
-	if (const char* ck = tuning("NOS_SALTED_CHUNK")) chunk = std::stoi(ck);
 	const int n_want = centres.empty() ? wavy.get_ncen() : (int)centres.size();
+	// the model data of every species any chunk holds, before the chunks narrow atom_idx
+	collect_centres();
+	read_model_data();
+	const int chunk = centre_chunk();
 	if (chunk > 0 && n_want > chunk && !score_only)
 	{
 		const ivec want = std::move(centres);
@@ -1898,14 +2008,10 @@ vec SALTEDPredictor::gen_SALTED_densities()
 		vec coefs(off.back(), 0.0);
 		const int n_chunks = (n_want + chunk - 1) / chunk;
 		std::cout << "Predicting " << n_want << " atoms in " << n_chunks << " chunks of up to " << chunk << std::endl;
-		// the model data of every species any chunk holds, before the chunks narrow atom_idx
-		centres = want;
-		collect_centres();
-		read_model_data();
 		for (int c0 = 0; c0 < n_want; c0 += chunk)
 		{
 			centres.assign(src.begin() + c0, src.begin() + std::min(n_want, c0 + chunk));
-			setup_atomic_environment();
+			setup_atomic_environment(true);
 			const vec part = predict();
 			for (int r = 0, i = 0; r < (int)centres.size(); r++)
 			{
@@ -1920,9 +2026,6 @@ vec SALTEDPredictor::gen_SALTED_densities()
 	}
 
 	setup_atomic_environment();
-
-
-	read_model_data();
 
 
 	vec coefs = predict();
