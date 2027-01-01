@@ -13,6 +13,7 @@
 #include "nbo_run.h"
 #include "ibo.h"
 #include "iao.h"
+#include "cobi.h"
 #include "citations.h"
 #include "section_log.h"
 #include "GridManager.h"
@@ -56,7 +57,7 @@ static int run_eqc(options& opt, const char*, std::ostream&)
 static int run_fba(options& opt, const char*, std::ostream& log)
 {
 	using namespace std;
-	log << "\nFull bonding analysis of " << opt.wfn.string() << ": RGBI, IBO, bondwise Laplacian, QTAIM and ELI-D, then NBO/NPA with NRT\n" << endl;
+	log << "\nFull bonding analysis of " << opt.wfn.string() << ": RGBI, IBO, COBI, bondwise Laplacian, QTAIM and ELI-D, then NBO/NPA with NRT\n" << endl;
 	//NBO/NRT on its own thread with its own stream: RGBI and the basins print to std::cout, whose format flags
 	//all threads share. RGBI is serial and the NBO search stops scaling past a few threads, so it takes the
 	//cores the basins leave.
@@ -69,6 +70,7 @@ static int run_fba(options& opt, const char*, std::ostream& log)
 	//Refused here, not by write_nbo on the NBO thread, whose exit would tear down RGBI mid-run
 	WFN nbo_wfn = analysis_wfn(opt);
 	refuse_unsupported_nbo_source(nbo_wfn, std::cout);
+	for (const ivec& c : opt.cobi_opt.centres) check_cobi_centres(c, nbo_wfn.get_ncen());
 	eli_family::print_noon_header(eli_family::noon_summary(nbo_wfn), log);
 	log << endl;
 	auto nbo_done = std::async(std::launch::async, [&nbo_log, &opt, &json](WFN w) {
@@ -122,6 +124,12 @@ static int run_fba(options& opt, const char*, std::ostream& log)
 		if (!refusal.empty()) cout << "\nIntrinsic bond orbitals skipped: " << refusal << "\n" << endl;
 	}
 	fba_timer.lap("fba IBO");
+	{
+		const section_log::section cobi_file(opt.wfn, "cobi", "Crystal orbital bond index (COBI, ICOBI)", { citations::Method::COBI }, opt.no_date);
+		const section_log::tee cobi_tee("cobi");
+		cobi_report(analysis_wfn(opt), opt.cobi_opt, opt.wfn, cout);
+	}
+	fba_timer.lap("fba COBI");
 	bondwise_laplacian_plots(analysis_wfn(opt), opt.wfn);
 	fba_timer.lap("fba bondwise Laplacian");
 	ELI_analysis(analysis_wfn(opt), opt);

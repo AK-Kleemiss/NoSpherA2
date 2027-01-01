@@ -1,5 +1,7 @@
 # Unit Test Status
 
+**2027-01-01 (-cobi):** `CobiTests` (4) and `CobiDeathTest.RefusesRepeatedAndMissingAtoms` are new: the closed forms of equal centres, ICOBI, ICOBI(3) and ICOHP of an independent PySCF script, sums over orbitals and pairs, the fallback to NAOs. `COBI_epoxide` is new in `tests.toml` and as `TomlIntegrationTests.COBI_epoxide` (lock `integration_epoxide_gbw`), and the `.cobi_log` joins the comparison in `OccAnalysisTests`.
+
 **2027-01-01 (IBOs in -fba):** `OccAnalysisTests.OpenShellSkipsTheIbosOnly` (was `OpenShellKeepsItsBetaDensity`) checks the reason `-fba` gives for a radical.
 
 **2027-01-01 (Roby-Gould bonds of hydrogen):** `OccAnalysisTests.RobyGouldKeepsTheBondsOfHydrogen` is new: HF2- lists both F-H bonds and H2 has a covalent index of 1.00 within 0.03; both tables were empty before.

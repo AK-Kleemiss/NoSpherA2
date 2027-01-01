@@ -984,6 +984,12 @@ TEST(TomlIntegrationTests, ELI_contributions_epoxide)
 	EXPECT_TRUE(result.success) << result.message;
 }
 
+TEST(TomlIntegrationTests, COBI_epoxide)
+{
+	const UT_Result result = run_inprocess_test(get_repo_root(), "COBI_epoxide");
+	EXPECT_TRUE(result.success) << result.message;
+}
+
 TEST(TomlIntegrationTests, RGBI_NH3Li_ANO)
 {
 	const UT_Result result = run_inprocess_test(get_repo_root(), "RGBI_NH3Li_ANO");

@@ -243,6 +243,7 @@ TEST(CliUsability, AnalysisFlagsTakeTheirWavefunctionEitherWay)
 		{{"-wfn", w, "-npa"}, {"-npa", w, "-wfn", w}},
 		{{"-wfn", w, "-npa_summary"}, {"-npa_summary", w}},
 		{{"-wfn", w, "-ibo"}, {"-ibo", w}},
+		{{"-wfn", w, "-cobi"}, {"-cobi", w}},
 		//a file the reader does not know stays a stray token, as before
 		{{"-wfn", w, "-npa"}, {"-npa", fixture("tests.toml"), "-wfn", w}}};
 	for (const auto& p : same)

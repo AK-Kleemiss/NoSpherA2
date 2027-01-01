@@ -181,6 +181,7 @@ set_tests_properties(
     TomlIntegrationTests.SF_mbis
     TomlIntegrationTests.SF_embis
     TomlIntegrationTests.ELI_contributions_epoxide
+    TomlIntegrationTests.COBI_epoxide
     TscLabelConverterTests.FixtureIdsMapOntoEpoxideLabels
     TscLabelConverterTests.ErrorsAreReportedNotThrown
     PROPERTIES

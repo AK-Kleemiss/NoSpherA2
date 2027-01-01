@@ -15,6 +15,7 @@
 #include "crystal_energies.h"
 #include "nao.h"
 #include "ibo.h"
+#include "cobi.h"
 #include "nbo.h"
 #include "nbo_run.h"
 #include "citations.h"
@@ -795,6 +796,9 @@ static int run_app_impl(int argc, char **argv)
 			err_checkf(ibo.sweeps <= 1000, "IBO: localisation did not converge in 1000 sweeps", log_file);
 			print_ibo(ibo, wavy[0], log_file);
 		}
+
+		if (opt.cobi)
+			cobi_report(wavy[0], opt.cobi_opt, opt.wfn.empty() ? filesystem::path(opt.occ) : opt.wfn, log_file);
 
 		// this one is for generation of an fchk file
 		if (opt.fchk != "")

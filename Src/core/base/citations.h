@@ -48,7 +48,9 @@ namespace citations
 		GordonKim,          //Gordon-Kim exchange repulsion
 		EQC,                //Rahm-Hoffmann EQC energy decomposition
 		PDA,                //Luechow's probability density analysis
-		IBO                 //intrinsic atomic and bond orbitals
+		IBO,                //intrinsic atomic and bond orbitals
+		COBI,               //crystal orbital bond index
+		COHP                //crystal orbital Hamilton population
 	};
 
 	struct Reference

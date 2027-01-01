@@ -57,6 +57,9 @@ namespace citations
 			{Method::EQC, "EQC", "Rahm & Hoffmann, J. Am. Chem. Soc. 138 (2016) 3731", "10.1021/jacs.5b12434"},
 			{Method::EQC, "EQC", "Rahm, Zeng & Hoffmann, J. Am. Chem. Soc. 141 (2019) 342", "10.1021/jacs.8b10246"},
 			{Method::IBO, "IBO", "Knizia, J. Chem. Theory Comput. 9 (2013) 4834", "10.1021/ct400687b"},
+			{Method::COBI, "COBI", "Mueller, Ertural, Hempelmann & Dronskowski, J. Phys. Chem. C 125 (2021) 7959", "10.1021/acs.jpcc.1c00718"},
+			{Method::COBI, "COBI", "Hempelmann, Mueller, Ertural & Dronskowski, Angew. Chem. Int. Ed. 61 (2022) e202115778", "10.1002/anie.202115778"},
+			{Method::COHP, "COHP", "Dronskowski & Bloechl, J. Phys. Chem. 97 (1993) 8617", "10.1021/j100135a014"},
 		};
 		return refs;
 	}

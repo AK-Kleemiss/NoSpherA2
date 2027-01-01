@@ -54,12 +54,12 @@ TEST(OccAnalysisTests, FullBondingAnalysisOfTheScfInMemoryIsTheFiles)
 	ASSERT_EQ(run_nos(d, {"-occ", "m.toml", "-fba", "-no_date"}), 0);
 	ASSERT_TRUE(std::filesystem::exists(d / "m.owf.molden"));
 	ASSERT_EQ(run_nos(d, {"-fba", "m.owf.molden", "-no_date"}), 0);
-	for (const char* k : {"rgbi", "partition"}) {
+	for (const char* k : {"rgbi", "cobi", "partition"}) {
 		const std::string a = results(d / (std::string("m.") + k + "_log")), b = results(d / (std::string("m.owf.") + k + "_log"));
 		EXPECT_GT(a.size(), 500u) << k;
-		EXPECT_EQ(a, b) << k;
+		EXPECT_EQ(std::regex_replace(a, std::regex("m\\.cobi"), "m.owf.cobi"), b) << k;
 	}
-	for (const char* k : {"m.qtaim_log", "m.eli_log", "m.nbo_log", "m.native.nbo.json"})
+	for (const char* k : {"m.qtaim_log", "m.eli_log", "m.nbo_log", "m.native.nbo.json", "m.cobi_mo", "m.cobi_curve"})
 		EXPECT_TRUE(std::filesystem::exists(d / k)) << k;
 	std::filesystem::remove_all(d);
 }
@@ -68,8 +68,9 @@ TEST(OccAnalysisTests, FullBondingAnalysisOfTheScfInMemoryIsTheFiles)
 TEST(OccAnalysisTests, OpenShellSkipsTheIbosOnly)
 {
 	const std::filesystem::path d = job("N 0 0 0\nO 0 0 1.15\n", 2, "multiplicity = 2\n");
-	ASSERT_EQ(run_nos(d, {"-fba", "-occ", "m.toml", "-no_date"}), 0);
+	ASSERT_EQ(run_nos(d, {"-fba", "-cobi_atoms", "N1,O2", "-occ", "m.toml", "-no_date"}), 0);
 	EXPECT_NE(results(d / "m.ibo_log").find("skipped: an open shell"), std::string::npos);
+	EXPECT_NE(results(d / "m.cobi_log").find("ICOBI(2) N1-O2"), std::string::npos);
 	EXPECT_TRUE(std::filesystem::exists(d / "m.nbo_log"));
 	ASSERT_EQ(run_nos(d, {"-occ", "m.toml", "-npa", "-no_date"}), 0);
 	std::filesystem::remove_all(d);

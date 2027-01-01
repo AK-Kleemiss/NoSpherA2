@@ -3,6 +3,7 @@
 #include "properties_options.h"
 #include "hkl.h"
 #include "extinction.h"
+#include "cobi_options.h"
 
 //---------------- Object for handling all input options -------------------------------
 struct options
@@ -280,6 +281,9 @@ struct options
 	bool npa_orbitals = true;
 	//-ibo: IAO charges and intrinsic bond orbitals, run in-process
 	bool ibo = false;
+	//-cobi: crystal orbital bond index; every -cobi_* option sets it too
+	bool cobi = false;
+	CobiOptions cobi_opt;
 	bool rgbi_no_sym = false;
 	bool rgbi_EVs = false;
 	bool rgbi_theta = false;
