@@ -11,6 +11,8 @@
 #include "eli_family.h"
 #include "nbo.h"
 #include "nbo_run.h"
+#include "ibo.h"
+#include "iao.h"
 #include "citations.h"
 #include "section_log.h"
 #include "GridManager.h"
@@ -54,7 +56,7 @@ static int run_eqc(options& opt, const char*, std::ostream&)
 static int run_fba(options& opt, const char*, std::ostream& log)
 {
 	using namespace std;
-	log << "\nFull bonding analysis of " << opt.wfn.string() << ": RGBI, bondwise Laplacian, QTAIM and ELI-D, then NBO/NPA with NRT\n" << endl;
+	log << "\nFull bonding analysis of " << opt.wfn.string() << ": RGBI, IBO, bondwise Laplacian, QTAIM and ELI-D, then NBO/NPA with NRT\n" << endl;
 	//NBO/NRT on its own thread with its own stream: RGBI and the basins print to std::cout, whose format flags
 	//all threads share. RGBI is serial and the NBO search stops scaling past a few threads, so it takes the
 	//cores the basins leave.
@@ -107,6 +109,19 @@ static int run_fba(options& opt, const char*, std::ostream& log)
 			opt.rgbi_legacy_cutoff);
 	}
 	fba_timer.lap("fba RGBI");
+	{
+		const WFN w = analysis_wfn(opt);
+		const section_log::section ibo_file(opt.wfn, "ibo", "Intrinsic atomic and bond orbitals (IAO/IBO)", { citations::Method::IBO }, opt.no_date);
+		const section_log::tee ibo_tee("ibo");
+		string refusal = w.get_is_unrestricted() ? "an open shell; only closed shells are localised" : iao_refusal(w);
+		if (refusal.empty()) {
+			const IBOResult ibo = intrinsic_bond_orbitals(w);
+			if (ibo.sweeps <= 1000) print_ibo(ibo, w, cout);
+			else refusal = "the localisation did not converge in 1000 sweeps";
+		}
+		if (!refusal.empty()) cout << "\nIntrinsic bond orbitals skipped: " << refusal << "\n" << endl;
+	}
+	fba_timer.lap("fba IBO");
 	bondwise_laplacian_plots(analysis_wfn(opt), opt.wfn);
 	fba_timer.lap("fba bondwise Laplacian");
 	ELI_analysis(analysis_wfn(opt), opt);

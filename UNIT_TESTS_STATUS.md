@@ -1,5 +1,7 @@
 # Unit Test Status
 
+**2027-01-01 (IBOs in -fba):** `OccAnalysisTests.OpenShellSkipsTheIbosOnly` (was `OpenShellKeepsItsBetaDensity`) checks the reason `-fba` gives for a radical.
+
 **2027-01-01 (Roby-Gould bonds of hydrogen):** `OccAnalysisTests.RobyGouldKeepsTheBondsOfHydrogen` is new: HF2- lists both F-H bonds and H2 has a covalent index of 1.00 within 0.03; both tables were empty before.
 
 **2027-01-01 (-occ and a bonding analysis in one run):** `OccAnalysisTests.FullBondingAnalysisOfTheScfInMemoryIsTheFiles` compares the tables of `-occ m.toml -fba` with those of `-fba m.owf.molden` line by line, `OpenShellKeepsItsBetaDensity` runs NO with `-fba` and `-npa`, `OccAnalysisDeathTest.TwoWavefunctionsAreRefused` gives `-wfn` beside `-occ`.

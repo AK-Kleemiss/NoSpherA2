@@ -64,10 +64,12 @@ TEST(OccAnalysisTests, FullBondingAnalysisOfTheScfInMemoryIsTheFiles)
 	std::filesystem::remove_all(d);
 }
 
-TEST(OccAnalysisTests, OpenShellKeepsItsBetaDensity)
+//a radical has no IBOs here; the run says so and goes on
+TEST(OccAnalysisTests, OpenShellSkipsTheIbosOnly)
 {
 	const std::filesystem::path d = job("N 0 0 0\nO 0 0 1.15\n", 2, "multiplicity = 2\n");
 	ASSERT_EQ(run_nos(d, {"-fba", "-occ", "m.toml", "-no_date"}), 0);
+	EXPECT_NE(results(d / "m.ibo_log").find("skipped: an open shell"), std::string::npos);
 	EXPECT_TRUE(std::filesystem::exists(d / "m.nbo_log"));
 	ASSERT_EQ(run_nos(d, {"-occ", "m.toml", "-npa", "-no_date"}), 0);
 	std::filesystem::remove_all(d);
