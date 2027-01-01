@@ -181,6 +181,24 @@ IAOBasis intrinsic_atomic_orbitals(const WFN &wavy, const int spin)
 	}
 	r.A = mm(A, inverse_sqrt(congruence(A, r.S)));
 	r.B = mm(r.A, mm(r.S, C), true);
+	//the same IAOs in the occupancy-weighted symmetric orthogonalisation of the NPA, W (W O W)^-1/2: a d or f shell weighs its mean
+	//occupation, s and p weigh 1
+	const dMatrix2 O = congruence(A, r.S);
+	dMatrix2 X = mm(A, mm(r.S, C), true);
+	vec weight(n2, 1.0);
+	for (int s = 0; s < n2; s += 2 * r.iao_l[s] + 1) {
+		if (r.iao_l[s] < 2) continue;
+		double occ = 0.0;
+		for (int i = s; i <= s + 2 * r.iao_l[s]; i++)
+			for (int k = 0; k < nocc; k++) occ += X(i, k) * X(i, k) / O(i, i) / (2 * r.iao_l[s] + 1);
+		std::fill_n(weight.begin() + s, 2 * r.iao_l[s] + 1, std::clamp(occ, 1e-6, 1.0));
+	}
+	dMatrix2 WOW(n2, n2);
+	for (int i = 0; i < n2; i++) {
+		for (int j = 0; j < n2; j++) WOW(i, j) = weight[i] * weight[j] * O(i, j);
+		for (int k = 0; k < nocc; k++) X(i, k) *= weight[i];
+	}
+	r.Bw = mm(inverse_sqrt(WOW), X);
 	const double span = nocc > 0 ? max_abs(add(mm(r.A, r.B), C, -1.0)) : 0.0;
 	err_checkf(n2 >= nocc && span < 1e-5, "IAO: the IAOs do not span the occupied space (max dev " + std::to_string(span) +
 				"); MINAO and the wavefunction disagree on the electrons per atom - an ECP calculation needs the PP MINAO "

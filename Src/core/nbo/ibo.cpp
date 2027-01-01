@@ -93,8 +93,12 @@ IBOResult intrinsic_bond_orbitals(const WFN &wavy, const bool boys)
 	r.charge.assign(ncen, 0.0);
 	for (int a = 0; a < ncen; a++)
 		r.charge[a] = wavy.get_atom_charge(a) - wavy.get_atom_ECP_electrons(a);
+	r.charge_w = r.charge;
 	for (int mu = 0; mu < n2; mu++)
-		for (int k = 0; k < nocc; k++) r.charge[iao_atom[mu]] -= 2.0 * B(mu, k) * B(mu, k);
+		for (int k = 0; k < nocc; k++) {
+			r.charge[iao_atom[mu]] -= 2.0 * B(mu, k) * B(mu, k);
+			r.charge_w[iao_atom[mu]] -= 2.0 * iao_basis.Bw(mu, k) * iao_basis.Bw(mu, k);
+		}
 	ivec first(ncen + 1, n2);
 	for (int mu = n2 - 1; mu >= 0; mu--) first[iao_atom[mu]] = mu;
 	for (int a = ncen - 1; a >= 0; a--) first[a] = std::min(first[a], first[a + 1]);
@@ -235,13 +239,14 @@ void print_ibo(const IBOResult &r, const WFN &wavy, std::ostream &file)
 	else
 		file << "\nIntrinsic atomic orbitals and intrinsic bond orbitals (IAO/IBO, MINAO reference, exponent 4)\n";
 	citations::cite(citations::Method::IBO, file);
-	file << "\nIAO partial charges\n" << fixed << setprecision(5);
-	double total = 0.0;
+	file << "\nIAO partial charges; weighted: d and f shells count by their occupation, for d0 metals and lanthanides\n                IAO   weighted\n" << fixed << setprecision(5);
+	double total = 0.0, total_w = 0.0;
 	for (int a = 0; a < ncen; a++) {
-		file << "  " << left << setw(6) << atom_label(wavy, a) << right << setw(11) << r.charge[a] << "\n";
+		file << "  " << left << setw(6) << atom_label(wavy, a) << right << setw(11) << r.charge[a] << setw(11) << r.charge_w[a] << "\n";
 		total += r.charge[a];
+		total_w += r.charge_w[a];
 	}
-	file << "  " << left << setw(6) << "Total" << right << setw(11) << total << "\n";
+	file << "  " << left << setw(6) << "Total" << right << setw(11) << total << setw(11) << total_w << "\n";
 	file << (r.boys ? "\nLocalisation sum_k |<k|r|k>|^2 about the centroid (bohr^2): " : "\nLocalisation sum_k sum_A (q_A^k)^4: ") << setprecision(10) << r.functional_start << " (canonical) -> " << r.found.f
 		 << ", " << nocc << " doubly occupied orbitals\n" << setprecision(5);
 	if (r.found.maximum) file << "Converged to a maximum";
