@@ -135,7 +135,7 @@ svec read_atoms_from_CIF(std::ifstream& cif_input,
 	string line;
 	cif_input.clear();
 	cif_input.seekg(0, cif_input.beg);
-	svec labels(wave.get_ncen(), "");
+	svec labels(wave.get_ncen(), ""), missing;
 	if (debug && input_groups.size() > 0)
 		file << "Group size: " << input_groups.size() << endl;
 	else if (debug)
@@ -380,6 +380,7 @@ svec read_atoms_from_CIF(std::ifstream& cif_input,
 				}
 				else if (!old_atom)
 				{
+					missing.push_back(fields[label_field]);
 					if (wrong_element != -1)
 						file << "\nCIF row " << fields[label_field] << " has type " << fields[type_field] << " but the wavefunction atom at its position is "
 							<< constants::atnr2letter(wave.get_atom_charge(wrong_element)) << ", skipping!\n";
@@ -414,6 +415,16 @@ svec read_atoms_from_CIF(std::ifstream& cif_input,
 		{
 			atom_type_list.push_back(wave.get_atom_charge(nr));
 		}
+	}
+
+	//allow_empty marks the SALTED passes that leave atoms to the spherical fill and the -mtc parts, whose caller warns
+	if (!missing.empty() && !allow_empty)
+	{
+		std::string warning = "WARNING: " + std::to_string(missing.size()) + " CIF atom(s) have no matching atom at their position in the wavefunction and are left out of its table:";
+		for (int i = 0; i < missing.size(); i++)
+			warning += " " + missing[i];
+		file << "\n" << warning << endl;
+		std::cerr << warning << endl;
 	}
 
 	err_checkf(asym_atom_list.size() <= wave.get_ncen(), "More asymmetric unit atoms detected than in the wavefunction! Aborting!", file);

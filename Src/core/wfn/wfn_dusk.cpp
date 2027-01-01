@@ -238,7 +238,7 @@ WFN wfn_from_dusk(const dusk::Result& r, const dusk::Input& in, const std::array
 }
 
 dusk::Wavefunction dusk_guess_from_fchk(const std::filesystem::path& fchk, const bite::Basis& basis) {
-	std::ifstream f(fchk);
+	std::ifstream f(fchk, std::ios::binary); //the block readers count bytes
 	err_checkf(f.is_open(), "Could not open " + fchk.string() + " for the start guess", std::cout);
 	const int nbf = static_cast<int>(basis.nbf()), nsh = static_cast<int>(basis.nshell());
 	ivec shell_types;
@@ -272,7 +272,7 @@ dusk::Wavefunction dusk_guess_from_fchk(const std::filesystem::path& fchk, const
 bool fchk_fits_guess(const std::filesystem::path& fchk, const bite::Basis& basis, const int nalpha, const int nbeta, const ivec& atomic_numbers) {
 	std::error_code ec;
 	if (!std::filesystem::is_regular_file(fchk, ec)) return false;
-	std::ifstream f(fchk);
+	std::ifstream f(fchk, std::ios::binary); //the block readers count bytes
 	if (!f.is_open()) return false;
 	//the fchk readers stop the run on a missing heading
 	for (const char* h : { "Number of basis functions", "Shell types", "Number of alpha electrons", "Number of beta electrons", "Number of independent functions", "Atomic numbers", "Alpha MO coefficients", "Alpha Orbital Energies" })

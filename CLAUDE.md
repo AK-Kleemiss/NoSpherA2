@@ -265,9 +265,23 @@ As of 2027-01-01 (bonding analysis, base `dusk-bite` 80c9cf8), `-occ` with `-fba
 
 As of 2026-12-30 (branch `gui-findings-2`), deformation densities count ECP cores, an fchk written from a pure basis reads back pure (NPA, RGBI), `-fchk` normalises g functions rightly and `-pda` treats equal bonds alike; `ctest` without `TddftOcc` and `XcwChemspace` on a CUDA `release-windows-tests` build: **1626 passed, 0 failed, 13 skipped** (2 disabled) of 1641. See `UNIT_TESTS_STATUS.md`.
 
+As of 2026-12-29 (hkl, tables, cubes, XCW fixes, branch `hkl-tsc-cube-xcw-fixes`), XCW reads F2 and sigma with any number of
+decimals, `-merge` writes only the common reflections, cubes over periodic images are formed from the summed density, ELF is 0.5 for
+the uniform gas and spin-resolved for open shells, and `free_set` keeps reflections out of an XCW fit; 37 tests are new and five
+goldens were regenerated. `ctest -j 8` without the `slow-` and `smoke` labels on a CUDA `release-windows` build (GPU present)
+reports **1652 passed, 0 failed, 14 skipped** (2 disabled) of 1668. See `UNIT_TESTS_STATUS.md`.
+
 As of 2026-12-22 (`dusk-bite`), `-occ`'s task, dispersion, solvent, X2C and COSX keys are tested (`OccTaskTests`), X2C optimises and `freq_method = "auto"` falls back to differences at `fd`'s convergence; `ctest`: CUDA `release-windows-tests` **1620 passed, 0 failed, 13 skipped** (2 disabled) of 1635. See `UNIT_TESTS_STATUS.md`.
 
 As of 2026-12-22 (branch `new-properties`), `-ked`/`-ped`/`-ted`/`-lol` write energy-density cubes, `-topology` reports G, V, H at every critical point and writes `<stem>.topology.json`, and `-interaction_energies` writes a JSON beside its table; four `tests.toml` cases are new (`cube_energy_density`, `cube_lol`, `topology_energy_densities`, `interaction_energies_json`). Checked with the release executable; `ctest` was not rerun. See `UNIT_TESTS_STATUS.md`.
+
+As of 2026-12-22 (SALTED memory budget), the centre slices of a SALTED prediction are sized from `-mem` (else 4 GiB, or
+half the free memory if less) and the model's per-centre arrays, every slice hands featomic only its centres' environment,
+the parts of a merged model no longer solve the whole structure's EEQ, and featomic gets the structure in a box (without a cell
+its neighbour search held all N^2/2 candidate pairs); with the final GARLIC models peak memory stays at 4.4-4.9 GB from 2k to
+118k atoms. `SaltedFchkPredictorTests.MemBudgetSlicesPredictTheSame` is new. `ctest --preset
+release-windows-tests -j 6` on a CUDA build (GPU present) reports **1600 passed, 0 failed, 12 skipped** (2 disabled) of 1614.
+See `UNIT_TESTS_STATUS.md`.
 
 As of 2026-12-21 (later, `dusk-bite` 08851673), double hybrids take DUSK's chemical core, the open-shell `.td_dens` reads back and the MP2 part is logged; `ctest`: CUDA `release-windows-tests` **1608 passed, 0 failed, 13 skipped** (2 disabled) of 1623; `release-linux-tests` (AKL007, private `TMPDIR`) **1592 passed, 0 failed, 24 skipped** (2 disabled) of 1618. See `UNIT_TESTS_STATUS.md`.
 

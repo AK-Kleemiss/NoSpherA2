@@ -151,7 +151,7 @@ void dipole_moments(options &opt, std::ostream &log2)
 	using namespace std;
 	//no header here: run_app_impl has written it to the log before the options were read
 	err_checkf(opt.wfn != "", "Error, no wfn file specified!", log2);
-	WFN wavy(opt.wfn);
+	WFN wavy(opt.wfn, opt.charge, opt.mult);
 	if (opt.debug)
 		log2 << "Starting calculation of dipole moment" << endl;
 
@@ -218,7 +218,8 @@ void dipole_moments(options &opt, std::ostream &log2)
 	}
 	for (int i = 0; i < wavy.get_ncen(); i++)
 		dipole_moments.emplace_back(calc_dipole_for_atom(wavy, i, Hirsh[i], charges));
-	log2 << " atom   |  dipole moment x,        y,         z" << endl
+	log2 << "Hirshfeld moments of the electrons, +rho_A * (r - R_A), in e*bohr. The electric dipole has the opposite sign." << endl
+		<< " atom   |  dipole moment x,        y,         z" << endl
 		<< "======================================" << endl;
 	for (int i = 0; i < wavy.get_ncen(); i++)
 	{

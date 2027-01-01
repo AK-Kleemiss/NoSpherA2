@@ -33,8 +33,7 @@ XCW_wrapper::XCW_wrapper(options& opt_in) : opt(&opt_in), sf(opt_in) {
 
 //z_h = (k sqrt(y_h) |F_calc,h| - |F_obs,h|) / sigma_h for the converged F_calc, scale k and extinction y over
 //strong reflections (|F_obs|/sigma >= xcw_strong_cutoff), tested against
-//N(0,1) after a global shape/scale rescale. Full reflection set only; the
-//free/working-set cross-validation variant is not implemented.
+//N(0,1) after a global shape/scale rescale. The reflections of a free set (`free_set`) are left out.
 //Background: tests/P1_test/XCW_plan.md, Src/core/xcw/xcw_halting.h.
 void XCW_wrapper::evaluate_gaussian_halting(const double lambda) {
 	sf.ensure_hkl_ordered();
@@ -48,7 +47,7 @@ void XCW_wrapper::evaluate_gaussian_halting(const double lambda) {
 	abs_F.reserve(n_total);
 
 	for (int i = 0; i < n_total; i++) {
-		if (sf.scatter_data.sigma_obs[i] <= 0.0) {
+		if (sf.scatter_data.sigma_obs[i] <= 0.0 || sf.scatter_data.hkl_free[i]) {
 			continue;
 		}
 		const double f_over_sigma = sf.scatter_data.abs_F_obs[i] / sf.scatter_data.sigma_obs[i];
@@ -631,6 +630,18 @@ void XCW_wrapper::report_lambda(const double lambda, const dusk::Wavefunction& w
 	writer.v.wR2_all = fit.wR2_all;
 	writer.v.has_A2 = opt->xcw_settings.xcw_gaussian_halt && !gaussian_halt_history_.empty();
 	if (writer.v.has_A2) writer.v.A2 = gaussian_halt_history_.back().A2;
+	writer.v.has_free = opt->xcw_settings.free_percent > 0;
+	if (writer.v.has_free) {
+		sf.calc_free_criteria();
+		writer.v.criterion_free = sf.quality_criteria.criterion_free;
+		writer.v.R1_free = sf.quality_criteria.R1_free;
+		//an intermediate step of approach_lambda has no files to go back to
+		if (write_result) free_last_lambda_ = lambda;
+		if (write_result && (free_best_ < 0 || writer.v.criterion_free < free_best_)) {
+			free_best_ = writer.v.criterion_free;
+			free_best_lambda_ = lambda;
+		}
+	}
 	writer.v.scale = sf.scatter_data.scale;
 	writer.v.extinction = sf.extinction_report();
 	writer.lambda_line();
@@ -894,7 +905,7 @@ void XCW_wrapper::run() {
 	else if (opt->xcw_excited_root >= 0)
 		run_excited(last_wfn, has_guess);
 	else
-		XCW_log_writer::console_header(opt->xcw_settings.xcw_gaussian_halt);
+		XCW_log_writer::console_header(opt->xcw_settings.xcw_gaussian_halt, opt->xcw_settings.free_percent > 0);
 	//The lambda scan: each step starts from the orbitals of the last converged one, extrapolated
 	//along the path of the two before when asked to (-xcw_extrapolate)
 	const double min_lambda_step = opt->xcw_settings.xcw_step_size / 128.0;
@@ -962,6 +973,14 @@ void XCW_wrapper::run() {
 		writer.log << s.str() << std::endl;
 		std::cout << s.str() << std::endl;
 	}
+	if (free_best_ >= 0) {
+		std::ostringstream s;
+		s << "XCW free set: lowest Crit(free) " << std::fixed << std::setprecision(4) << free_best_ << " at lambda " << std::setprecision(5) << free_best_lambda_
+			<< ", files NA2_" << lambda_tag(free_best_lambda_) << ".*";
+		if (free_best_lambda_ == free_last_lambda_) s << "; this is the last lambda of the scan, so the minimum may lie beyond it";
+		writer.log << s.str() << std::endl;
+		std::cout << s.str() << std::endl;
+	}
 	std::cout << "Finished XCW fitting procedure." << std::endl;
 }
 
@@ -973,6 +992,7 @@ void XCW_wrapper::run_casci(dusk::Wavefunction& wfn, const bool has_guess) {
 	err_checkf(opt->xcw_settings.hf_type == options::spin_kind::restricted && !opt->xcw_settings.rohf && opt->xcw_settings.multiplicity == 1, "-xcw_casci needs a closed-shell RHF reference", std::cout);
 	err_checkf(!sf.XG.ws, "-xcw_casci holds the atoms' shares fixed: not with -tfvc, -mbis or -embis", std::cout);
 	err_checkf(!opt->xcw_settings.xcw_gaussian_halt, "-xcw_casci scans the settings' lambdas without the Gaussian halting", std::cout);
+	err_checkf(opt->xcw_settings.free_percent <= 0, "-xcw_casci reports no free set: remove free_set", std::cout);
 	weight_count_ = 0;
 	err_checkf(dusk_->run(0.0, wfn, has_guess), "-xcw_casci: the lambda-0 RHF did not converge", std::cout);
 	const double E_rhf = writer.v.E_total;
@@ -1071,6 +1091,7 @@ void XCW_wrapper::run_excited(dusk::Wavefunction& wfn, const bool has_guess) {
 	err_checkf(opt->xcw_settings.hf_type == options::spin_kind::restricted && !opt->xcw_settings.rohf && opt->xcw_settings.multiplicity == 1, "-xcw_excited needs a closed-shell RHF reference", std::cout);
 	err_checkf(!sf.XG.ws, "-xcw_excited holds the atoms' shares fixed: not with -tfvc, -mbis or -embis", std::cout);
 	err_checkf(!opt->xcw_settings.xcw_gaussian_halt, "-xcw_excited scans no lambdas: not with the Gaussian halting", std::cout);
+	err_checkf(opt->xcw_settings.free_percent <= 0, "-xcw_excited scans no lambdas: not with free_set", std::cout);
 	//the CIS products need non-symmetric exchange, which a host J/K builder does not give: dusk's own from the start
 	dusk_->release_device_jk();
 	weight_count_ = 0;

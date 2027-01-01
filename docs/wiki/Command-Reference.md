@@ -99,7 +99,7 @@ you are memory-constrained.
 | `-old_tsc` | 0 | off | Write text `.tsc` instead of binary `.tscb`. |
 | `-tshb` | 0 | off | With `-ri_fit` or `-SALTED`, write the fitted densities as `experimental.tshb` (Gaussians times real spherical harmonics, keyed like the table's scatterers, version 4) instead of the table; olex2.refine evaluates them analytically. One file per run: every `-mtc`/`-cmtc` part goes into it (an atom from the first part that has it, as in the table) Thakkar-filled atoms and the atoms of a part without orbitals (an `.xyz`) as Slater records in their fill charge, with the relativistic (heavier than Kr) or beyond-+1 ion differences as fitted Gaussians. With `-do_XCW` each lambda step writes `NA2_<lambda>.tshb` instead of its table: an RI fit of the converged density in the `-ri_fit` basis (AutoAux without it), restrained by `-multipole_moments` if given; it is another partition than the XCW table, R1 1.6e-3 to 3.4e-3 between the two on the P1 test. The table is written instead, with a `-tshb:` line giving the reason, for `-IAM`, a grid partition and `-cif`. |
 | `-tsc_block <n>` | 1 | derived from `-mem` | Reflections per streamed block. `0` means hold the whole table in memory. |
-| `-mem <MB>` | 1 | `1000.0` | Memory budget the block size is derived from. Half of it (else half of the memory the job can have) is DUSK's budget for `-dusk`, XCW and EQC; stored integrals, RI tensors and post-HF blocks beyond it are streamed from `dusk-<pid>-<n>.tmp` files in the working directory (deleted afterwards); XCW recomputes integrals beyond it instead. See [what each way costs](#memory-for-the-two-electron-integrals). |
+| `-mem <MB>` | 1 | `1000.0` | Memory budget the block size is derived from. Half of it (else half of the memory the job can have) is DUSK's budget for `-dusk`, XCW and EQC; stored integrals, RI tensors and post-HF blocks beyond it are streamed from `dusk-<pid>-<n>.tmp` files in the working directory (deleted afterwards); XCW recomputes integrals beyond it instead. See [what each way costs](#memory-for-the-two-electron-integrals). It is also what the slices of a SALTED prediction may take (without it 4 GiB, or half the free memory if less). |
 | `-tsc_labels` | 0 | off | Key the table rows by atom label instead of atom ID. |
 | `-tsc_labels <table> <cif> [out]` | 2-3 | `<table>.labels.tsc` | Rewrite an existing table's IDs into labels using the CIF. One-shot. |
 | `-merge <a.tsc> <b.tsc> ...` | 2+ | | Merge tables into `combined.tscb` (`combined.tsc` with `-old_tsc` before it), matching the reflections by h k l. Only reflections that every table has are written; the output says how many were left out, with an example, and the merge stops when no reflection is common. `0 0 0` is kept only when all tables have it. The order may differ, and a Friedel mate stands in for a missing reflection unless the tables say `AD: TRUE`, which all or none must. The first file wins for an atom in several, with a warning. Given `.tshb` files instead, merges them into `combined.tshb`, the first file winning for an atom in several, as the table merge does; `-merge a.tshb b.tshb -cif x.cif [y.cif ...]` checks the result against every atom of the CIFs, and the header says `COVERAGE: complete` only when every input does and no CIF atom is missing, `partial` otherwise (always without `-cif`). One-shot. |
@@ -108,7 +108,7 @@ you are memory-constrained.
 | `-IAM` | 0 | off | Write spherical (independent-atom-model) form factors — the reference case. |
 | `-ED` | 0 | off | Electron-diffraction scattering factors. Changes `-dmin` to `dmin/2 - 0.001` and ignores the index box. |
 | `-twin <9 numbers>` | 9 | | A twin law as a 3x3 matrix, row-major. Repeat the flag for several laws. |
-| `-pbc <n>` | 1 | `0` | Number of periodic images included in the density. |
+| `-pbc <n>` | 1 | `0` | Number (0 or more) of shells of neighbouring cells whose atoms (translated copies of those in the wavefunction) share in the Hirshfeld and Becke weights of the form-factor tables and XCW (`-partition` refuses it, property cubes ignore it); the molecular density itself gets no images. TFVC, MBIS and EMBIS stop with an error, and `-v`/`-all_charges` leave them out of the comparison. |
 | `-group <n> [n ...]` | 1+ | | Atom group for the current fragment; `+n` marks a negated index. Olex2 emits this. |
 | `-all_charges` | 0 | off | Print every atomic charge, not just a summary. |
 | `-Anion <"Z Z ...">` | 1+ | | Elements to treat as anions when picking spherical references. |
@@ -331,7 +331,7 @@ what the NoSpherA2 paper describes.
 | `-mbis` | 0 | Minimal-basis iterative stockholder. Also `-MBIS`. |
 | `-embis` | 0 | Extended MBIS. Also `-EMBIS`. MBIS and EMBIS take their exponentials four at a time (`exp_kernel`, within 1 ulp of the CRT; sucrose charges and tsc identical to print precision); `-tune NOS_EXP_CRT` uses the CRT `exp` instead. |
 | `-ri_fit <basis...>` | 1+ | RI partitioning: fit the density in an auxiliary basis and partition the fit. See [section 8](#8-ri-density-fitting-salted-and-interaction-energies). Also `-RI_FIT`. |
-| `-sfac_diffuse <a> <b> <c> <cif> <wfn> <dmin>` | 6 | Diffuse-scattering form factors. One-shot. |
+| `-sfac_diffuse <a> <b> <c> <cif> <wfn> <dmin>` | 6 | Diffuse-scattering form factors at steps of `a`, `b`, `c` in h, k, l (0 generates only the plane with that index 0, e.g. hk0; its symmetry and twin images are written too), with the ECP core and, under `-ED`, as electron form factors. `dmin` is taken as given (`-ED` does not halve it here); the list reaches to `0.9 dmin`. A negative step or an empty list stops the run. One-shot: `-ED`, `-ECP`, `-acc`, `-cpus` and `-twin` must stand before it. |
 | `-atom_sfac <wfn1> <wfn2>` | 2 | Compare the form factors of one atom between two wavefunctions. |
 | `-spherical_atoms` | 0 | Write the tabulated spherical atomic densities. One-shot. |
 
@@ -373,6 +373,12 @@ sets how far past the outermost atom it extends and every point further than
 that from *any* atom is set to zero; `-resolution` is the spacing. Each property
 is a separate flag and several can be written in one run.
 
+With `-cif` the grid is the unit cell and lattice-translated copies of the
+molecule within `-radius` count too: their densities, gradients and kinetic
+energy densities are summed first, and ELF, ELI-D and RDG are formed once
+from the sums. Symmetry-related molecules are only there if the wavefunction
+holds them.
+
 | Flag | Arguments | Default | Meaning |
 | --- | --- | --- | --- |
 | `-resolution <d>` | 1 | `0.1` | Grid spacing. |
@@ -381,7 +387,7 @@ is a separate flag and several can be written in one run.
 | `-lap [wfn]` | 0-1 | off | Laplacian of the density. |
 | `-eli [wfn]` | 0-1 | off | ELI-D cube. |
 | `-eli_spin [wfn]` | 0-1 | off | Spin-resolved ELI-D cubes from one pass: `<stem>_eli_aa.cube`, `_eli_bb.cube`, `_eli_triplet.cube` (aa only for a closed shell, which equals `-eli`); 0 where a spin channel has no density. `scripts/vmd/eli_spin.py` turns them into a VMD scene. |
-| `-elf [wfn]` | 0-1 | off | Electron localisation function. |
+| `-elf [wfn]` | 0-1 | off | Electron localisation function of Becke and Edgecombe, 1 / (1 + chi^2), `<stem>_elf.cube`; 0.5 is the uniform electron gas. Closed shell: chi = D / D0 with D = G - \|grad rho\|^2 / (8 rho) and D0 = 3/10 (3 pi^2)^(2/3) rho^(5/3). Open shell: chi = (D_a + D_b) / (D0_a + D0_b) with D_s = G_s - \|grad rho_s\|^2 / (8 rho_s) and D0_s = 3/10 (6 pi^2)^(2/3) rho_s^(5/3), which is the closed-shell form where rho_a = rho_b. Fractional occupations (natural orbitals) carry no spins and take the closed-shell form. |
 | `-ked [wfn]` | 0-1 | off | Kinetic energy density G = 1/2 sum n_i \|grad phi_i\|^2 (positive definite, Eh/bohr^3), `<stem>_ked.cube`. Its integral is the kinetic energy. Needs orbitals, as `-ped`, `-ted` and `-lol` do: skipped on a `-SALTED`/`-ri_fit` density. |
 | `-ped [wfn]` | 0-1 | off | Potential energy density V = lap(rho)/4 - 2G (local virial theorem), `<stem>_ped.cube`. |
 | `-ted [wfn]` | 0-1 | off | Total energy density H = G + V, `<stem>_ted.cube`; negative where the interaction is shared (covalent). |
@@ -392,7 +398,7 @@ is a separate flag and several can be written in one run.
 | `-HDEF [wfn]` | 0-1 | off | Hirshfeld deformation density. Also `-hdef`. |
 | `-MO <n>\|all` | 1 | | One molecular orbital, or every one. Repeat for several. |
 | `-ibo_cube <list>` | 1 | | Runs `-ibo` and writes `<wfn>_IBO_<n>.cube` for the IBOs in `<list>`: the numbers `-ibo` prints, `all`, or `C2:C3` (every bond-like IBO between atoms 2 and 3, labels 1-based, element optional), comma-separated, e.g. `6,C2:C3`. Same grid as `-MO`. |
-| `-s_rho [wfn]` | 0-1 | off | Spin density. |
+| `-s_rho [wfn]` | 0-1 | off | Spin density rho_a - rho_b, `<stem>_s_rho.cube`. A singly occupied orbital of a restricted open shell counts as alpha, a doubly occupied one cancels, so a closed shell gives 0. Natural orbitals with fractional occupations carry no spins: the cube is 0 and the log says so. |
 | `-fukui [wfn]` | 0-1 | off | Fukui function. Also `-Fukui`. Needs the virtual orbitals of an HF or DFT calculation; natural orbitals and smeared occupations have no HOMO and LUMO, so the Fukui functions are skipped with a warning. |
 | `-esp_isosurface [v]` | 0-1 | `0.002` when bare, else off | ESP mapped onto a density isosurface at value `v`. |
 | `-esp_farfield <r>` | 1 | `0` (exact) | ESP of a fitted density (`-SALTED`/`-ri_fit`), on the `-esp` cube and the `-esp_isosurface` faces: exact shells within `r` bohr of each point, every farther atom as its net point charge. Makes both affordable for macromolecules; the error is the excluded atoms' dipole tails. |
@@ -407,7 +413,7 @@ is a separate flag and several can be written in one run.
 | `-spherical_aver_hirsh <...>` | | | Radial Hirshfeld-weight profile. |
 | `-rho_at_points <points>` | 1 | | Density at explicit points; the file holds a count then `x y z` per line **in bohr**, output goes to `<points>.rho`. Needs `-wfn` first. One-shot. |
 | `-calc_dens_1D [a1] [a2] [n] [pad]` | 0-4 | `0 1 1000 2.0` | Density along the line between two atoms, which goes on past each of them by `pad` bohr (the points in the files are in bohr too). Needs `-wfn` and `-ri_fit` first. One-shot. |
-| `-dipole_moments` | 0 | | Dipole moments of the wavefunction. One-shot, output goes to the log. |
+| `-dipole_moments` | 0 | | Hirshfeld moment of the electrons of each atom, the integral of `+rho_A * (r - R_A)`, in `e*bohr`. The electric dipole has the opposite sign, and there is no molecular total. One-shot, output goes to the log. |
 | `-polarizabilities <7 wfn files>` | 7 | | Polarisability from seven finite-field wavefunctions. |
 | `-e_field <F>` | 1 | `0.005` | Field strength used by the finite-field jobs. |
 | `-laplacian_bonds [wfn]` | 0-1 | | Laplacian profiles along each bond of `<wfn>` or `-wfn`. One-shot. |
@@ -665,7 +671,7 @@ The SCF details go to `SCF.log`.
 | `-xcw_partition grid\|ri` | 1 | `grid` | How XCW shares the density among the atoms for F_calc. `grid`: the grid weights (`-hirsh` default). `ri`: an RI fit of the density in the `-ri_fit` basis (AutoAux without one), (mu nu\|P) from BITE held in memory over mu <= nu only (half the square; `-tune NOSPHERA2_XCW_RI_FULL` keeps the square, `NOSPHERA2_XCW_RI_PACK_CHECK` compares the two), or contracted on every evaluation by BITE's J-engine when it would not fit what `-mem` leaves (`NOSPHERA2_XCW_RI_DIRECT` forces that); with `-tshb` each step's `.tshb` is that same fit (`NOSPHERA2_XCW_TSHB_FIT` fits the density anew, `NOSPHERA2_XCW_TSHB_TABLE` writes the `.tscb` beside it); with `-multipole_moments` its atomic moments are restrained to the grid partition of that scheme (`hirshfeld`, `tfvc`, `mbis`, `embis`, exact derivative at fixed shares), to Mulliken charges (linear in D, exact) or to fixed Nuclear / Sanderson charges. `-tfvc`, `-mbis` and `-embis` work on the `grid` route too: their shares are refit to XCW's own density (stand-alone `make_chi` / MBIS / EMBIS fits on the XCW grid, MBIS and EMBIS to 1e-6) inside an SCF solve while the density moves by more than 1e-3 (MBIS/EMBIS loose there, 1e-2 of that move), held once it moves less, and between solves of a step until the refit moves F by less than 1e-5 of max \|F\|. |
 | `-xcw_casci <orbitals> <electrons>` | 2 | off | Fit the CI weights of that active space instead of the orbitals (closed-shell RHF only). The RHF at lambda 0 is converged once and its orbitals stay fixed; the CI is DUSK's (`dusk::CIOperator`), and the active space sits above the doubly occupied ones and the internal ones stay doubly occupied. Each lambda of the settings file minimises E + lambda x Criterion over the CI vector (Newton on the unit sphere, from the last step's vector), prints the table row and a line with the four largest determinant weights \|c\|^2 and the active natural occupations, and writes `NA2_<lambda>.*` from the natural orbitals. Not with `-tfvc`, `-mbis`, `-embis` or `gaussian_halt`. Example: `-xcw_casci 2 2`. |
 | `-xcw_excited <root>` | 1 | off | Fit the population p of one excited state (closed-shell RHF only). The RHF at lambda 0 is converged once on DUSK's own J/K builder (the CIS products need non-symmetric exchange, so the device J/K is not used), its CIS (TDA, `dusk::tddft`) root `<root>` (0 the lowest singlet) gives the unrelaxed excited density D_exc, and p in [0, 1] of D(p) = (1 - p) D_0 + p D_exc is fitted to the data by regula falsi on d Criterion / dp; orbitals, both densities and the atoms' shares stay fixed. Prints the root's excitation energy and oscillator strength, then p, E(p) = E_0 + p omega and the fit, and writes `NA2_0000000.*` from the natural orbitals of D(p). The lambdas of the settings file are not used. Not with `-xcw_casci`, `-tfvc`, `-mbis`, `-embis` or `gaussian_halt`. Example: `-xcw_excited 0`. |
-| `-xyz <file>` | 1 | | The grown molecule, for a settings file with `grown`. |
+| `-xyz <file>` | 1 | | The grown molecule, for a settings file with `grown`, in the Cartesian frame of the CIF's cell with the asymmetric unit where the CIF has it. An atom no symmetry operation makes from a CIF atom, or a copy moved by whole cell edges only, stops the run. |
 | `-twin <9 numbers>` | 9 | | Twin laws applied to the reflections, as in [section 2](#2-scattering-factors-and-tsctscb-tables). |
 | `-mem <MB>` | 1 | | When given, caps the (mu nu\|P) that `-xcw_partition ri` holds (beyond it the tensor is contracted directly); without it that is sized from the memory the job can have. Half of it is DUSK's budget for the stored two-electron integrals; beyond it they are recomputed in every build, or streamed from `save_eri`'s file. `SCF.log` starts with a [table of what each way costs](#memory-for-the-two-electron-integrals). |
 | `-acc <0..4>` | 1 | `2` | XCW's integration grid and that of each `.tscb`. |
@@ -725,6 +731,7 @@ unknown keyword stops the run, and so does a file without `basis_set`.
 | `f` \| `f2` | 0 | `f` | Fit against F or F^2. |
 | `weighted` | 0 | off | Fit the 1/\|H\|^2-weighted residual self-energy criterion instead of the classical goodness of fit. |
 | `i_sigma <x>` | 1 | `2` | Only reflections with I/sigma(I) >= x enter the fit and the scale, i.e. F/sigma(F) >= 2x. R1(all) and Crit(all) still use all. |
+| `free_set <percent> [seed]` | 1-2 | off; seed `0` | Keep about that share of the reflections (above 0, at most 50 percent) out of the scale, extinction, weights, fit and A^2, and add the columns `Crit(free)` and `R1(free)` to the lambda table. Symmetry equivalents and Friedel mates always go together; the choice depends only on h k l and the seed, so it stays the same when the hkl file is cut or extended. `Crit(free)` is the mean squared residual over sigma of the free reflections above `i_sigma`, against F or F^2 and with `weighted` as the fit, but always with the sigmas of the hkl file and without subtracting parameters, so it is not directly comparable with `Criterion`. The run ends with the lambda of the lowest `Crit(free)`; the scan is not stopped there, and small differences can be noise: repeat with another seed. The atoms and ADPs come from the CIF, whose refinement normally used all reflections, so the set is free of the wavefunction fit only and `R1(free)` is not a true free R. R1(all), wR2(all) and Crit(all) still include the free set. Not with `-twin`, `-xcw_casci` or `-xcw_excited`. Example: `free_set 10`. |
 | `extinction <model> [iso\|aniso] [fixed] [start]` | 1-9 | | Extinction correction; `<model>` is `shelx` (`zachariasen`), `bc_gaussian` or `bc_lorentzian`. Isotropic, refined and starting at `1e-4` unless told otherwise. With `aniso` the start may be the six tensor values `X11 X22 X33 X12 X13 X23`; one value starts the tensor isotropic. Needs a wavelength. |
 
 **SCF convergence**
@@ -803,7 +810,7 @@ for the sizes of the differences.
 | Flag | Arguments | Default | Meaning |
 | --- | --- | --- | --- |
 | `-cpus <n>` | 1 | all | OpenMP threads. **Does not reach the native NBO/NRT search** — that reads `-nbo_threads` only, and without it takes every core regardless of `-cpus`. |
-| `-mem <MB>` | 1 | `1000.0` | Memory budget (drives the tsc block size). |
+| `-mem <MB>` | 1 | `1000.0` | Memory budget (drives the tsc block size and the slices of a SALTED prediction). |
 | `-no_gpu` | 0 | | Disable every GPU path. |
 | `-gpu_fp64` | 0 | off | Double precision on the GPU throughout. |
 | `-gpu_fp32` | 0 | off | Force single precision. |

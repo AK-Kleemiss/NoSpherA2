@@ -137,6 +137,13 @@ TEST(CliRefusal, MisspelledOptionInAnAnalysisFamilyIsFatal)
 	EXPECT_EXIT(parse({"-topologyy", "x.gbw"}), ::testing::ExitedWithCode(ERROR_CHECK_EXIT_CODE), ".*");
 }
 
+TEST(CliRefusal, NegativePbcSaysWhatIsWrong)
+{
+	//the message goes to std::cout, the death test reads stderr
+	auto to_stderr = [](const std::vector<std::string>& args) { std::cout.rdbuf(std::cerr.rdbuf()); parse(args); };
+	EXPECT_EXIT(to_stderr({ "-pbc", "-1" }), ::testing::ExitedWithCode(ERROR_CHECK_EXIT_CODE), "0 or more, not -1");
+}
+
 //-nbo/-nrt options are read by the -nbo handler from the tokens after its wavefunction, out of
 //sight of the check above; a real fixture, since the run must die on the option before computing.
 //-nbo_native is the old name of -nbo and must reach the same handler

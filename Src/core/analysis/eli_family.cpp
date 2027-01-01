@@ -11,12 +11,14 @@ namespace eli_family
 		const int nmo = wave.get_nmo();
 		//An MO holding more than one electron is spatial whatever its flag: the .wfn/.wfx readers flag
 		//beta where orbital energies stop rising, which splits degenerate restricted pairs
-		bool doubles = false;
-		for (int mo = 0; mo < nmo; mo++) doubles = doubles || wave.get_MO_occ(mo) > 1.0 + 1e-6;
+		//Relaxed natural spin orbitals exceed 1 slightly
+		bool doubles = false, beta = false;
+		for (int mo = 0; mo < nmo; mo++) doubles = doubles || wave.get_MO_occ(mo) > 1.01, beta = beta || wave.get_MO_op(mo) != 0;
+		//delete_unoccupied_MOs may have taken the whole beta set
+		if ((beta || wave.get_is_unrestricted()) && !doubles) return SpinSplit::unrestricted;
 		int singles = 0;
 		for (int mo = 0; mo < nmo; mo++)
 		{
-			if (!doubles && wave.get_MO_op(mo) == 1) return SpinSplit::unrestricted;
 			const double occ = wave.get_MO_occ(mo);
 			if (occ == 1.0) singles++;
 			else if (occ != 0.0 && occ != 2.0) return SpinSplit::halves;

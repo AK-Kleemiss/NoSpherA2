@@ -117,13 +117,30 @@ std::string go_get_string(std::ifstream &file, std::string search, bool rewind)
 		file.clear();
 		file.seekg(0, file.beg);
 	}
-	std::string line;
-	while (line.find(search) == std::string::npos && !file.eof() && getline_universal(file, line))
-		continue;
-	if (file.eof())
-		return "";
-	else
-		return line;
+	//64 kB at a time: a heading the file lacks costs a pass over all of it. buf holds an unfinished line, then the block at pos.
+	//Open the file std::ios::binary: on Windows tellg of a text stream is off in a file with \n line ends
+	std::string buf;
+	while (file)
+	{
+		const auto pos = file.tellg();
+		const size_t kept = buf.size();
+		buf.resize(kept + (1 << 16));
+		file.read(buf.data() + kept, 1 << 16);
+		buf.resize(kept + file.gcount());
+		const size_t hit = buf.find(search), end = hit == std::string::npos ? hit : buf.find('\n', hit);
+		if (end != std::string::npos)
+		{
+			//read up to the line's end again rather than seek there: a text stream drops \r, so its offsets are no byte counts
+			file.clear();
+			file.seekg(pos);
+			std::string skip(end + 1 - kept, '\0');
+			file.read(skip.data(), skip.size());
+			const size_t start = hit == 0 ? 0 : buf.rfind('\n', hit - 1) + 1;
+			return buf.substr(start, end - start - (end > start && buf[end - 1] == '\r'));
+		}
+		buf.erase(0, buf.rfind('\n') + 1);
+	}
+	return "";
 }
 
 std::string shrink_string(std::string &input)

@@ -7,7 +7,9 @@
 #include <gtest/gtest.h>
 
 #include <array>
+#include <cstdio>
 #include <iomanip>
+#include <omp.h>
 #include <set>
 #include <string>
 #include <vector>
@@ -289,6 +291,130 @@ TEST(XcwHaltingReportTests, TooFewStrongReflectionsSkipTheHalting)
 	EXPECT_NE(out.find("Time taken for AO values computation: "), std::string::npos) << out;
 	EXPECT_NE(out.find("Finished XCW fitting procedure."), std::string::npos);
 
+	if (!::testing::Test::HasFailure()) {
+		std::filesystem::remove_all(dir);
+	}
+}
+
+//P2_1 2_1 2_1: every sign change of h k l is a symmetry or Friedel image, so all of them carry one flag, and a
+//shorter list leaves the flags of the reflections it keeps alone
+TEST(XcwFreeSetTests, EquivalentsShareTheFlagWhateverTheList)
+{
+	const cell unit_cell(nos_test_repo_root() / "tests" / "xcw_matrix" / "nh3.cif", std::cout, false, true);
+	ASSERT_EQ(unit_cell.get_num_syms(), 4u);
+	hkl_list all, some;
+	for (int h = -6; h <= 6; h++)
+		for (int k = -6; k <= 6; k++)
+			for (int l = -6; l <= 6; l++) {
+				if (h == 0 && k == 0 && l == 0) continue;
+				all.insert(i3{ h, k, l });
+				if ((h + 2 * k + 3 * l) % 2 == 0) some.insert(i3{ h, k, l });
+			}
+	const ivec free = free_reflections(all, unit_cell, 20.0, 0), free_some = free_reflections(some, unit_cell, 20.0, 0);
+	std::map<i3, int> flag;
+	int r = 0, n_group = 0, n_free = 0;
+	for (const i3& h : all) flag[h] = free[r++];
+	for (const auto& [h, f] : flag) {
+		EXPECT_EQ(f, flag.at({ std::abs(h[0]), std::abs(h[1]), std::abs(h[2]) })) << h[0] << " " << h[1] << " " << h[2];
+		if (h[0] < 0 || h[1] < 0 || h[2] < 0) continue;
+		n_group++;
+		n_free += f;
+	}
+	EXPECT_EQ(n_group, 342);
+	//20 % of 342 groups is 68, its binomial standard deviation 7.4
+	EXPECT_NEAR(n_free, 68, 30);
+	r = 0;
+	for (const i3& h : some) EXPECT_EQ(free_some[r++], flag.at(h));
+	EXPECT_NE(free, free_reflections(all, unit_cell, 20.0, 1));
+}
+
+//The free intensities doubled: nothing the fit uses may see them, so energy, criterion, GooF, R1, wR2, A^2 and the
+//digits of the log stay, under a scheme that refits its weights, robust weights and refined extinction; Crit(free) moves
+TEST(XcwFreeSetTests, TheFitDoesNotSeeTheFreeIntensities)
+{
+	const auto matrix = nos_test_repo_root() / "tests" / "xcw_matrix";
+	const auto dir = scratch_dir();
+	hkl_list hkl;
+	std::vector<std::string> lines;
+	{
+		std::ifstream in(matrix / "nh3.hkl");
+		for (std::string line; std::getline(in, line);) {
+			if (!line.empty() && line.back() == '\r') line.pop_back();
+			if (line.size() < 28) continue;
+			lines.push_back(line);
+			hkl.insert(i3{ std::stoi(line.substr(0, 4)), std::stoi(line.substr(4, 4)), std::stoi(line.substr(8, 4)) });
+		}
+	}
+	ASSERT_EQ(hkl.size(), 364u);
+	const ivec free = free_reflections(hkl, cell(matrix / "nh3.cif", std::cout, false, true), 20.0, 0);
+	const int threads = omp_get_max_threads();
+	omp_set_num_threads(1);
+	std::string out[2], log[2];
+	for (int run = 0; run < 2; run++) {
+		{
+			std::ofstream o(dir / "subset.hkl");
+			for (const std::string& line : lines) {
+				const i3 h = { std::stoi(line.substr(0, 4)), std::stoi(line.substr(4, 4)), std::stoi(line.substr(8, 4)) };
+				char I[16];
+				std::snprintf(I, sizeof(I), "%8.2f", 2.0 * std::stod(line.substr(12, 8)));
+				o << (run == 1 && free[std::distance(hkl.begin(), hkl.find(h))] ? line.substr(0, 12) + I + line.substr(20) : line) << "\n";
+			}
+		}
+		options opt = make_options(dir, "normal normal_conv params 22 basis_set sto-3g F charge 0 mult 1 rhf start 0 step_size 0.01 end 0.02 "
+			"weight robust shelx_opt 0.1 0 6 extinction shelx gaussian_halt free_set 20");
+		opt.cif = matrix / "nh3.cif";
+		out[run] = run_xcw(dir, opt);
+		log[run] = read_file(dir / "SCF.log");
+	}
+	omp_set_num_threads(threads);
+	EXPECT_NE(out[0].find("\tA^2 (halt)\tCrit(free)\tR1(free)\n"), std::string::npos) << out[0];
+	EXPECT_EQ(count_of(out[0], "XCW free set: lowest Crit(free) "), 1) << out[0];
+	double lowest = 1e9;
+	std::string at;
+	int n_rows = 0;
+	for (const std::string lambda : { "0.00000", "0.01000", "0.02000", "0.03000", "0.04000", "0.05000" }) {
+		const std::vector<std::string> a = table_row(out[0], lambda), b = table_row(out[1], lambda);
+		ASSERT_EQ(a.size(), b.size());
+		if (a.empty()) continue;
+		n_rows++;
+		ASSERT_EQ(a.size(), 14u) << out[0];
+		//without Crit(all), R1(all) and wR2(all), which hold the free set
+		for (const int i : { 1, 2, 3, 4, 5, 6, 9, 11 }) EXPECT_EQ(a[i], b[i]) << "lambda " << lambda << " column " << i;
+		EXPECT_NE(a[12], b[12]);
+		EXPECT_NE(a[13], b[13]);
+		if (std::stod(a[12]) < lowest) lowest = std::stod(a[12]), at = lambda;
+	}
+	EXPECT_GE(n_rows, 3) << out[0];
+	EXPECT_NE(out[0].find("XCW free set: lowest Crit(free) "), std::string::npos);
+	const std::string best = out[0].substr(out[0].find("XCW free set: lowest Crit(free) "), 60);
+	EXPECT_NE(best.find(" at lambda " + at), std::string::npos) << best;
+	//criterion, GooF, energy and target to 12 digits, and the refit weights
+	for (const std::string key : { " to all digits: ", "XCW weight: " }) {
+		std::string kept[2];
+		for (int run = 0; run < 2; run++) {
+			std::istringstream s(log[run]);
+			for (std::string line; std::getline(s, line);)
+				if (line.find(key) != std::string::npos) kept[run] += line + "\n";
+		}
+		EXPECT_FALSE(kept[0].empty()) << key;
+		EXPECT_EQ(kept[0], kept[1]);
+	}
+	if (!::testing::Test::HasFailure()) {
+		std::filesystem::remove_all(dir);
+	}
+}
+
+//Twin mates share their intensity, which the groups do not know
+TEST(XcwFreeSetTests, TwinDataIsRefused)
+{
+	const auto matrix = nos_test_repo_root() / "tests" / "xcw_matrix";
+	const auto dir = scratch_dir();
+	options opt = make_options(dir, "normal params 22 basis_set sto-3g end 0 free_set 20");
+	opt.cif = matrix / "nh3.cif";
+	opt.hkl = matrix / "nh3.hkl";
+	opt.twin_law = { { -1, 0, 0, 0, -1, 0, 0, 0, 1 } };
+	opt.loadXCWsettings();
+	EXPECT_EXIT({ std::cout.rdbuf(std::cerr.rdbuf()); structure_factors SF(opt); }, ::testing::ExitedWithCode(ERROR_CHECK_EXIT_CODE), "free_set does not know twin laws");
 	if (!::testing::Test::HasFailure()) {
 		std::filesystem::remove_all(dir);
 	}

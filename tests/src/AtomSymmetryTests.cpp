@@ -528,6 +528,16 @@ namespace NoSpherA2UnitTests
 		EXPECT_NEAR(op.trans[2], 1.0 / 3.0, 1e-12);
 	}
 
+	// Rounded decimals are the thirds they stand for, else the R centring does not close; an eighth is not a rounded twelfth
+	TEST(ParseSymopTest, RoundedDecimalsAreTwelfths)
+	{
+		const parsed_symop op = parse("x+0.6667,y+0.333,z-0.1667");
+		EXPECT_NEAR(op.trans[0], 2.0 / 3.0, 1e-12);
+		EXPECT_NEAR(op.trans[1], 1.0 / 3.0, 1e-12);
+		EXPECT_NEAR(op.trans[2], -1.0 / 6.0, 1e-12);
+		EXPECT_DOUBLE_EQ(parse("x+0.125,y,z").trans[0], 0.125);
+	}
+
 	TEST(ParseSymopTest, Inversion)
 	{
 		const parsed_symop op = parse("-x,-y,-z");

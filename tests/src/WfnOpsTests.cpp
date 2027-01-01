@@ -249,10 +249,10 @@ namespace
 			grad2 += g * g;
 		}
 		const double tau = tau_fd(w, probe, 1e-4);
-		//ELF = 1 / (1 + (D / D_h)^2) with D = tau/2 - |grad rho|^2 / (8 rho) and the spin-resolved uniform-gas
-		//D_h = 2^(2/3) c_F rho^(5/3), c_F = (3/10) (3 pi^2)^(2/3); the prefactor is written out so a wrong constant fails
+		//ELF = 1 / (1 + (D / D_h)^2) with D = tau/2 - |grad rho|^2 / (8 rho) and the closed-shell uniform-gas
+		//D_h = c_F rho^(5/3), c_F = (3/10) (3 pi^2)^(2/3); the prefactor is written out so a wrong constant fails
 		const double c_f = 0.3 * std::pow(3 * constants::PI * constants::PI, 2.0 / 3.0);
-		const double elf_ref = 1 / (1 + std::pow((0.5 * tau - 0.125 * grad2 / rho) / (std::cbrt(4.0) * c_f * std::pow(rho, 5.0 / 3.0)), 2));
+		const double elf_ref = 1 / (1 + std::pow((0.5 * tau - 0.125 * grad2 / rho) / (c_f * std::pow(rho, 5.0 / 3.0)), 2));
 		const double eli_ref = 0.5 * rho * std::pow(48 / (rho * tau - 0.25 * grad2), 3.0 / 8.0);
 		EXPECT_NEAR(elf, elf_ref, 1e-4 * (1 + elf_ref));
 		EXPECT_NEAR(eli, eli_ref, 1e-4 * (1 + eli_ref));

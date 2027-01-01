@@ -439,6 +439,9 @@ TEST(BasisConstantsLibraryTests, SharedExponentsKeepEveryContraction)
 	}
 }
 
+//shells per angular momentum as the Basis Set Exchange has them: combined s/p shells and general contractions had kept
+//only their first column of coefficients
+
 //STO-3G hydrogen and carbon as stored: exponents, contraction coefficients, 0-based l and shells
 TEST(BasisConstantsLibraryTests, Sto3gPrimitivesAndElementRange)
 {

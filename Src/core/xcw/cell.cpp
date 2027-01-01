@@ -5,6 +5,9 @@
 #include "nos_math.h"
 
 namespace {
+	// Image of a special position on itself, in fractions: with coordinates rounded to 3 decimals (R - 1) dx is up to 3 * 0.0005 off
+	constexpr double special_position_tol = 2e-3;
+
 	/**
 	 * @brief Evaluates the numerical factor of a single term of a symmetry operation.
 	 *
@@ -110,6 +113,10 @@ void cell::parse_symop(const std::string& operation,
 				"The rotation coefficient " + std::to_string(coefficient) + " is not an integer" + where, file);
 			rot[comp][axis] += rounded;
 		}
+		// Decimals such as 0.6667 close the group only as the n/12 they stand for
+		const double twelfths = std::round(translation[comp] * 12.0) / 12.0;
+		if (std::abs(translation[comp] - twelfths) < 1e-3)
+			translation[comp] = twelfths;
 	}
 }
 
@@ -223,12 +230,13 @@ void cell::convert_to_fracs(std::vector<asym_atom>& atoms, const std::string inp
 	}
 }
 
-void cell::grow_asym_atoms(std::vector<asym_atom>& asym_atoms, std::vector<asym_atom>& xyz_atoms) {
+int cell::grow_asym_atoms(std::vector<asym_atom>& asym_atoms, std::vector<asym_atom>& xyz_atoms) {
 	// Add fractional coordinates to the atoms from the xyz file since these are way easier to compare
 	convert_to_fracs(xyz_atoms, "bohr");
 	/* Find out which atoms are already present in the asym_atoms vector and which are not
 	This only handles the growing of the asym_atoms vector, symmetry equivalency is checked later on to link the asymetric unit atoms with the grown ones
 	Important: Label is a dummy and should not be used before being properly set (hopefully I will remember to set it later on ^^)*/
+	int in_other_cell = 0;
 	for (asym_atom& xyz_atom : xyz_atoms) {
 		bool found = false;
 		const vec xyz_pos = { xyz_atom.frac_pos[0], xyz_atom.frac_pos[1], xyz_atom.frac_pos[2] };
@@ -236,6 +244,7 @@ void cell::grow_asym_atoms(std::vector<asym_atom>& asym_atoms, std::vector<asym_
 			const vec asym_unit_pos = { asym_atom.frac_pos[0], asym_atom.frac_pos[1], asym_atom.frac_pos[2] };
 			if (check_special(xyz_pos, asym_unit_pos, 1e-2)) {
 				found = true;
+				in_other_cell += std::abs(xyz_pos[0] - asym_unit_pos[0]) > 0.5 || std::abs(xyz_pos[1] - asym_unit_pos[1]) > 0.5 || std::abs(xyz_pos[2] - asym_unit_pos[2]) > 0.5;
 				break;
 			}
 		}
@@ -244,6 +253,7 @@ void cell::grow_asym_atoms(std::vector<asym_atom>& asym_atoms, std::vector<asym_
 			asym_atoms.push_back(xyz_atom);
 		}
 	}
+	return in_other_cell;
 }
 
 void cell::resolve_internal_symmetry(std::vector<asym_atom>& asym_atoms) {
@@ -280,6 +290,9 @@ void cell::resolve_internal_symmetry(std::vector<asym_atom>& asym_atoms) {
 				}
 			}
 		}
+		err_checkf(grown_atom.grown_from >= 0, "No symmetry operation maps an atom of the CIF onto the " + std::string(constants::atnr2letter(grown_atom.type)) + " of the xyz file at fractional " +
+			std::to_string(grown_pos[0]) + " " + std::to_string(grown_pos[1]) + " " + std::to_string(grown_pos[2]) +
+			": the xyz has to be in the Cartesian frame of the CIF's cell and hold only symmetry images of its atoms", std::cout);
 	}
 }
 
@@ -318,7 +331,7 @@ void cell::asym_unit_cryst_mult(std::vector<asym_atom>& asym_atoms) {
 				continue;
 			}
 			vec symmetry_pos = apply_symmetry(originial_pos, sym_op);
-			if (check_special(originial_pos, symmetry_pos, 1e-4)) {
+			if (check_special(originial_pos, symmetry_pos, special_position_tol)) {
 				counter++;
 			}
 		}
@@ -388,13 +401,16 @@ namespace {
 ivec cell::choose_kept_operations(const std::vector<asym_atom>& asym_atoms) {
 	const int num_sym_ops = static_cast<int>(sym[0][0].size());
 	int identity = 0;
-	while (!check_identity(identity)) identity++;
+	while (identity < num_sym_ops && !check_identity(identity)) identity++;
+	bool closed = identity < num_sym_ops;
 	ivec2 product(num_sym_ops, ivec(num_sym_ops));
 	for (int first = 0; first < num_sym_ops; first++) {
 		for (int second = 0; second < num_sym_ops; second++) {
 			product[first][second] = equal_to_concatenation(first, second);
+			closed = closed && product[first][second] >= 0;
 		}
 	}
+	err_checkf(closed, "The symmetry operations of the CIF do not form a group: x,y,z or another operation is missing, or a translation is not exact enough", std::cout);
 	// Operations with equal or opposite rotations share one k-point after inversion screening: one class, the cost is the number of classes
 	ivec rotation_class(num_sym_ops, -1);
 	int num_classes = 0;

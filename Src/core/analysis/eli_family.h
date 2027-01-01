@@ -29,7 +29,7 @@ namespace eli_family
 	SpinSplit spin_split(const WFN& wave);
 	inline void mo_spin_occupations(const double occ, const int op, const SpinSplit how, double n[2])
 	{
-		if (how == SpinSplit::unrestricted) { n[0] = op == 1 ? 0.0 : occ; n[1] = op == 1 ? occ : 0.0; }
+		if (how == SpinSplit::unrestricted) { n[0] = op ? 0.0 : occ; n[1] = op ? occ : 0.0; }
 		else if (how == SpinSplit::restricted_open) { n[0] = std::min(occ, 1.0); n[1] = occ - n[0]; }
 		else n[0] = n[1] = 0.5 * occ;
 	}
@@ -83,6 +83,20 @@ namespace eli_family
 	inline double eli_q(const double rho, const double g)
 	{
 		return rho > 0.0 && g > 0.0 ? g / (12.0 * std::pow(rho, 8.0 / 3.0)) : 0.0;
+	}
+
+	//ELF over both spins: 1 / (1 + chi^2), chi = (D_a + D_b) / (D0_a + D0_b) with D_s = g^s / (2 rho_s) and
+	//D0_s = 3/10 (6 pi^2)^(2/3) rho_s^(5/3).  Equal spins give D / (3/10 (3 pi^2)^(2/3) rho^(5/3)), one spin alone
+	//0.2194 D_s / rho_s^(5/3)
+	inline double elf(const SpinFields& f)
+	{
+		double D = 0.0, D0 = 0.0;
+		for (int s = 0; s < 2; s++)
+			if (f.rho[s] > 0.0) {
+				D += 0.5 * g_same_spin(f, s) / f.rho[s];
+				D0 += 0.3 * std::pow(6.0 * constants::PI2, constants::c_23) * std::pow(f.rho[s], constants::c_53);
+			}
+		return D0 > 0.0 ? 1.0 / (1.0 + std::pow(D / D0, 2)) : 0.0;
 	}
 
 	//rho^(t)/rho in Y_D^(t) = rho^(t) (12/g^(t))^(3/8), [III] Eq. 52.  DGrid's 1 - N_beta / (2(N-1)), not

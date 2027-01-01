@@ -52,6 +52,8 @@ struct scatter_data {
 	vec F_calc2;
 	double scale;
 	ivec hkl_mask;
+	// `free_set`: 0 for a reflection of the working set, 1 for a free one, 2 for a free one above the I/sigma cutoff
+	ivec hkl_free;
 	hkl_list hkl;
 	// hkl plus the twin images R h (-twin): the reflections the written table covers; the fit stays on hkl
 	hkl_list hkl_table;

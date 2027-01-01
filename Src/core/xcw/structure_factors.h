@@ -34,6 +34,9 @@ public:
 		// wR2 = sqrt(Sum w (Fo^2 - Fc^2)^2 / Sum w Fo^4) with the crystallographic weight, fit set and all
 		double wR2;
 		double wR2_all;
+		// The free set's, see calc_free_criteria
+		double criterion_free;
+		double R1_free;
 		int refine_against; // 1 for F and 2 for F^2
 		int goof_type; // 1 for traditional GooF and 2 for Coulomb weighted GooF
 	};
@@ -44,6 +47,7 @@ public:
 		int nr;
 		int nr_enlarged;
 		int nr_fit;
+		int nr_free;
 		int nmo;
 		int n_params;
 		double wavelength;
@@ -371,6 +375,9 @@ public:
 	// 1/|H|^2 weighting (XCW_plan.md sec. 6.2, residual self-energy
 	// criterion) instead of the traditional unweighted sums.
 	void calc_criteria();
+	// The mean z^2 of the free reflections above the I/sigma cutoff in the metric of the criterion, and their R1. Always with
+	// the read sigmas: the weights of a scheme move with lambda, and SHELX's hold the free Fo^2 itself
+	void calc_free_criteria();
 	// The criterion GooF^2 against F or F^2 (XWR_type x refine_against), over the fit set or over all
 	double criterion(bool all) const;
 
@@ -380,6 +387,9 @@ public:
 	// closing class
 };
 
+// 1 for the reflections of the free set, 0 for the others, in hkl's order: a reflection, its images under the cell's
+// operations and their Friedel mates share one hash of (h k l, seed), so they go together whatever else the list holds
+ivec free_reflections(const hkl_list& hkl, const cell& unit_cell, double percent, int seed);
 // SHELXL's weight on Fo^2 as cctbx's mainstream/new_shelx_weighting computes it, with Fc^2 unscaled and
 // K the scale on it (Fo^2 ~ K Fc^2): P = (max(Fo^2, 0) + 2 K Fc^2)/3, w = 1/(sigma^2 + (a P)^2 + b K P)
 double shelx_weight(double fo_sq, double sigma, double fc_sq, double K, double a, double b);

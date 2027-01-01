@@ -448,7 +448,7 @@ public:
 	int get_nr() const { return nr; };
 	void set_label(const std::string& l) { label = l; };
 	void set_nr(const int& n) { nr = n; };
-	void clear_basis_set() { basis_set.clear(); };
+	void clear_basis_set() { basis_set.clear(); shellcount.clear(); };
 	void set_basis_set(std::vector<basis_set_entry> new_basis) { basis_set = new_basis; };
 	unsigned int get_basis_set_size() const { return (unsigned int)basis_set.size(); };
 	double get_basis_set_exponent(const int& _nr) const { return basis_set[_nr].get_exponent(); };

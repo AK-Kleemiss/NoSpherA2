@@ -353,7 +353,7 @@ namespace
 	}
 
 	//a synthetic pTB file: one H, one basis function, two MOs. H has one electron and no pTB core, so the
-	//reader makes it a doublet with the second MO beta, primitive coefficients are momat * contr, the
+	//reader makes it a doublet with both MOs in the one spatial set, primitive coefficients are momat * contr, the
 	//packed density record unpacks symmetric, and debug writes the log and a wfn copy into the cwd
 	TEST(WfnCoverageIoTests, PtbSyntheticOpenShellWithDensityMatrix)
 	{
@@ -389,9 +389,9 @@ namespace
 		EXPECT_DOUBLE_EQ(w.get_MO_energy(0), -0.5);
 		EXPECT_DOUBLE_EQ(w.get_MO_energy(1), 0.25);
 		EXPECT_EQ(w.get_MO(0).get_op(), 0);
-		EXPECT_EQ(w.get_MO(1).get_op(), 1);
-		EXPECT_TRUE(w.get_is_unrestricted());
-		EXPECT_EQ(w.get_MO_op_count(1), 1);
+		EXPECT_EQ(w.get_MO(1).get_op(), 0);
+		EXPECT_FALSE(w.get_is_unrestricted());
+		EXPECT_EQ(w.get_MO_op_count(1), 0);
 		EXPECT_NEAR(w.compute_dens(d3{ 0.1, -0.2, 0.3 }), 1.0, 1e-12);
 		EXPECT_NEAR(w.compute_dens(d3{ 1.1, -0.2, 0.3 }), std::exp(-2.0), 1e-12);
 		const dMatrix2 dm = w.get_dm();
@@ -455,6 +455,7 @@ namespace
 		EXPECT_TRUE(w.get_has_ECPs());
 		EXPECT_EQ(w.get_ECP_mode(), 3);
 		EXPECT_EQ(w.get_nr_ECP_electrons(), 46u);
+		EXPECT_FALSE(w.get_is_unrestricted()) << "68 doubly occupied orbitals and empty ones";
 		EXPECT_EQ(w.get_nr_electrons() - w.get_nr_ECP_electrons(), 136u);
 		WFN h(root / "ptb_H_file" / "wfn.xtb", false);
 		EXPECT_FALSE(h.get_has_ECPs());

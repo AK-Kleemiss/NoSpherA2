@@ -34,7 +34,7 @@ void run_scf_for_analysis(options& opt, const char* flag, std::ostream& log)
 //A copy of the wavefunction under analysis, for a stage to modify: -occ's, else the file's
 static WFN analysis_wfn(const options& opt)
 {
-	WFN w = opt.scf ? WFN(*opt.scf) : WFN(opt.wfn);
+	WFN w = opt.scf ? WFN(*opt.scf) : WFN(opt.wfn, opt.charge, opt.mult);
 	if (opt.ECP) w.set_has_ECPs(true, true, opt.ECP_mode);
 	return w;
 }
@@ -163,6 +163,7 @@ static int run_partition(options& opt, const char*, std::ostream&)
 {
 	using namespace std;
 	err_checkf(opt.partition_type != PartitionType::RI, "-partition takes a grid partition: -Becke, -TFVC, -mbis, -embis or the Hirshfeld default", cout);
+	err_checkf(opt.pbc == 0, "-partition divides the isolated molecule: remove -pbc", cout);
 	WFN w = analysis_wfn(opt);
 	w.delete_unoccupied_MOs();
 	GridConfiguration config;

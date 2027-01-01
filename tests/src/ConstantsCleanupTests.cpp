@@ -44,6 +44,15 @@ TEST(ConstantsCleanupTests, DensityAccuracyIsMastersValue)
 	EXPECT_EQ(std::bit_cast<uint64_t>(acc), std::bit_cast<uint64_t>(5.0e-5));
 }
 
+//plane waves doubly filled up to k_F: rho = k_F^3 / (3 pi^2), tau = 3/5 k_F^2 rho, no gradient, and ELF is 1/2 by definition
+TEST(ConstantsCleanupTests, ElfOfTheUniformGasIsOneHalf)
+{
+	for (const double kf : { 0.3, 1.0, 4.0 }) {
+		const double rho = kf * kf * kf / (3 * constants::PI * constants::PI), tau = 0.6 * kf * kf * rho;
+		EXPECT_NEAR(1 / (1 + std::pow(constants::ctelf * std::pow(rho, constants::c_m53) * 0.5 * tau, 2)), 0.5, 1e-13) << kf;
+	}
+}
+
 //sum_m Y_lm^2 = (2l+1)/(4 pi) bounds every |Y_lm| on the unit sphere, so the stored maxima may not undercut a sampled value
 TEST(ConstantsCleanupTests, SphericalHarmonicMaxBoundsEveryValue)
 {
