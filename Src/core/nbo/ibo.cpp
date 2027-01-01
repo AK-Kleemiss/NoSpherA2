@@ -37,7 +37,7 @@ namespace
 	}
 
 	//Orthogonal rotation of the occupied MOs whose first ncore columns span the atoms' cores: the eigenvectors of B^T Q B with
-	//the largest eigenvalues, Q the projector on each atom's core IAOs, those of lowest mean orbital energy
+	//the largest eigenvalues, Q the projector on each atom's core IAOs, the filled ones of lowest mean orbital energy
 	dMatrix2 core_first(const WFN &wavy, const IAOBasis &b, int &ncore)
 	{
 		const int nocc = ncols(b.B), n2 = nrows(b.B);
@@ -48,7 +48,7 @@ namespace
 				e[mu] += b.B(mu, k) * b.B(mu, k) * wavy.get_MO_energy(b.mos[k]);
 				q += b.B(mu, k) * b.B(mu, k);
 			}
-			e[mu] /= q;
+			e[mu] = q > 0.5 ? e[mu] / q : 1e9;
 		}
 		ivec core;
 		for (int a = 0; a < wavy.get_ncen(); a++) {
