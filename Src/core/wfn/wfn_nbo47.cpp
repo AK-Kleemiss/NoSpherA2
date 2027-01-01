@@ -551,7 +551,7 @@ bool WFN::write_nbo(const std::filesystem::path &fileName, const bool &debug, st
 	};
 
 	auto format_precise_value = [](const double value) {
-		if (value == 0.0)
+		if (std::abs(value) < 1e-99) //pow(10, exponent) underflows for a denormal one
 			return string("  0.000000000000E+00");
 
 		const double abs_value = std::abs(value);
