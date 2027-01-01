@@ -27,6 +27,10 @@ namespace citations
 			{Method::QTAIM, "QTAIM", "Bader, Atoms in Molecules: A Quantum Theory, Oxford University Press (1990)", "10.1093/oso/9780198551683.001.0001"},
 			{Method::QTAIM, "QTAIM", "Bader, Chem. Rev. 91 (1991) 893", "10.1021/cr00005a013"},
 			{Method::LIDI, "LI/DI", "Fradera, Austen & Bader, J. Phys. Chem. A 103 (1999) 304", "10.1021/jp983362q"},
+			{Method::EFG, "EFG", "Stone, At. Data Nucl. Data Tables 111-112 (2016) 1", "10.1016/j.adt.2015.12.002"},
+			{Method::Aromaticity, "PDI", "Poater, Fradera, Duran & Sola, Chem. Eur. J. 9 (2003) 400", "10.1002/chem.200390041"},
+			{Method::Aromaticity, "FLU", "Matito, Duran & Sola, J. Chem. Phys. 122 (2005) 014109", "10.1063/1.1824895"},
+			{Method::Aromaticity, "HOMA", "Krygowski, J. Chem. Inf. Comput. Sci. 33 (1993) 70", "10.1021/ci00011a011"},
 			{Method::ELF, "ELF", "Becke & Edgecombe, J. Chem. Phys. 92 (1990) 5397", "10.1063/1.458517"},
 			{Method::ELID, "ELI-D", "Kohout, Pernal, Wagner & Grin, Theor. Chem. Acc. 112 (2004) 453", "10.1007/s00214-004-0615-y"},
 			{Method::ELIFamily, "ELI family", "Kohout, Wagner & Grin, Theor. Chem. Acc. 119 (2008) 413", "10.1007/s00214-007-0396-1"},
@@ -52,6 +56,7 @@ namespace citations
 			{Method::Fukui, "Fukui", "Parr & Yang, J. Am. Chem. Soc. 106 (1984) 4049", "10.1021/ja00326a036"},
 			{Method::Fukui, "Fukui", "Morell, Grand & Toro-Labbe, J. Phys. Chem. A 109 (2005) 205", "10.1021/jp046577a"},
 			{Method::GordonKim, "Gordon-Kim", "Gordon & Kim, J. Chem. Phys. 56 (1972) 3122", "10.1063/1.1677649"},
+			{Method::NOCV, "ETS-NOCV", "Mitoraj, Michalak & Ziegler, J. Chem. Theory Comput. 5 (2009) 962", "10.1021/ct800503d"},
 			{Method::PDA, "PDA", "Heuer, Reuter & Luechow, Molecules 26 (2021) 911", "10.3390/molecules26040911"},
 			{Method::EQC, "EQC", "Rahm & Hoffmann, J. Am. Chem. Soc. 137 (2015) 10282", "10.1021/jacs.5b05600"},
 			{Method::EQC, "EQC", "Rahm & Hoffmann, J. Am. Chem. Soc. 138 (2016) 3731", "10.1021/jacs.5b12434"},
@@ -60,6 +65,10 @@ namespace citations
 			{Method::COBI, "COBI", "Mueller, Ertural, Hempelmann & Dronskowski, J. Phys. Chem. C 125 (2021) 7959", "10.1021/acs.jpcc.1c00718"},
 			{Method::COBI, "COBI", "Hempelmann, Mueller, Ertural & Dronskowski, Angew. Chem. Int. Ed. 61 (2022) e202115778", "10.1002/anie.202115778"},
 			{Method::COHP, "COHP", "Dronskowski & Bloechl, J. Phys. Chem. 97 (1993) 8617", "10.1021/j100135a014"},
+			{Method::PIO, "PIO", "Zhang, Sheong & Lin, Chem. Eur. J. 24 (2018) 9639", "10.1002/chem.201801220"},
+			{Method::IGMH, "IGMH", "Lu & Chen, J. Comput. Chem. 43 (2022) 539", "10.1002/jcc.26812"},
+			{Method::Compliance, "Compliance", "Brandhorst & Grunenberg, Chem. Soc. Rev. 37 (2008) 1558", "10.1039/b717781j"},
+			{Method::Compliance, "Compliance", "Brandhorst & Grunenberg, J. Chem. Phys. 132 (2010) 184101", "10.1063/1.3413528"},
 		};
 		return refs;
 	}

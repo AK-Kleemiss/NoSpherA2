@@ -1,5 +1,7 @@
 # Unit Test Status
 
+**2027-01-01 (DFT frequencies):** `OccTaskTests.AnalyticDftFrequencyOfBromineIsTheDifferences` is new: the analytic PBE/def2-TZVP Hessian of Br2 gave 794i cm^-1 because DUSK keeps the DFT grid fixed; with H_AA from the translation sum rule it gives the 333 cm^-1 of differences of gradients.
+
 **2027-01-01 (molden files with ECPs):** `OccAnalysisTests.MoldenOfAnAnionStatesTheEcpCore` (iodide from `-dusk`) and `WfnReadIoTests.PyscfMoldenOfAChargedEcpMolecule` (IO- written by PySCF, density against PySCF) are new.
 
 **2027-01-01 (weighted IAO charge):** `-ibo` and `-cobi` print a second charge in which the d and f shells of the IAOs count by their occupation. `OccAnalysisTests.WeightedIaoChargesOfD0MetalsAndLanthanides` is new (ScF3, LaF3 and GdF3 against an independent NumPy implementation; water has the same charge in both columns) and `cobi.good` has the new column. Mean deviation for 67 compounds of Sc, Y, La, Ce, Eu, Gd, Yb, Lu, Ti, Zr and Hf: 0.14 e to the NPA and 0.19 e to QTAIM, for the IAO charge 0.50 and 0.71 e.
@@ -14,11 +16,24 @@
 
 **2027-01-01 (-dusk):** `-dusk` is the name of the option in help and wiki, `-occ` stays as the same option. `ConvenienceCoverageOptionTests.AnomDispOccAndSimpleFlags` parses both, and one `OccAnalysisTests` run uses `-dusk` behind `-fba`.
 
+**2027-01-01 (IGMH):** `IgmhTests.AcetyleneIsPyscfs` is new: the pair indices of acetylene (B3LYP/def2-SVP) against an independent PySCF evaluation, and the convergence of the grid. Multiwfn's manual has C-C 1.274, C-H 0.468 (6-31G**); NoSpherA2 1.267 and 0.483 (def2-SVP).
+
+**2027-01-01 (ETS-NOCV):** `NocvTests` (3) and `OccAnalysisTests.EqcAndNocvOfTheScfInMemory` are new: a two-orbital bond in closed form, idempotency, the coupling of fragment spins, and Li(NH3)+ through `-occ -eqc`, where the pairs add up to the orbital energy. `eqc_ethane`, `eqc_water_fg` and `eqc_ch3f_pbe0` gain the ETS-NOCV block; the other lines are unchanged. Ethane at BP86/def2-TZVP against ORCA 6.1's manual (BP86/TZVP): electrostatic -133.2/-132.1, Pauli 187.2/184.9, orbital -166.9/-164.2, first pair -75.3/-75.8 kcal/mol.
+
+**2027-01-01 (potential, field and field gradient):** `OccAnalysisTests.PotentialFieldAndFieldGradientArePyscfs` is new: V, the field and the field gradient at the nuclei of an asymmetric water molecule in def2-TZVP and at a point outside agree with PySCF to 2e-5. The seven goldens with a list of critical points (`ELI_contributions_epoxide`, `ELI_contributions_epoxide_orca7`, `ELI_NH3Li`, `ELI_NH3Li_RI`, `QTAIM_NH3Li`, `ELI_UH6`, `ELI_HgH2_ECP`) gain the table; no other line changed.
+
+**2027-01-01 (-pio):** `PioTests` (2) and `TomlIntegrationTests.PIO_epoxide` are new: a density block with known singular vectors, the sum of the pairs against the Wiberg NAO indices across three cuts of epoxide, and the table of its oxygen atom.
+
+**2027-01-01 (relaxed force constants):** `ForceConstantTests` (2) is new: model Hessians of a bent and a linear triatomic give back the inverse of their internal force field, and the hydrogen bond of the water dimer is listed once. `OccTaskTests` checks that `opt+freq` prints the table without the gradient warning. By hand: N2 and CO2 agree with the constants from their frequencies to 1e-3.
+
+**2027-01-01 (aromaticity of rings):** `RingTests` (3) is new: the shortest cycles of naphthalene, azulene, cubane, a tree and a 12-ring, the ligand ring under a metal, and PDI, FLU and HOMA of a hexagon with known delocalization indices. `ELI_contributions_epoxide` and `ELI_contributions_epoxide_orca7` gain the ring table (one three-membered ring); every other line is unchanged. Benzene at PBE0/def2-TZVP: PDI 0.105, FLU 0.000, HOMA 1.000, ICOBI(6) 0.050.
+
+**2027-01-01 (NRT bond order ranges in parallel):** `NboNativeTests.BondOrderRangesDoNotDependOnTheThreads` is new: the allyl radical with 1 and 4 threads gives the same ranges, and every bond order lies in its range. Sucrose, `-fba` at PBE0/def2-SVP on 24 threads: 448 s before, 201 s after, same tables.
+
 **2027-01-01 (IBO cores):** `IboTests.NearlyEmptyShellsAreNoCores` is new: LuF3 with HF and GaF3 with PBE0 (def2-SVP) have three equal metal-fluorine bonds and no delocalised orbital. Before, the nearly empty 6s of Lu (4p of Ga) was taken for a core because of its low mean orbital energy, in place of a function of 5p (3d). Of 435 closed-shell molecules 23 change their IBOs (fluorides, chlorides and hydrides of Al, Ga, In, Tl, La, Ce, K-Cs, Ca-Ba, and SiH2), all to a higher functional.
 
 **2027-01-01 (MINAO of K, Rb, Sr, Cs, Ba, La-Lu):** `OccAnalysisTests.MinaoHasPotassiumAndTheLanthanides` is new: charges and bond orders of KH, LaH3 and LuH3 within 2e-3 of PySCF with the same `minao.csv`. It fails with a BasisSetGenerator that lacks these elements.
 
-**2027-01-01 (NRT bond order ranges in parallel):** `NboNativeTests.BondOrderRangesDoNotDependOnTheThreads` is new: the allyl radical with 1 and 4 threads gives the same ranges, and every bond order lies in its range. Sucrose, `-fba` at PBE0/def2-SVP on 24 threads: 448 s before, 201 s after, same tables.
 
 **2027-01-01 (MINAO of Zn, 4d and 5d metals):** `OccAnalysisTests.MinaoHasTheShellsOfZincZirconiumAndPalladium` is new: charges and bond orders of ZnMe2, ZrH4 and PdH2 within 2e-3 of PySCF with the same `minao.csv`. It fails for all three with BasisSetGenerator e7ae1a0.
 

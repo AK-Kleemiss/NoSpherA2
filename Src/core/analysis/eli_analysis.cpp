@@ -5,6 +5,8 @@
 #include "bondwise_analysis.h"
 #include "properties.h"
 #include "b2c.h"
+#include "rings.h"
+#include "electrostatics.h"
 #include "eli_family.h"
 #include "topology.h"
 #include "gaussian_atom.h"
@@ -841,6 +843,10 @@ void ELI_analysis(const WFN &wavy, options &opt) {
 			}
 		}
 		std::cout << "\n";
+		std::vector<std::pair<d3, std::array<int, 2>>> bonds;
+		for (size_t i = 0; i < density_critical_points.size(); i++)
+			if (bond_paths[i].a >= 0) bonds.push_back({ density_critical_points[i].position, { bond_paths[i].a, bond_paths[i].b } });
+		report_electrostatics(wavy, bonds, std::cout);
 	}
 	}
 	if (!density_critical_points.empty()) {
@@ -968,7 +974,14 @@ void ELI_analysis(const WFN &wavy, options &opt) {
 		if (want_aom) {
 			std::cout.flush();
 			section_log::heading("qtaim", "Localization and delocalization indices");
-			report_delocalization(l_w, ovl, lab, std::cout);
+			const delocalization_result delocalization = report_delocalization(l_w, ovl, lab, std::cout);
+			ivec basin_atom(lab.size(), -1);
+			for (int b = 0; b < static_cast<int>(lab.size()); b++)
+				for (int a = 0; a < l_w.get_ncen(); a++)
+					if (lab[b] == l_w.get_atom_label(a) + std::to_string(a)) basin_atom[b] = a;
+			std::vector<std::array<int, 2>> paths;
+			for (const topology::bond_path &p : bond_paths) paths.push_back({ p.a, p.b });
+			report_rings(wavy, delocalization, basin_atom, paths, std::cout);
 			//-v: the overlap matrices to qtaim.aom, so an exact 2-RDM from outside (a CI vector) can be
 			//contracted on the same basins: nmo nbasins, then MO index + occupation, then one packed triangle per basin
 			if (opt.debug) {

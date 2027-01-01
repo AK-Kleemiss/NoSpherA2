@@ -182,6 +182,7 @@ set_tests_properties(
     TomlIntegrationTests.SF_embis
     TomlIntegrationTests.ELI_contributions_epoxide
     TomlIntegrationTests.COBI_epoxide
+    TomlIntegrationTests.PIO_epoxide
     TomlIntegrationTests.IBO_cube_epoxide
     TomlIntegrationTests.NBO_cube_epoxide
     TscLabelConverterTests.FixtureIdsMapOntoEpoxideLabels

@@ -63,6 +63,18 @@ Density Critical Points (5 found):
     Bond Path :   Hg0-H1   BPL :         2.3464   GPL :         3.1180   BPL-GPL :        -0.7716 bohr   end maxima off nuclei by 0.7716 / 0.0000
    V         :    -1.7929e-01   G         :         0.0918   K         :     8.7438e-02   L         :    -4.4108e-03
 
+Electrostatic potential V, field |E| and, at the nuclei, the largest principal value Vzz of the field gradient (e/bohr^3):
+[ESP] Bonaccorsi, Scrocco & Tomasi, J. Chem. Phys. 52 (1970) 5270, DOI 10.1063/1.1672775
+[EFG] Stone, At. Data Nucl. Data Tables 111-112 (2016) 1, DOI 10.1016/j.adt.2015.12.002
+  nucleus (without its own charge)
+                            V         |E|         Vzz     eta   C_Q / MHz
+  Hg0               -17.08579     0.00000           -       -
+  H1                 -1.10654     0.00883     0.13164   0.000       0.088  2H
+  H2                 -1.10654     0.00883     0.13164   0.000       0.088  2H
+  bond critical point
+  Hg0-H2              0.49375     0.18806
+  Hg0-H1              0.49375     0.18806
+
 Wrote hgh2_ecp.topology.json
 QTAIM attractors from the analytic field: 3 (3 nuclei, 0 non-nuclear)
   ELI-D maxima search on the host: auto, the host field costs 4.39 us a point, below 15

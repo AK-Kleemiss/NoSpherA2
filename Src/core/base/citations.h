@@ -26,6 +26,8 @@ namespace citations
 		Embedding,          //electrostatic and multi-layer embedding for HAR
 		QTAIM,              //critical points and basin integration
 		LIDI,               //localisation and delocalization indices
+		EFG,                //electric field gradients and nuclear quadrupole moments
+		Aromaticity,        //PDI, FLU and HOMA of rings
 		ELF,                //electron localization function
 		ELID,               //ELI-D
 		ELIFamily,          //triplet-coupled ELI-D and ELI-q
@@ -47,10 +49,14 @@ namespace citations
 		Fukui,              //Fukui functions and the dual descriptor
 		GordonKim,          //Gordon-Kim exchange repulsion
 		EQC,                //Rahm-Hoffmann EQC energy decomposition
+		NOCV,               //ETS-NOCV energy decomposition
 		PDA,                //Luechow's probability density analysis
 		IBO,                //intrinsic atomic and bond orbitals
 		COBI,               //crystal orbital bond index
-		COHP                //crystal orbital Hamilton population
+		COHP,               //crystal orbital Hamilton population
+		PIO,                //principal interacting orbitals
+		IGMH,               //independent gradient model on the Hirshfeld partition
+		Compliance          //relaxed force constants
 	};
 
 	struct Reference

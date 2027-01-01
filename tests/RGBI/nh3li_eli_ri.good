@@ -118,6 +118,22 @@ Density Critical Points (9 found):
     Bond Path :   N0-Li4   BPL :         3.6882   GPL :         3.6882   BPL-GPL :         0.0000 bohr
    V         :    -4.0482e-02   G         :         0.0479   K         :    -7.4285e-03   L         :    -5.5339e-02
 
+Electrostatic potential V, field |E| and, at the nuclei, the largest principal value Vzz of the field gradient (e/bohr^3):
+[ESP] Bonaccorsi, Scrocco & Tomasi, J. Chem. Phys. 52 (1970) 5270, DOI 10.1063/1.1672775
+[EFG] Stone, At. Data Nucl. Data Tables 111-112 (2016) 1, DOI 10.1016/j.adt.2015.12.002
+  nucleus (without its own charge)
+                            V         |E|         Vzz     eta   C_Q / MHz
+  N0                -18.34871     0.03131    -0.84362   0.000      -4.052  14N
+  H1                 -0.99964     0.00318     0.33276   0.117       0.224  2H
+  H2                 -0.99963     0.00318     0.33275   0.117       0.224  2H
+  H3                 -0.99963     0.00318     0.33275   0.117       0.224  2H
+  Li4                -5.76603     0.00211    -0.04137   0.000       0.389  7Li
+  bond critical point
+  N0-H1               1.20617     2.52510
+  N0-H2               1.20616     2.52504
+  N0-H3               1.20615     2.52499
+  N0-Li4              0.34965     0.58323
+
 Wrote ../RGBI_groups/nh3li.topology.json
 Assigning basins along the density gradient...
 I found 5 Basins.

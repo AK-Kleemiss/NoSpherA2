@@ -73,6 +73,25 @@ namespace {
 		return indices;
 	}
 
+	//"Fe1,C2-C6,11": 1-based atoms, the element optional and not checked; 0-based in the result
+	ivec parse_atom_labels(const std::string &flag, const std::string &spec)
+	{
+		ivec atoms;
+		for (const std::string &part : split_string<std::string>(spec, ","))
+		{
+			ivec ends;
+			for (const std::string &t : split_string<std::string>(part, "-"))
+			{
+				const size_t p = t.find_first_of("0123456789");
+				err_checkf(p != std::string::npos, flag + ": no atom number in '" + part + "'", std::cout);
+				ends.push_back(std::stoi(t.substr(p)) - 1);
+			}
+			err_checkf(ends.size() == 1 || (ends.size() == 2 && ends[0] <= ends[1]), flag + ": '" + part + "' is no atom and no range", std::cout);
+			for (int a = ends.front(); a <= ends.back(); a++) atoms.push_back(a);
+		}
+		return atoms;
+	}
+
 	void validate_rgbi_group_set(const ivec2 &group_set)
 	{
 		std::map<int, int> assigned_group;
@@ -1433,6 +1452,11 @@ bool options::digest_property_options(const std::string &temp, int &i)
 		eqc_method = arguments[++i];
 	else if (temp == "-eqc_basis")
 		eqc_basis = arguments[++i];
+	else if (temp == "-eqc_nocv_cube")
+	{
+		err_checkf(i + 1 < argc && atoi(arguments[i + 1].c_str()) > 0, "-eqc_nocv_cube needs a number of NOCV pairs", std::cout);
+		eqc_nocv_cube = atoi(arguments[++i].c_str());
+	}
 	else if (temp == "-eqc_cold")
 		eqc_cold = true;
 	else if (temp == "-ewal_sum")
@@ -1757,6 +1781,16 @@ bool options::digest_ri_options(const std::string &temp, int &i)
 			err_checkf(cobi_opt.centres.back().size() > 1, "-cobi_atoms needs two or more atoms per index, e.g. C1,H2,C3", std::cout);
 		}
 		err_checkf(!cobi_opt.centres.empty(), "-cobi_atoms needs atoms, e.g. C1,H2,C3", std::cout);
+	}
+	else if (temp == "-pio" || temp == "-igmh") {
+		flag_wavefunction(i);
+		ivec2 &fragments = temp == "-pio" ? pio_fragments : igmh_fragments;
+		while (i + 1 < argc && arguments[i + 1][0] != '-') fragments.push_back(parse_atom_labels(temp, arguments[++i]));
+		err_checkf(fragments.size() == 1 || fragments.size() == 2, temp + " needs the atoms of one or two fragments, e.g. Fe1 C2-C11", std::cout);
+	}
+	else if (temp == "-pio_cube") {
+		err_checkf(i + 1 < argc && atoi(arguments[i + 1].c_str()) > 0, "-pio_cube needs a number of orbital pairs", std::cout);
+		pio_cube = atoi(arguments[++i].c_str());
 	}
 	else if (temp == "-ibo_cube") {
 		err_checkf(i + 1 < argc, "-ibo_cube needs the IBO list", std::cout);
@@ -2152,7 +2186,7 @@ bool options::digest_dev_options(const std::string &temp, int &i)
 const char *owning_analysis(const std::string &flag)
 {
 	static const std::pair<const char *, const char *> families[] = {
-		{"-rgbi", "RGBI"}, {"-npa", "NPA"}, {"-ibo", "IBO"}, {"-cobi", "COBI"}, {"-nbo", "NBO"}, {"-nrt", "NRT"},
+		{"-rgbi", "RGBI"}, {"-npa", "NPA"}, {"-ibo", "IBO"}, {"-cobi", "COBI"}, {"-pio", "PIO"}, {"-igmh", "IGMH"}, {"-nbo", "NBO"}, {"-nrt", "NRT"},
 		{"-nao", "NAO"}, {"-eli", "ELI-D"}, {"-elf", "ELF"}, {"-qtaim", "QTAIM"},
 		{"-basin", "QTAIM basin"}, {"-topology", "topology"}, {"-eqc", "EQC"}, {"-pda", "PDA"}};
 	for (const auto &f : families)

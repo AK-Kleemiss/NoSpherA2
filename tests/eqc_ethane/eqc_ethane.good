@@ -45,6 +45,35 @@ Fragments -> parent, products minus reactants (eV), as X-analysis -m 2 prints it
   Covalency (%)         59.479430
   Ionicity (%)          40.520570
 
+ETS-NOCV: fragments -> parent through the orthogonalised fragment orbitals
+[ETS-NOCV] Mitoraj, Michalak & Ziegler, J. Chem. Theory Comput. 5 (2009) 962, DOI 10.1021/ct800503d
+                                      eV    kcal/mol
+  Delta E(electrostatic)         -5.9399     -136.98
+  Delta E(Pauli)                  8.3480      192.51
+  Delta E(orbital)               -6.1025     -140.73
+  Delta E                        -3.6945      -85.20
+
+alpha
+ NOCV         v          eV    kcal/mol   electrons gained by the fragments
+    1    0.4447     -2.8281      -65.22     -0.3059    0.3059
+    2    0.0513     -0.0449       -1.04      0.0031   -0.0031
+    3    0.0513     -0.0449       -1.04      0.0031   -0.0031
+    4    0.0452     -0.0403       -0.93     -0.0020    0.0020
+    5    0.0452     -0.0403       -0.93     -0.0020    0.0020
+    6    0.0456     -0.0397       -0.92     -0.0047    0.0047
+
+beta
+ NOCV         v          eV    kcal/mol   electrons gained by the fragments
+    1    0.4447     -2.8281      -65.22      0.3059   -0.3059
+    2    0.0513     -0.0449       -1.04     -0.0031    0.0031
+    3    0.0513     -0.0449       -1.04     -0.0031    0.0031
+    4    0.0452     -0.0403       -0.93      0.0020   -0.0020
+    5    0.0452     -0.0403       -0.93      0.0020   -0.0020
+    6    0.0456     -0.0397       -0.92      0.0047   -0.0047
+
+  sum of all NOCV                -6.1025     -140.73
+  The sum and Delta E(orbital) differ by the third order of a functional's XC energy, for HF they agree.
+
 ================================================================================
   End of eqc results
 ================================================================================

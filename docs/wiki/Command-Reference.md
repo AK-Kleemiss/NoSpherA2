@@ -206,11 +206,11 @@ electrons are the atoms' ECP cores in the wavefunction, as `-ECP 1` declares the
 | `ccsd_local` | `false` | `true`: local CCSD in clusters of local natural orbitals (`method = "ccsd"`, closed shell); with `lno_threshold = 0` it is canonical CCSD. |
 | `lno_threshold` | DUSK's `1e-6` | local CCSD: local natural orbitals with occupation below it are dropped. |
 | `guess` | `auto` | `auto`: start the SCF from the orbitals of the previous HAR cycle's `<stem>.owf.fchk` where it fits (same basis, atoms and electrons), else from SAD; `sad`: always SAD. |
-| `task` | `energy` | `opt`: minimise the SCF energy over the nuclear positions first (DUSK's RFO optimiser in redundant internals); writes `<stem>.opt.xyz` and `<stem>.opt_traj.xyz`, and the density is the one of the final geometry. `freq`: harmonic frequencies and RRHO thermochemistry at the geometry (log, and the normal modes in `<stem>.freq.molden`). `opt+freq`: both. `path`, `saddle`, `ts`, `explore`, `scan`: [reaction paths, transition states and relaxed scans](#reaction-paths-transition-states-and-relaxed-scans). HF and DFT only. |
+| `task` | `energy` | `opt`: minimise the SCF energy over the nuclear positions first (DUSK's RFO optimiser in redundant internals); writes `<stem>.opt.xyz` and `<stem>.opt_traj.xyz`, and the density is the one of the final geometry. `freq`: harmonic frequencies and RRHO thermochemistry at the geometry (log, and the normal modes in `<stem>.freq.molden`). The log also lists the [relaxed force constant](#relaxed-force-constants) of every bond. `opt+freq`: both. `path`, `saddle`, `ts`, `explore`, `scan`: [reaction paths, transition states and relaxed scans](#reaction-paths-transition-states-and-relaxed-scans). HF and DFT only. |
 | `bonds` | from the distances | `method = "uff"` only: `"1-2:1, 2-3:1.5"`, atoms from 1 and the order of every bond (1.5 aromatic); see [below](#uff-a-force-field-for-a-drawn-molecule). |
 | `opt_convergence` | `normal` | `normal`, `tight` or `loose` (geomeTRIC's GAU sets). |
 | `opt_max_steps` | `100` | Energy and gradient evaluations of the optimisation; not converged within them stops the run. |
-| `freq_method` | `auto` | `analytic`: DUSK's analytic Hessian (RHF/UHF, LDA/GGA/hybrid RKS/UKS); `fd`: central differences of gradients; `auto`: analytic where DUSK has it; with `solvent`, `jk = "cosx"` or `relativistic = "x2c"`, and where DUSK refuses the analytic Hessian, differences with the SCF converged as for `fd`. |
+| `freq_method` | `auto` | `analytic`: DUSK's analytic Hessian (RHF/UHF, LDA/GGA/hybrid RKS/UKS); `fd`: central differences of gradients; `auto`: analytic where DUSK has it; with `solvent`, `jk = "cosx"` or `relativistic = "x2c"`, and where DUSK refuses the analytic Hessian, differences with the SCF converged as for `fd`. With DFT the analytic Hessian keeps the grid fixed, which would hold atoms with tight functions (As to Kr, 3d metals) in place; NoSpherA2 takes that out (H<sub>AA</sub> = -Σ H<sub>AB</sub>) and logs how much it was. What remains is 2 cm<sup>-1</sup> on average against `fd`, up to 20 cm<sup>-1</sup> for very soft bends (CaF<sub>2</sub>). |
 | `freq_temperature` | `298.15` | Temperature of the thermochemistry, K (pressure 1 atm). |
 | `dispersion` | `none` | `d3bj`, `d3zero` (DUSK's D3, two-body) or `d4` (DUSK's D4) with the published parameters of `method` (HF, a functional or a double hybrid; an unknown one stops the run). Logged as `E(dispersion D3BJ) = ...`; not part of the SCF energy and the wavefunction. D3 is added to the energy, gradient and Hessian of `task = "opt"` / `"freq"`; D4 has no gradient and is refused there. Refused for correlated, CI and TD methods. |
 | `solvent` | none | Implicit solvent (DUSK's PCM): a name DUSK knows (`water`, `acetonitrile`, `dmso`, ...; an unknown one lists them) or a dielectric constant. The reaction field is in the SCF energy, Fock matrix and gradient; its energy is logged as `E(solvation) = ...`. Refused for correlated methods (double hybrids included) and CI; frequencies with a solvent go by finite differences (`freq_method = "analytic"` is refused). |
@@ -251,6 +251,17 @@ It writes `<stem>.opt.xyz` and `<stem>.opt_traj.xyz`, and nothing else: there is
 `threads` hold; every other key is refused. Give `bonds` for a drawing: without them bonds and orders come from the distances. The energy compares geometries of one
 molecule with the same bonds only. A flat drawing or atoms on top of each other are no problem; which enantiomer comes out of a flat
 drawing is left to chance (the same one in every run).
+
+### Relaxed force constants
+
+`task = "freq"` ends with the relaxed force constant of every bond, the inverse of its compliance constant (Brandhorst and
+Grunenberg, Chem. Soc. Rev. 37 (2008) 1558; Cremer's local stretching force constant is the same number). It is the
+curvature along the bond with every other coordinate relaxed, so it depends on no choice of internal coordinates. In mdyn/Å at
+PBE0/def2-SVP: C-C 4.5 (ethane), 6.9 (benzene), 10.2 (ethene), 17.7 (ethyne); with def2-TZVP HCl 5.19 (from experiment 5.16), HBr 4.17 (4.12), Br<sub>2</sub> 2.63 (2.46), I<sub>2</sub> 1.91 (1.72). X-H...N/O/F contacts below 2.5 Å are listed too (water dimer 0.22).
+The number means something at a minimum only: optimise with the same method (`opt+freq`), or the log warns. In a small ring or a
+chelate the other bonds hold the atoms as well, and the constant is too large for the bond alone (S-S across the ring of S<sub>2</sub>N<sub>2</sub>: 4.4 at an ICOBI of 0.22). Over 926 bonds
+of 339 molecules the constant follows the ICOHP (rank correlation 0.88) much better than any bond order (0.34 to 0.50): heavy, long bonds of order one are soft
+(Na<sub>2</sub> 0.16).
 
 ### Reaction paths, transition states and relaxed scans
 
@@ -438,7 +449,7 @@ delocalisation indices (LI/DI).
 | Flag | Arguments | Default | Meaning |
 | --- | --- | --- | --- |
 | `-topology [wfn]` | 0-1 | | `<wfn>` or `-wfn`. Every critical point of rho — nuclear, bond, ring, cage — with the Poincare-Hopf check, and at each the energy densities G, V = lap(rho)/4 - 2G, H = G + V, \|V\|/G and H/rho (a.u.), for a bond point also Espinosa's E = V/2 in Eh and kJ/mol (an estimate for closed-shell contacts such as hydrogen bonds, not a bond energy of a covalent bond). Console output, and `<stem>.topology.json` beside the wavefunction: `atoms` (`label`, `Z`, `position`), `critical_points` (`index`, `type` attractor/bond/ring/cage/degenerate, `signature`, `seed`, `nna`, `position`, `rho`, `laplacian`, `gradient_norm`, `eigenvalues`, `nearest_atom`, `nearest_atom_distance`, `G`, `V`, `H`, `V_over_G`, `H_over_rho`; a bond point adds `ellipticity`, `atoms` (its two nearest nuclei), `E_espinosa_hartree`, `E_espinosa_kJ_mol` and the traced bond path `path`: `atoms` it links, null for an end at a non-nuclear attractor, `length`, `geometric_length`, `gaps` (how far each end stops from its nucleus, 0 unless the maximum lies more than 0.3 bohr off it, as at an ECP atom), `points`), `counts`, `poincare_hopf` and `complete`; lengths in bohr. `-eli_analysis`, `-qtaim` and `-fba` write the same file for the points they list. One-shot. |
-| `-eli_analysis [wfn] [<resolution> <radius>]` | 0-3 | `0.05` / `3.0` | QTAIM + ELI-D basins of `<wfn>` or `-wfn`, populations, LI/DI. Without `<wfn>` a number that names no file is the resolution. Sets `-resolution` and `-radius`, overwriting ones written before it. |
+| `-eli_analysis [wfn] [<resolution> <radius>]` | 0-3 | `0.05` / `3.0` | QTAIM + ELI-D basins of `<wfn>` or `-wfn`, populations, LI/DI, the [indices of every ring](#aromaticity-of-rings) and the [potential, field and field gradient](#electrostatic-potential-and-field-gradient) at nuclei and bond critical points. Without `<wfn>` a number that names no file is the resolution. Sets `-resolution` and `-radius`, overwriting ones written before it. |
 | `-eli_contributions` | 0 | off (on in `-fba`) | With `-eli_analysis`, always in `-fba`: split every ELI-D basin population into its contributors, as a table with one column each for QTAIM atoms (Raub-Jansen: each ELI-D integration point goes to the QTAIM basin it lies in), Pipek-Mezey IBOs, Boys IBOs and NLMOs. For a single determinant an orbital's share is n_i ∫_Ω \|φ_i\|², so each column sums to the basin population. The orbital columns need a closed-shell wavefunction with occupations 0/2 (an open shell prints QTAIM only); the IBO columns need a `.gbw`, spherical `.molden` or `-dusk` and MINAO for every element, the NLMO column a spherical basis on every atom. A skipped column says why. All columns number atoms from 0, as the QTAIM and ELI-D tables do; repeated LP/BD labels carry (1), (2), ... |
 | `-eli_family [wfn] [points]` | 0-2 | | ELI-D alpha/beta/triplet and ELI-q of `<wfn>` or `-wfn` as point values; with `-wfn` the points file must not carry a wavefunction extension. Console output. One-shot. ELIA and ELI-q_s,2 need the 2-RDM: an ORCA CAS/CI `.gbw` with its `PrintWF det` output as `<stem>.out` beside it; see [Correlated wavefunctions](Correlated-Wavefunctions.md#6-what-is-exact-what-is-approximate-what-is-refused). |
 | `-fba [wfn]` | 0-1 | | Full bonding analysis of `<wfn>`, `-wfn` or the SCF of `-dusk` in one run: RGBI, IBOs (`<stem>.ibo_log`; skipped with the reason for an open shell or an element MINAO lacks), COBI (`<stem>.cobi_log`, reads the `-cobi_*` options), Laplacian along every bond, the QTAIM and ELI-D basins of `-eli_analysis`, and native NBO with NPA, E2 and NRT, plus the `-eli_contributions` table. On natural-orbital input the DI is the Mueller one and E2 becomes E2(D) against the sibling `<base>.gbw`; the exact DI/λ needs an ORCA CAS/CI `PrintWF det` output as `<stem>.out` beside the `.gbw`. See [Correlated wavefunctions](Correlated-Wavefunctions.md). |
@@ -452,6 +463,41 @@ Basins walk the analytic gradient by default; `-basin_cube` restores the older
 cube-based path. ELI-D and the fitted densities still use a cube on purpose.
 Both paths stop at the electron-density isosurface of 0.0001 e/bohr³; density
 outside it is reported separately from the finite basin populations and volumes.
+
+### Electrostatic potential and field gradient
+
+The list of critical points ends with the electrostatics of the density matrix (exact integrals, no grid, no fit), in atomic units. It
+needs the contracted basis (no `.wfn`/`.wfx`):
+
+* V and |E| at every nucleus, without its own charge, and at every bond critical point. At an optimised geometry the field at the nuclei is the
+  Hellmann-Feynman force per charge, so a value far above 0.1 on a light atom points to a wrong geometry or a poor basis.
+* V<sub>zz</sub>, the largest principal value of the field gradient at a nucleus, and η = (V<sub>xx</sub> - V<sub>yy</sub>) / V<sub>zz</sub>.
+  C<sub>Q</sub> = e Q V<sub>zz</sub> / h is the quadrupole coupling NMR and NQR measure, with the moments of Stone (2016) up to Kr; for iron the
+  quadrupole splitting of the Mössbauer line is given instead. `-` for an atom with an ECP, whose core is missing.
+
+At PBE0/def2-TZVP C<sub>Q</sub> comes out 4-9 % larger than measured in the gas phase (<sup>14</sup>N in N<sub>2</sub> -5.83 against -5.39 MHz, <sup>35</sup>Cl in
+HCl -70.9 against -67.6, <sup>17</sup>O in water 10.8 against 10.2); Hartree-Fock is 20-25 % too large for <sup>14</sup>N in N<sub>2</sub> and HCN. The gradient sits in the core region: compare compounds at one method, and for metals use
+a basis with a flexible core and check the functional: the splitting of ferrocene (2.4 mm/s) is 2.44 with PBE and 3.20 with PBE0.
+
+### Aromaticity of rings
+
+Every analysis that gives the delocalization indices also lists the rings and their aromaticity (`<stem>.qtaim_log`).
+A ring is a shortest cycle of bond paths with δ(A,B) >= 0.25, of at most 10 atoms. In a sandwich the cycles M-C-C are shorter than the ring of the
+ligand, so the search runs a second time without the metal atoms and its new rings follow at the end:
+
+* PDI (Poater et al., Chem. Eur. J. 9 (2003) 400): the mean δ of the three para pairs of a six-membered ring; 0.105 in
+  benzene, 0.010 in cyclohexane.
+* FLU (Matito et al., J. Chem. Phys. 122 (2005) 014109): mean square deviation of δ from an aromatic bond, 0 in benzene,
+  0.10 in cyclobutadiene. Rings of C-C, C-N and B-N bonds only; the references are 1.394 (benzene), 1.307 (pyridine) and 0.494
+  (borazine), from QTAIM basins at PBE0/def2-TZVP, so FLU of another method is not exactly 0 in benzene.
+* HOMA (Krygowski, J. Chem. Inf. Comput. Sci. 33 (1993) 70): from the bond lengths, 1 in benzene, 0 for its Kekulé structure,
+  negative in cyclobutadiene. Bonds CC, CN, CO, CP, CS, NN, NO and BN.
+* ICOBI(n): the [COBI](#crystal-orbital-bond-index-cobi) over all atoms of the ring (up to 9), 0.050 in benzene, 0.0002 in
+  cyclohexane. It needs the contracted basis (no `.wfn`/`.wfx`) and falls with the size of the ring, so compare rings of one size.
+
+The indices measure different things and can disagree: HOMA calls borazine aromatic (0.96, equal bonds), PDI and ICOBI(6) do
+not (0.016 and 0.017). Bound to a metal a ring loses aromaticity by the electron count more than by its shape: ICOBI(5) is 0.104 in free C<sub>5</sub>H<sub>5</sub><sup>-</sup>,
+0.094 in MgCp<sub>2</sub> and 0.042 in ferrocene; PDI is 0.030 in Cr(C<sub>6</sub>H<sub>6</sub>)<sub>2</sub>, its HOMA still 0.87.
 
 ## 7. Bonding analysis
 
@@ -534,6 +580,9 @@ transfer and E2(D), and the DI uses the Mueller pair density; see
 | `-cobi_basis iao\|nao\|loewdin` | 1 | `iao` | Its orthonormal local basis. Where MINAO lacks an element, and for natural orbitals and `.fchk`, `iao` becomes `nao` and the table says so. Implies `-cobi` except in `-fba`. |
 | `-cobi_atoms <"C1,H2,C3"> [...]` | 1+ | | Also ICOBI(n) over each list of 2 to 9 atoms (1-based; the element may be left out and is not checked). Implies `-cobi` except in `-fba`. |
 | `-cobi_sigma <eV>` | 1 | `0.3` | Gaussian width of COBI(E). Implies `-cobi` except in `-fba`. |
+| `-pio [wfn] <A> [B]` | 1-3 | off | [Principal interacting orbitals](#principal-interacting-orbitals-pio) between fragments A and B (default: all other atoms), written to `<stem>.pio_log`. A fragment is a list of 1-based atoms and ranges without blanks, `Fe1,C2-C6`; the element may be left out and is not checked. In `-fba` when it is given. |
+| `-pio_cube <n>` | 1 | `0` | Cubes of the first n pairs, `<stem>_PIO_<k>_A.cube` and `_B.cube` (`_alpha_`/`_beta_` for an open shell), on the grid of `-resolution` and `-radius`. Needs `-pio` and all orbitals of the SCF (no `.fchk`, no natural orbitals). |
+| `-igmh [wfn] <A> [B]` | 1-3 | off | [Independent gradient model](#independent-gradient-model-igmh) between two fragments, given as for `-pio`: `<stem>.igmh_log` and the cubes `<stem>_IGMH_inter.cube`, `<stem>_IGMH_signed_rho.cube` on the grid of `-resolution` and `-radius`. In `-fba` when it is given. |
 | `-rgbi [wfn]` | 0-1 | off | Resonance-group bond indices of `<wfn>` or `-wfn`. |
 | `-rgbi_groups <"i,j,k"> [...]` | 1+ | | Explicit atom groups (comma-separated, per group). |
 | `-rgbi_basis nao\|ano` | 1 | `ano` | Orbital basis used for RGBI. |
@@ -569,6 +618,39 @@ exactly, as close as a molecule comes to LOBSTER's projection on a minimal basis
 AO basis, whose diffuse functions reach over the neighbours: O<sub>2</sub> in def2-SVP has 2.39 instead of 2.00, and the
 three-centre index of HF<sub>2</sub><sup>-</sup> drops from -0.175 to -0.015.
 
+### Principal interacting orbitals (PIO)
+
+`-pio` gives the PIOs of Zhang, Sheong and Lin (Chem. Eur. J. 24 (2018) 9639): the singular value decomposition of the block of
+the density matrix between two fragments, in natural atomic orbitals. It pairs one orbital of A with one of B, and a few pairs
+carry the whole bond:
+
+```sh
+NoSpherA2 -pio epoxide.gbw O1
+```
+
+* `index`: the share of the pair in the Wiberg bond index between the fragments, the squared singular value. All shares add up to
+  the sum of the ICOBIs of `-cobi -cobi_basis nao` over the atom pairs across the cut. 1 is a full two-electron bond.
+* `n(A)`, `n(B)`: the electrons in the two orbitals. 1/1 is a covalent bond, near 0/2 a donation from B to A; both add up to 2 for
+  one electron pair. The index is close to n(A) n(B).
+* Pairs with an index below 0.005 are left out. Degenerate pairs (the two π donations of an axial ligand) may be rotated among
+  each other, and their compositions with them.
+
+### Independent gradient model (IGMH)
+
+`-igmh` shows where two fragments touch, after Lu and Chen (J. Comput. Chem. 43 (2022) 539). Every atom gets its Hirshfeld part of the
+gradient of the density, w ∇ρ - ρ ∇w; δg is how much these gradients cancel between the fragments.
+
+```sh
+NoSpherA2 -igmh epoxide.gbw O1
+```
+
+* `<stem>_IGMH_inter.cube` is drawn as an isosurface (0.005 for weak contacts, 0.05 and more for bonds) and coloured by
+  `<stem>_IGMH_signed_rho.cube`, sign(λ2)ρ: negative is attraction (hydrogen bonds near -0.03), about 0 van der Waals contact, positive repulsion.
+* δG of a pair is the integral of its δg, `%` its share of all pairs across the cut, IBSIW = 100 δG / d² (d in Å) sets short
+  and long contacts on one scale. The pairs add up to more than the integral between the fragments, as gradients within a fragment cancel too.
+* The free atoms are Thakkar's, hydrogen the free atom (exponent 2), not the contracted one of the other Hirshfeld weights in NoSpherA2.
+  δG of a pair depends on them by 1-3 %.
+
 ### Probability density analysis (PDA)
 
 The most likely arrangements of **all** electrons at once: the local maxima of |Ψ(r₁ … r_N)|², each with the
@@ -591,17 +673,19 @@ ionicity). Two modes:
 * **Mode 1** (`-eqc <gbw> -eqc_frag ...`): the ORCA `.gbw` seeds DUSK, which
   re-converges the parent and then each fragment from the parent's density
   block, so every term comes from one program. `E(ORCA)` is read from the `.out`
-  next to the gbw.
+  next to the gbw. With `-dusk <toml> -eqc -eqc_frag ...` the SCF of the toml takes its place, with its method, basis and ECPs.
+  The log ends with the [ETS-NOCV](EQC-Energy-Decomposition.md#ets-nocv) decomposition of the same bond.
 * **Mode 2** (`-eqc_wfn <parent> <frag> <frag> ...`): every term read from the
   files, no SCF. `.wfx` and `.fchk` carry their own energy; `.wfn`, `.gbw` and
   `.molden` need the ORCA `.out` of the same name beside them.
 
 | Flag | Arguments | Default | Meaning |
 | --- | --- | --- | --- |
-| `-eqc [gbw]` | 0-1 | | Mode 1 on this ORCA gbw (or `-wfn`). |
+| `-eqc [gbw]` | 0-1 | | Mode 1 on this ORCA gbw (or `-wfn`), or on the SCF of `-dusk <toml>`. |
 | `-eqc_frag <atoms> <charge> <mult>` | 3+ | | One fragment per triple, atoms 0-based as `0,2-4`; every atom in exactly one fragment. |
 | `-eqc_method hf\|<functional>` | 1 | `hf` | DUSK method for Mode 1, a functional by its libxc name or a DUSK alias (`pbe`, `b3lyp`, `pbe0`, `tpss`, `r2scan`, ...); must be the gbw's. Double hybrids are refused (EQC has no MP2 term). |
 | `-eqc_basis <name>` | 1 | from the gbw | Load the basis, and its ECPs, as `<name>.gbs` from DUSK's basis directory (`DUSK_BASIS_DIR`, else `dusk/data/basis` of the build tree; needed with ECPs); checked against the gbw. |
+| `-eqc_nocv_cube <n>` | 1 | `0` | Mode 1: the deformation densities v (φ<sub>+</sub>² - φ<sub>-</sub>²) of the first n NOCV pairs as `<stem>_NOCV_<k>.cube` (`_NOCV_alpha_<k>`/`_beta_` for open-shell fragments), on the grid of `-resolution` and `-radius`. |
 | `-eqc_cold` | 0 | off | Also converge every SCF from DUSK's own guess and report its iteration count. |
 | `-eqc_wfn <files>` | 3+ | | Mode 2: parent first, then the fragments. |
 

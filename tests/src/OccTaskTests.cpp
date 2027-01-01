@@ -229,6 +229,18 @@ TEST(OccTaskTests, UffCleansUpADrawing)
 	std::filesystem::remove_all(tmp_dir());
 }
 
+//The tight functions of Br on DUSK's fixed DFT grid: the analytic Hessian alone gives 794i cm^-1, differences of gradients 333.2 and
+//experiment 325
+TEST(OccTaskTests, AnalyticDftFrequencyOfBromineIsTheDifferences)
+{
+	const run r = occ(toml("br", "pbe", "def2-tzvp", "task = \"freq\"\nfreq_method = \"analytic\"\n", structure("br2.xyz", "Br 0 0 0\nBr 0 0 2.2813\n")));
+	const vec w = frequencies(r.log);
+	ASSERT_EQ(w.size(), 1u) << r.log;
+	EXPECT_NEAR(w[0], 333.2, 2.0);
+	EXPECT_NE(r.log.find("the fixed DFT grid held the atoms"), std::string::npos);
+	std::filesystem::remove_all(tmp_dir());
+}
+
 //opt+freq with the analytic Hessian gives the literature frequencies of the minimum, central differences of gradients there
 //the same ones, the zero-point energy is half their sum and the molden file holds them
 TEST(OccTaskTests, AnalyticAndDifferenceFrequenciesOfWaterAgree)
@@ -238,6 +250,8 @@ TEST(OccTaskTests, AnalyticAndDifferenceFrequenciesOfWaterAgree)
 	const vec fa = frequencies(a.log);
 	ASSERT_EQ(fa.size(), 3u) << a.log;
 	for (int k = 0; k < 3; k++) EXPECT_NEAR(fa[k], hf_sto3g_water_freq[k], 3.0) << k;
+	EXPECT_NE(a.log.find("Relaxed force constants"), std::string::npos);
+	EXPECT_EQ(a.log.find("WARNING: the largest gradient"), std::string::npos);
 	double zpe = 0.0;
 	for (int k = 0; k < 3; k++) zpe += 0.5 * fa[k] / cm_per_hartree;
 	EXPECT_NEAR(number_after(a.log, "zero-point energy "), zpe, 1e-7);

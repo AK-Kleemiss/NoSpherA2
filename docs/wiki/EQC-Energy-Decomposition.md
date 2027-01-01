@@ -111,6 +111,40 @@ fragments can be relaxed or computed with any program. `.wfx` and `.fchk`
 carry their own total energy; `.wfn`, `.gbw` and `.molden` take it from the
 ORCA `.out` of the same name. All files must be at the same level of theory.
 
+## ETS-NOCV
+
+Mode 1 ends with a second decomposition of the same ΔE, the extended transition state scheme with the natural orbitals for
+chemical valence (Mitoraj, Michalak, Ziegler, *J. Chem. Theory Comput.* **5** (2009) 962). The fragments are brought together in
+three steps:
+
+| Line | Definition |
+| --- | --- |
+| `Delta E(electrostatic)` | Coulomb energy between the frozen densities and nuclei of the fragments. |
+| `Delta E(Pauli)` | Energy of the orthogonalised fragment orbitals, minus the fragments, minus the line above. It holds the change of the exchange-correlation energy, as in ADF; ORCA prints the two parts apart. |
+| `Delta E(orbital)` | Relaxation of those orbitals to the SCF of the parent: covalent bonding, charge transfer and polarisation. |
+
+The change of the density in the last step is then diagonalised. Its eigenvalues come in pairs ±v, and each pair φ<sub>+</sub>, φ<sub>-</sub>
+moves v electrons and lowers the energy by the printed amount. A bond is mostly one, two or three pairs: σ, π, donation and
+back-donation. The last columns are the electrons each fragment gains by the pair (Löwdin populations; the sign tells donation from
+back-donation), and `-eqc_nocv_cube` writes what it does in space.
+
+* Radical fragments keep their unpaired electrons; their spins are turned so that they add up to the multiplicity of the parent,
+  and α and β pairs are listed apart. Where that is impossible the table is skipped with the reason.
+* The energies use the mean of the Fock matrices before and after the step. For HF they add up to ΔE(orbital) exactly, with a functional to
+  0.1-1.5 %; the difference is what the log shows.
+* The result depends on how the bond is cut: AgCl from Ag<sup>+</sup> and Cl<sup>-</sup> is electrostatic, from the atoms covalent. Take
+  the cut with the smallest |ΔE(orbital)|.
+* Dispersion and solvent of a `-dusk` input are left out of every term.
+
+Example, the donor-acceptor bond of Li(NH3)+ with `m.toml` at BP86/def2-TZVP (ORCA's manual has the same molecule in TZVP: -43.9,
+17.1 and -11.4 kcal/mol, first pair -7.5):
+
+    NoSpherA2 -dusk m.toml -eqc -eqc_frag 0 1 1 1-4 0 1
+
+    Delta E(electrostatic)         -1.9456      -44.87
+    Delta E(Pauli)                  0.7950       18.33
+    Delta E(orbital)               -0.5743      -13.24
+
 ## Caveats
 
 * **DFT.** With a functional the code, like X-analysis, uses the plain sum of
