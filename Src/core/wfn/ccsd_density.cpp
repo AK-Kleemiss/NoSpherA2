@@ -356,7 +356,7 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 		};
 		emb.cif = file("embedding_cif");
 		emb.source = emb.kind == "self" ? std::filesystem::path(df.empty() ? "def2-universal-jkfit" : df) : file(emb.kind == "charges" ? "embedding_charges" : "embedding_model");
-		emb.radius = real("embedding_radius", take("scf.embedding_radius", "6"));
+		emb.radius = real("embedding_radius", take("scf.embedding_radius", "5"));
 		emb.cutoff = real("embedding_cutoff", take("scf.embedding_cutoff", "30"));
 		emb.repulsion = real("embedding_repulsion", take("scf.embedding_repulsion", "0"));
 	}
@@ -498,6 +498,8 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 				for (int a = 0; a < static_cast<int>(m.atoms.size()); a++) in.positions[a] = m.atoms[a].position;
 			else group.clear();
 		}
+		//the energy of a self-consistent crystal is a functional of this density only without grown atoms, so nothing may follow its gradient
+		if (emb.kind == "self") in.options.second_order = dusk::SecondOrder::Off;
 		dusk::SCF scf = dusk::make_scf(in);
 		if (!group.empty()) scf.set_symmetry(group);
 		if (in.start) scf.set_guess(*in.start);

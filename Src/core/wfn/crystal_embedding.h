@@ -9,7 +9,7 @@
 struct embedding_task {
 	std::string kind;
 	std::filesystem::path cif, source;
-	double radius = 6.0, cutoff = 30.0, repulsion = 0.0;
+	double radius = 5.0, cutoff = 30.0, repulsion = 0.0;
 };
 //Adds the field of the crystal to scf, whose molecule has to hold the whole asymmetric unit in the CIF's cartesian frame. Every other
 //molecule is an image of it: one set of coefficients, rotated. The lattice sum runs over whole images in a sphere, and the field
