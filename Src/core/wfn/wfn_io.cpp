@@ -373,8 +373,11 @@ bool WFN::read_molden(const std::filesystem::path &filename, std::ostream &file,
 	};
 	//Everything up to [Atoms] that is not a section header is the title
 	string title;
+	bool pyscf = false;
 	while (read_line_or_fail(rf, line, "[Atoms]", file), line.find("[Atoms]") == string::npos)
-		if (line.find("[") == string::npos)
+		if (line.find("made by pyscf") != string::npos)
+			pyscf = true;
+		else if (line.find("[") == string::npos)
 			title += trim(line);
 	comment += title;
 	const bool angstrom = to_lower(line).find("angs") != string::npos;
@@ -387,8 +390,15 @@ bool WFN::read_molden(const std::filesystem::path &filename, std::ostream &file,
 		err_checkf(f.size() >= 6, "Molden atom line with fewer than 6 fields: '" + line + "'", file);
 		const double scale = angstrom ? constants::ang2bohr(1.0) : 1.0;
 		err_checkf(push_back_atom(f[0], scale * stod(f[3]), scale * stod(f[4]), scale * stod(f[5]), stoi(f[2])), "Error pushing back atom", file);
+		//PySCF writes the charge less the ECP core, only the label names the element
+		const int Z = constants::get_Z_from_label(f[0].c_str()) + 1, core = Z - stoi(f[2]);
+		if (!pyscf || core <= 0)
+			continue;
+		atoms[ncen - 1].set_charge(Z);
+		set_atom_ECP_electrons(ncen - 1, core);
+		set_has_ECPs(true, false, 1);
 	}
-	//[Pseudo] (DUSK): "label index Z_eff" per ECP atom, [Atoms] keeping the true Z
+	//[Pseudo] (DUSK, ORCA): "label index Z_eff" per ECP atom, [Atoms] keeping the true Z
 	if (line.find("[Pseudo]") != string::npos)
 	{
 		while (read_line_or_fail(rf, line, "[Pseudo]", file), line.find("[") == string::npos)
@@ -410,9 +420,9 @@ bool WFN::read_molden(const std::filesystem::path &filename, std::ostream &file,
 	//write; the format's documentation describes the other convention and nothing in a file says which. A norm-based
 	//detector does not work, the contracted self-overlap depends on which cartesian component the writer normalised; only
 	//MO orthonormality discriminates (MoldenConventionTests). A file in the other convention gives a density off by orders of magnitude.
-	//occ and DUSK name themselves in the title and write coefficients of normalised primitives: times (2a/pi)^(3/4) (4a)^(l/2), bare,
-	//and over ORCA's factor from g up; DUSK writes BITE's (libcint's) pure phases, flipped to ORCA's below
-	const bool dusk_file = title == "dusk", normprim = dusk_file || title.find("Written by occ") != string::npos;
+	//occ, DUSK and PySCF name themselves and write coefficients of normalised primitives: times (2a/pi)^(3/4) (4a)^(l/2), bare,
+	//and over ORCA's factor from g up; DUSK and PySCF write libcint's pure phases, flipped to ORCA's below
+	const bool libcint_phases = title == "dusk" || pyscf, normprim = libcint_phases || title.find("Written by occ") != string::npos;
 	int atoms_with_basis = 0;
 	while (atoms_with_basis < ncen && (read_line_or_fail(rf, line, "the basis set", file), line.find("[") == string::npos))
 	{
@@ -477,6 +487,7 @@ bool WFN::read_molden(const std::filesystem::path &filename, std::ostream &file,
 			highest = std::max(highest, static_cast<int>(atoms[a].get_basis_set_type(s)) - 1);
 	const bool spherical = (d5 && f7 && g9) || highest < 2;
 	err_checkf(spherical || (!d5 && !f7 && !g9), "Mixed cartesian and spherical shells in molden file are not supported", file);
+	err_checkf(spherical || !pyscf, "Cartesian molden files of PySCF are not supported, run it with cart=False", file);
 	d_f_switch = !spherical;
 	auto nfunc = [spherical](const int l) { return spherical ? constants::n_spher(l) : constants::n_cart(l); };
 	//The primitives in file order, the size of the shell each belongs to and the coefficients per MO
@@ -541,7 +552,7 @@ bool WFN::read_molden(const std::filesystem::path &filename, std::ostream &file,
 			append_numbers(line, v, "coefficient " + to_string(i + 1) + " of " + mo, file);
 			err_checkf(v.size() == 2 && static_cast<int>(v[0]) == i + 1, "Expected coefficient " + to_string(i + 1) + " of " + mo + " but found: '" + line + "'", file);
 			const int l = prims[basis_run].get_type() - 1, size = shellsizes[basis_run], n = nfunc(l);
-			if (dusk_file && spherical && l > 1 && orca_pure_sign_flips((run + 1) / 2))
+			if (libcint_phases && spherical && l > 1 && orca_pure_sign_flips((run + 1) / 2))
 				v[1] = -v[1];
 			coefficients.back().push_back(v[1]);
 			if (run == 0)
