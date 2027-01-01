@@ -33,8 +33,8 @@ std::vector<bond_force> relaxed_force_constants(const ivec &Z, const vec &xyz, c
 	err_checkf(sym_eig(add(congruence(P, H), R), w, V), "The Hessian could not be diagonalised", std::cout);
 	std::vector<topology::nucleus> atoms;
 	for (int a = 0; a < na; a++) atoms.push_back({ { xyz[3 * a], xyz[3 * a + 1], xyz[3 * a + 2] }, Z[a] });
-	topology::options near;
-	const auto bonded = [&](const int a, const int b) { return topology::covalently_bonded(atoms[a], atoms[b], near); };
+	topology::options radii;
+	const auto bonded = [&](const int a, const int b) { return topology::covalently_bonded(atoms[a], atoms[b], radii); };
 	const auto polar = [&](const int a) { return Z[a] > 6 && Z[a] < 10; };
 	std::vector<bond_force> res;
 	for (int a = 0; a < na; a++)

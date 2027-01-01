@@ -231,6 +231,7 @@ TEST(OccAnalysisTests, EqcAndNocvOfTheScfInMemory)
 	ASSERT_EQ(run_nos(d, {"-occ", "m.toml", "-eqc", "-eqc_frag", "0", "1", "1", "1-4", "0", "1", "-no_date"}), 0);
 	std::ifstream in(d / "m.eqc_log");
 	const std::string log((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+	in.close(); //Windows deletes no open file
 	const auto value = [&](const std::string& key) {
 		std::smatch m;
 		return std::regex_search(log, m, std::regex("\n  " + key + " +(-?[0-9.]+)")) ? std::stod(m[1]) : std::nan("");

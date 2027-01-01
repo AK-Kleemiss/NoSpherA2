@@ -17,10 +17,10 @@ std::vector<PioPair> principal_interacting_orbitals(const CobiResult &r, const i
 	for (int m = 0; m < nf; m++)
 		if (std::find(A.begin(), A.end(), r.atom[m]) != A.end()) f[0].push_back(m);
 		else if (std::find(B.begin(), B.end(), r.atom[m]) != B.end()) f[1].push_back(m);
-	const int small = f[0].size() > f[1].size(), nr = static_cast<int>(f[small].size()), nc = static_cast<int>(f[1 - small].size());
+	const int fewer = f[0].size() > f[1].size(), nr = static_cast<int>(f[fewer].size()), nc = static_cast<int>(f[1 - fewer].size());
 	dMatrix2 M(nr, nc), V;
 	for (int i = 0; i < nr; i++)
-		for (int j = 0; j < nc; j++) M(i, j) = P(f[small][i], f[1 - small][j]);
+		for (int j = 0; j < nc; j++) M(i, j) = P(f[fewer][i], f[1 - fewer][j]);
 	vec w;
 	err_checkf(sym_eig(mm(M, M, false, true), w, V), "PIO: the density block could not be diagonalised", std::cout);
 	const dMatrix2 U = mm(M, V, true);
@@ -29,8 +29,8 @@ std::vector<PioPair> principal_interacting_orbitals(const CobiResult &r, const i
 		PioPair p;
 		p.index = 2.0 * r.weight * w[k];
 		p.u[0].assign(nf, 0.0), p.u[1].assign(nf, 0.0);
-		for (int i = 0; i < nr; i++) p.u[small][f[small][i]] = V(i, k);
-		for (int j = 0; j < nc; j++) p.u[1 - small][f[1 - small][j]] = U(j, k) / std::sqrt(w[k]);
+		for (int i = 0; i < nr; i++) p.u[fewer][f[fewer][i]] = V(i, k);
+		for (int j = 0; j < nc; j++) p.u[1 - fewer][f[1 - fewer][j]] = U(j, k) / std::sqrt(w[k]);
 		for (int x = 0; x < 2; x++) p.n[x] = r.weight * dotv(p.u[x], mv(P, p.u[x]));
 		res.push_back(p);
 	}

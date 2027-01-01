@@ -15,6 +15,7 @@
 **2027-01-01 (ICOHP counts a pair once):** `icohp` gives the number LOBSTER lists, half of what it was; `CobiTests.IcohpIsLobsters` is new (O2 against the published values per spin), `MatchesPySCF` and the `COBI_epoxide` golden have half the ICOHP, and `SumsOverOrbitalsAndPairs` takes every pair twice.
 
 **2027-01-01 (-dusk):** `-dusk` is the name of the option in help and wiki, `-occ` stays as the same option. `ConvenienceCoverageOptionTests.AnomDispOccAndSimpleFlags` parses both, and one `OccAnalysisTests` run uses `-dusk` behind `-fba`.
+
 **2027-01-01 (IGMH):** `IgmhTests.AcetyleneIsPyscfs` is new: the pair indices of acetylene (B3LYP/def2-SVP) against an independent PySCF evaluation, and the convergence of the grid. Multiwfn's manual has C-C 1.274, C-H 0.468 (6-31G**); NoSpherA2 1.267 and 0.483 (def2-SVP).
 
 **2027-01-01 (ETS-NOCV):** `NocvTests` (3) and `OccAnalysisTests.EqcAndNocvOfTheScfInMemory` are new: a two-orbital bond in closed form, idempotency, the coupling of fragment spins, and Li(NH3)+ through `-occ -eqc`, where the pairs add up to the orbital energy. `eqc_ethane`, `eqc_water_fg` and `eqc_ch3f_pbe0` gain the ETS-NOCV block; the other lines are unchanged. Ethane at BP86/def2-TZVP against ORCA 6.1's manual (BP86/TZVP): electrostatic -133.2/-132.1, Pauli 187.2/184.9, orbital -166.9/-164.2, first pair -75.3/-75.8 kcal/mol.
