@@ -2,6 +2,7 @@
 
 #include "core/NoSpherA2.h"
 #include "core/nbo/ibo.h"
+#include "core/wfn/ccsd_density.h"
 #include "core/wfn/wfn_class.h"
 
 //IAO/IBO checks on closed-shell ORCA wavefunctions. parent.molden is orca_2mkl's conversion of parent.gbw
@@ -143,4 +144,44 @@ TEST(IboTests, BoysThatDoesNotConvergeSkipsItsColumn)
 	EXPECT_NE(log.find("Boys-IBO skipped: the localisation did not converge"), std::string::npos);
 	EXPECT_NE(log.find("PM-IBO"), std::string::npos);
 	std::filesystem::remove_all(dir);
+}
+
+namespace
+{
+	//IBOs of a molecule from DUSK's SCF; text: [scf] keys after input
+	IBOResult ibo_of(const std::string& xyz, const int n, const std::string& text)
+	{
+		const std::filesystem::path d = std::filesystem::temp_directory_path() / ("nos_ibo_" + std::to_string(::testing::UnitTest::GetInstance()->random_seed()));
+		std::filesystem::create_directories(d);
+		std::ofstream(d / "m.xyz") << n << "\n\n" << xyz;
+		std::ofstream(d / "m.toml") << "[scf]\ninput = \"" << (d / "m.xyz").generic_string() << "\"\n" << text;
+		std::ostringstream log;
+		const WFN w = wavefunction_from_toml(d / "m.toml", 2000.0, d / "scf.log", log);
+		std::filesystem::remove_all(d);
+		return intrinsic_bond_orbitals(w);
+	}
+
+	const std::string luf3 = "Lu 0 0 0\nF 1.97 0 0\nF -0.985 1.7060700455 0\nF -0.985 -1.7060700455 0\n";
+	const std::string gaf3 = "Ga 0 0 0\nF 1.71 0 0\nF -0.855 1.480903 0\nF -0.855 -1.480903 0\n";
+}
+
+//Only filled reference shells are cores. The nearly empty 6s of Lu (HF) and 4p of Ga have a mean orbital energy below the outer core
+//shell; taken for a core, they left one function of that shell among the valence orbitals and spread the bonds over the fluorines
+TEST(IboTests, NearlyEmptyShellsAreNoCores)
+{
+	for (const auto& [xyz, text] : { std::pair<std::string, std::string>(luf3, "method = \"hf\"\nbasis = \"def2-svp\"\n"), std::pair<std::string, std::string>(gaf3, "method = \"pbe0\"\nbasis = \"def2-svp\"\n") }) {
+		const IBOResult r = ibo_of(xyz, 4, text);
+		EXPECT_EQ(count(r, IBOKind::Delocalised), 0);
+		ASSERT_EQ(count(r, IBOKind::Bond), 3);
+		vec bond;
+		ivec partner;
+		for (int k = 0; k < static_cast<int>(r.kind.size()); k++)
+			if (r.kind[k] == IBOKind::Bond) {
+				bond.push_back(r.iao_pop(0, k)), partner.push_back(r.centres[k][1]);
+				EXPECT_EQ(r.centres[k][0], 0);
+			}
+		EXPECT_EQ(partner, (ivec{ 1, 2, 3 }));
+		EXPECT_NEAR(bond[0], bond[1], 1e-3);
+		EXPECT_NEAR(bond[0], bond[2], 1e-3);
+	}
 }
