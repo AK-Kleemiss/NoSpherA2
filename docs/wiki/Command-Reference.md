@@ -444,7 +444,8 @@ natural population analysis on its own. `-ibo` gives IAO partial charges and
 intrinsic bond orbitals (Knizia, JCTC 9 (2013) 4834) against the MINAO
 reference basis, closed shell only. Cores are localised apart from the valence orbitals, and
 orbitals that lie wholly on one atom, among which the functional has no preference, are those
-that diagonalise the Fock matrix.
+that diagonalise the Fock matrix. IAO charges of d<sup>0</sup> metals come out low (Zr in ZrCl<sub>4</sub> +1.21, NPA +1.49);
+take `-npa` or `-qtaim` for those.
 
 All of these need a contracted basis, so `.gbw`, `.fchk` or `.molden` — not
 `.wfn`/`.wfx`. On natural-orbital (correlated) input E2 is refused and replaced by the density
