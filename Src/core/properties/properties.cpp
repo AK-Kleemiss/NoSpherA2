@@ -338,32 +338,14 @@ void Calc_Static_Def(
 	print_time(start, end, file);
 };
 
+//Rho and spherical_density are already cut at the radius and summed over the periodic images, so each voxel counts once
 void Calc_Static_Def(
 	std::vector<cube> &Cubes,
-	const WFN &wavy,
-	double radius,
-	std::ostream &file,
-	bool wrap)
+	std::ostream &file)
 {
-	using namespace std;
 	_time_point start = get_time();
-	const double radius_bohr = constants::ang2bohr(radius);
-	const vector<atom> wavy_atoms = wavy.get_atoms();
-
-	evaluate_cube_in_radius_mapped(
-		Cubes[cube_type::DEF],
-		wrap,
-		wavy_atoms,
-		radius_bohr,
-		[&](const d3 &, const i3 &, const i3 &mapped_idx) {
-			const int x = mapped_idx[0];
-			const int y = mapped_idx[1];
-			const int z = mapped_idx[2];
-			const double rho = Cubes[cube_type::Rho].get_value(x, y, z);
-			const double spher = Cubes[cube_type::spherical_density].get_value(x, y, z);
-			return rho - spher;
-		});
-
+	const cube &rho = Cubes[cube_type::Rho], &spher = Cubes[cube_type::spherical_density];
+	Cubes[cube_type::DEF].evaluate_on_grid([&](const d3 &, const i3 &i, const i3 &) { return rho.get_value(i[0], i[1], i[2]) - spher.get_value(i[0], i[1], i[2]); });
 	_time_point end = get_time();
 	print_time(start, end, file);
 };
@@ -553,15 +535,15 @@ void Calc_Rho_spherical_harmonics(
 };
 
 //The grid points within r of a centre, strips of 4x4 lines gathered in 4x4x4 tiles, so each 64-point block of a batch
-//kernel is a compact cube of space; f(idx, x, y, z) per 65536 points or so. With wrap the points of the 27 periodic
-//images, idx mapped into the cell
+//kernel is a compact cube of space; f(idx, x, y, z) per 65536 points or so. With wrap a voxel gives those of its 27
+//periodic images one after another in the same call (sum_images), idx is the voxel in the cell
 template <typename F>
 static void tiled_points(const cube &C, const WFN &wavy, const double radius, const bool wrap, F &&f)
 {
 	const double r = constants::ang2bohr(radius);
 	const std::vector<d3> centres = source_positions(wavy);
-	const i3 n = C.get_sizes(), o = wrap ? n : i3{ 0, 0, 0 }, N = wrap ? i3{ 3 * n[0], 3 * n[1], 3 * n[2] } : n;
-	const int nt = (N[1] + 3) / 4, U = (N[0] + 3) / 4 * nt, G = std::max(1, 65536 / std::max(1, 16 * N[2]));
+	const i3 n = C.get_sizes();
+	const int nt = (n[1] + 3) / 4, U = (n[0] + 3) / 4 * nt, G = std::max(1, 65536 / std::max(1, 16 * n[2]));
 	std::vector<std::vector<i3>> keep(G);
 	std::vector<i3> idx;
 	vec x, y, z;
@@ -571,19 +553,22 @@ static void tiled_points(const cube &C, const WFN &wavy, const double radius, co
 		for (int g = 0; g < ng; g++) {
 			keep[g].clear();
 			const int a = 4 * ((s0 + g) / nt), b = 4 * ((s0 + g) % nt);
-			for (int c = 0; c < N[2]; c += 4)
-				for (int i = a; i < std::min(a + 4, N[0]); i++)
-					for (int j = b; j < std::min(b + 4, N[1]); j++)
-						for (int k = c; k < std::min(c + 4, N[2]); k++)
-							if (near_any(C.get_pos(i - o[0], j - o[1], k - o[2]), centres, r)) keep[g].push_back({ i, j, k });
+			for (int c = 0; c < n[2]; c += 4)
+				for (int i = a; i < std::min(a + 4, n[0]); i++)
+					for (int j = b; j < std::min(b + 4, n[1]); j++)
+						for (int k = c; k < std::min(c + 4, n[2]); k++)
+							for (int m = 0; m < (wrap ? 27 : 1); m++) {
+								const i3 t = image_index({ i, j, k }, n, m, wrap);
+								if (near_any(C.get_pos(t[0], t[1], t[2]), centres, r)) keep[g].push_back(t);
+							}
 		}
 		idx.clear(), x.clear(), y.clear(), z.clear();
 		for (int g = 0; g < ng; g++)
 			for (int p = 0; p < (int)keep[g].size(); p++) {
 				const i3 &t = keep[g][p];
-				const d3 pos = C.get_pos(t[0] - o[0], t[1] - o[1], t[2] - o[2]);
+				const d3 pos = C.get_pos(t[0], t[1], t[2]);
 				x.push_back(pos[0]), y.push_back(pos[1]), z.push_back(pos[2]);
-				idx.push_back({ t[0] % n[0], t[1] % n[1], t[2] % n[2] });
+				idx.push_back({ (t[0] + n[0]) % n[0], (t[1] + n[1]) % n[1], (t[2] + n[2]) % n[2] });
 			}
 		f(idx, x, y, z);
 	}
@@ -640,69 +625,88 @@ void Calc_MO_spherical_harmonics(
 void Calc_S_Rho(
 	cube &Cube_S_Rho,
 	const WFN &wavy,
+	double radius,
 	std::ostream &file,
-	bool &nodate)
+	bool nodate,
+	bool wrap)
 {
-	using namespace std;
 	_time_point start = get_time();
-	ProgressBar *progress = NULL;
-	if (!nodate)
-		progress = new ProgressBar(Cube_S_Rho.get_size(0), 50, "=", " ", "Calculating Values");
-
-#pragma omp parallel for schedule(dynamic)
-	for (int i = 0; i < Cube_S_Rho.get_size(0); i++)
-	{
-		vec2 d(wavy.get_ncen(), vec(16, 0.0));
-		vec phi(wavy.get_nmo(), 0.0);
-		for (int j = 0; j < Cube_S_Rho.get_size(1); j++)
-			for (int k = 0; k < Cube_S_Rho.get_size(2); k++)
-				Cube_S_Rho.set_value(i, j, k, wavy.compute_spin_dens(Cube_S_Rho.get_pos(i, j, k), d, phi));
-		if (!nodate)
-			progress->update();
+	Cube_S_Rho.set_zero();
+	const eli_family::SpinSplit how = eli_family::spin_split(wavy);
+	vec s, w(wavy.get_nmo());
+	for (int mo = 0; mo < wavy.get_nmo(); mo++) {
+		double n[2];
+		eli_family::mo_spin_occupations(wavy.get_MO_occ(mo), wavy.get_MO_op(mo), how, n);
+		w[mo] = n[0] - n[1];
 	}
+	tiled_points(Cube_S_Rho, wavy, radius, wrap, [&](const std::vector<i3> &idx, const vec &x, const vec &y, const vec &z) {
+		s.resize(idx.size());
+#pragma omp parallel
+		{
+			vec2 d(wavy.get_ncen(), vec(16, 0.0));
+			vec phi(wavy.get_nmo(), 0.0);
+#pragma omp for schedule(dynamic, 64)
+			for (int p = 0; p < (int)idx.size(); p++) {
+				//only for phi: its own sum takes a doubly occupied orbital as two alpha electrons
+				wavy.compute_spin_dens({ x[p], y[p], z[p] }, d, phi);
+				s[p] = 0.0;
+				for (int mo = 0; mo < (int)w.size(); mo++) s[p] += w[mo] * phi[mo] * phi[mo];
+			}
+		}
+		for (int p = 0; p < (int)idx.size(); p++) {
+			const i3 &i = idx[p];
+			Cube_S_Rho.set_value(i[0], i[1], i[2], Cube_S_Rho.get_value(i[0], i[1], i[2]) + s[p]);
+		}
+	});
 	if (!nodate)
 	{
-		delete (progress);
-
 		_time_point end = get_time();
 		print_time(start, end, file);
 	}
 };
 
-//ELI-D(aa), ELI-D(bb) and the triplet ELI-D of [III] at every point from one eli_family::spin_fields call; a member not in
-//want stays unloaded and unwritten. Where rho_s or g is not positive (a spin channel without electrons there, far tails)
-//eli_d gives 0, and sanitize_finite keeps that cube's values finite as -eli does
+//eli_family::spin_fields at every point, one SpinFields per row
+constexpr int spin_row = sizeof(eli_family::SpinFields) / sizeof(double);
+static void spin_field_rows(const WFN &wavy, const vec &x, const vec &y, const vec &z, vec &F)
+{
+	F.resize(spin_row * x.size());
+#pragma omp parallel for schedule(dynamic, 64)
+	for (int p = 0; p < (int)x.size(); p++) {
+		eli_family::SpinFields f;
+		eli_family::spin_fields(wavy, { x[p], y[p], z[p] }, f);
+		std::memcpy(F.data() + (size_t)spin_row * p, &f, sizeof(f));
+	}
+}
+
+//ELI-D(aa), ELI-D(bb) and the triplet ELI-D of [III] at every voxel from eli_family::spin_fields, summed over the periodic
+//images with wrap; an unloaded member stays unwritten. Where rho_s or g is not positive (a spin channel
+//without electrons there, far tails) eli_d gives 0, and sanitize_finite keeps that cube's values finite as -eli does
 void Calc_Eli_Spin(
 	std::vector<cube> &cubes,
 	const WFN &wavy,
+	double radius,
 	std::ostream &file,
-	bool &nodate)
+	bool nodate,
+	bool wrap)
 {
-	using namespace std;
 	_time_point start = get_time();
 	const double factor = eli_family::triplet_density_factor(wavy);
 	cube &aa = cubes[cube_type::Eli_aa], &bb = cubes[cube_type::Eli_bb], &tr = cubes[cube_type::Eli_triplet];
-	ProgressBar *progress = NULL;
-	if (!nodate)
-		progress = new ProgressBar(aa.get_size(0), 50, "=", " ", "Calculating Values");
-#pragma omp parallel for schedule(dynamic)
-	for (int i = 0; i < aa.get_size(0); i++)
-	{
-		eli_family::SpinFields f;
-		for (int j = 0; j < aa.get_size(1); j++)
-			for (int k = 0; k < aa.get_size(2); k++)
-			{
-				eli_family::spin_fields(wavy, aa.get_pos(i, j, k), f);
-				aa.set_value(i, j, k, sanitize_finite(eli_family::eli_d(f.rho[0], eli_family::g_same_spin(f, 0))));
-				if (bb.get_loaded()) bb.set_value(i, j, k, sanitize_finite(eli_family::eli_d(f.rho[1], eli_family::g_same_spin(f, 1))));
-				if (tr.get_loaded()) tr.set_value(i, j, k, sanitize_finite(eli_family::eli_d(factor * (f.rho[0] + f.rho[1]), eli_family::g_triplet(f))));
-			}
-		if (!nodate)
-			progress->update();
-	}
+	vec F;
+	tiled_points(aa, wavy, radius, wrap, [&](std::vector<i3> &idx, const vec &x, const vec &y, const vec &z) {
+		spin_field_rows(wavy, x, y, z, F);
+		const int nv = sum_images(idx, { { F.data(), spin_row } });
+		for (int p = 0; p < nv; p++) {
+			eli_family::SpinFields f;
+			std::memcpy(&f, F.data() + (size_t)spin_row * p, sizeof(f));
+			const i3 &i = idx[p];
+			aa.set_value(i[0], i[1], i[2], sanitize_finite(eli_family::eli_d(f.rho[0], eli_family::g_same_spin(f, 0))));
+			if (bb.get_loaded()) bb.set_value(i[0], i[1], i[2], sanitize_finite(eli_family::eli_d(f.rho[1], eli_family::g_same_spin(f, 1))));
+			if (tr.get_loaded()) tr.set_value(i[0], i[1], i[2], sanitize_finite(eli_family::eli_d(factor * (f.rho[0] + f.rho[1]), eli_family::g_triplet(f))));
+		}
+	});
 	if (!nodate)
 	{
-		delete (progress);
 		_time_point end = get_time();
 		print_time(start, end, file);
 	}
@@ -720,21 +724,32 @@ void Calc_Prop(
 	const bool rdg = Cubes[cube_type::RDG].get_loaded(), lap = Cubes[cube_type::Lap].get_loaded(), elf = Cubes[cube_type::Elf].get_loaded(), eli = Cubes[cube_type::Eli].get_loaded();
 	const bool hess = rdg || lap;
 	const int s = hess ? 11 : 5;
+	const bool spin_elf = elf && eli_family::spin_split(wavy) != eli_family::SpinSplit::halves;
 	cube &rho_s = Cubes[cube_type::Rho];
 	if (rdg)
 		rho_s.set_zero();
-	vec F;
-	tiled_points(rho_s, wavy, radius, wrap, [&](const std::vector<i3> &idx, const vec &x, const vec &y, const vec &z) {
-		const int np = (int)idx.size();
-		F.resize((size_t)s * np);
-		wavy.compute_fields_batch(np, x.data(), y.data(), z.data(), hess, F.data());
-		//without wrap every point owns its cell; the periodic images of wrap share cells, so their sum stays in order
-#pragma omp parallel for schedule(static) if (!wrap)
+	vec F, S;
+	tiled_points(rho_s, wavy, radius, wrap, [&](std::vector<i3> &idx, const vec &x, const vec &y, const vec &z) {
+		F.resize((size_t)s * idx.size());
+		wavy.compute_fields_batch((int)idx.size(), x.data(), y.data(), z.data(), hess, F.data());
+		std::vector<std::pair<double *, int>> rows{ { F.data(), s } };
+		if (spin_elf) {
+			spin_field_rows(wavy, x, y, z, S);
+			rows.push_back({ S.data(), spin_row });
+		}
+		const int np = sum_images(idx, rows);
+		//every row owns its cell now
+#pragma omp parallel for schedule(static)
 		for (int p = 0; p < np; p++) {
 			const double *q = F.data() + (size_t)s * p, rho = q[0], g2 = q[1] * q[1] + q[2] * q[2] + q[3] * q[3];
 			const i3 &i = idx[p];
 			auto add = [&](cube &c, const double v) { c.set_value(i[0], i[1], i[2], c.get_value(i[0], i[1], i[2]) + sanitize_finite(v)); };
-			if (elf)
+			if (spin_elf) {
+				eli_family::SpinFields f;
+				std::memcpy(&f, S.data() + (size_t)spin_row * p, sizeof(f));
+				add(Cubes[cube_type::Elf], eli_family::elf(f));
+			}
+			else if (elf)
 				add(Cubes[cube_type::Elf], rho > 0 ? 1 / (1 + pow(constants::ctelf * pow(rho, constants::c_m53) * (q[4] * 0.5 - 0.125 * g2 / rho), 2)) : 0.0);
 			if (eli) {
 				const double g = rho * q[4] - 0.25 * g2;
@@ -1246,7 +1261,7 @@ void fukui_analysis(options &opt, std::ostream &log2)
 		log2 << build_date;
 
 	err_checkf(opt.wfn != "", "Error, no wfn file specified! Use -fukui_analysis <wfn> or -wfn <wfn>.", log2);
-	WFN wavy(opt.wfn);
+	WFN wavy(opt.wfn, opt.charge, opt.mult);
 	log2 << "\nConceptual-DFT reactivity analysis of " << opt.wfn.string() << endl;
 	citations::cite(citations::Method::Fukui, log2);
 	for (const citations::Method m : { citations::Method::Hirshfeld, citations::Method::TFVC, citations::Method::MBIS, citations::Method::EMBIS })

@@ -268,6 +268,58 @@ TEST(ScatteringCoverageHklTests, FractionalHklHexagonalImagesStayOnGrid)
 	EXPECT_EQ(p6.get_sym()[0][0].size(), 6u);
 	EXPECT_GT(hkl1.size(), 100u);
 	EXPECT_EQ(hkl6, hkl1);
+	hkl6.clear(), hkl1.clear();
+	generate_fractional_hkl(6.0, hkl6, {}, p6, log, d3{ 0.1, 0.1, 0.0 }, false);
+	generate_fractional_hkl(6.0, hkl1, {}, p1, log, d3{ 0.1, 0.1, 0.0 }, false);
+	EXPECT_GT(hkl1.size(), 50u);
+	EXPECT_EQ(hkl6, hkl1);
+}
+
+//beta = 125: rows that enter the sphere only at l > 0 used to be dropped whole. Every index with d >= dmin or its Friedel mate is listed
+TEST(ScatteringCoverageHklTests, FractionalHklObliqueCellIsComplete)
+{
+	cell c(10.0, 10.0, 10.0, 90.0, 125.0, 90.0);
+	const double dmin = 1.5;
+	hkl_list_d hkl;
+	std::ostringstream log;
+	generate_fractional_hkl(dmin, hkl, {}, c, log, d3{ 1.0, 1.0, 0.5 }, false);
+	int wanted = 0, missing = 0;
+	for (int h = -10; h <= 10; h++)
+		for (int k = -10; k <= 10; k++)
+			for (int l = 0; l <= 20; l++)
+			{
+				const d3 v{ double(h), double(k), 0.5 * l };
+				if ((h == 0 && k == 0 && l == 0) || c.get_d_of_hkl(v) < dmin)
+					continue;
+				wanted++;
+				if (hkl.count(v) + hkl.count(d3{ -v[0], -v[1], -v[2] }) == 0)
+					missing++;
+			}
+	EXPECT_GT(wanted, 900);
+	EXPECT_EQ(missing, 0);
+	for (const d3& v : hkl)
+		EXPECT_GE(c.get_d_of_hkl(v), 0.9 * dmin);
+}
+
+//a step of 0 gives the plane with that index 0, the same rows the full list has there
+TEST(ScatteringCoverageHklTests, FractionalHklZeroStepIsAPlane)
+{
+	cell c(10.0, 10.0, 10.0, 90.0, 125.0, 90.0);
+	hkl_list_d full;
+	std::ostringstream log;
+	generate_fractional_hkl(3.0, full, {}, c, log, d3{ 0.5, 0.5, 0.5 }, false);
+	for (int i = 0; i < 3; i++)
+	{
+		d3 step{ 0.5, 0.5, 0.5 };
+		step[i] = 0.0;
+		hkl_list_d plane, expected;
+		generate_fractional_hkl(3.0, plane, {}, c, log, step, false);
+		for (const d3& v : full)
+			if (v[i] == 0.0)
+				expected.emplace(v);
+		EXPECT_GT(expected.size(), 50u) << i;
+		EXPECT_EQ(plane, expected) << i;
+	}
 }
 
 //read_hkl_full: text and one-character lines are skipped, F and sigma(F) follow from F^2 and sigma(F^2)
@@ -279,7 +331,10 @@ TEST(ScatteringCoverageHklTests, ReadHklFullDerivesFAndSigma)
 		out << "CELL 0.71073 4 4 4 90 90 90\n"
 			<< "x\n"
 			<< "   1   0   0  100.00   10.00\n"
-			<< "   0   0   1  400.00   20.00\n";
+			<< "   0   0   1  400.00   20.00\n"
+			<< "   1   0   0  900.00   10.00\n"
+			<< "   0   0   0    0.00    0.00\n"
+			<< "   0   0   0    0.00    0.00\n";
 	}
 	cell c(kA, kA, kA, 90.0, 90.0, 90.0);
 	hkl_list hkl;
@@ -289,6 +344,8 @@ TEST(ScatteringCoverageHklTests, ReadHklFullDerivesFAndSigma)
 	fs::remove(path);
 	EXPECT_EQ(hkl, (hkl_list{ i3{ 0, 0, 1 }, i3{ 1, 0, 0 } }));
 	EXPECT_EQ(enlarged, hkl);
+	//the second 1 0 0 is dropped and counted, 0 0 0 is no reflection
+	EXPECT_EQ(parse_after(log.str(), "WARNING: "), 1);
 	//obs follows the (h,k,l) order of the set, not the file: (0,0,1) comes first
 	ASSERT_EQ(obs.F_obs.size(), 2u);
 	EXPECT_DOUBLE_EQ(obs.F_obs2[1], 100.0);
@@ -301,6 +358,51 @@ TEST(ScatteringCoverageHklTests, ReadHklFullDerivesFAndSigma)
 	EXPECT_EQ(parse_after(log.str(), "Nr of reflections read from file: "), 2);
 	EXPECT_EQ(parse_after(log.str(), "Number of symmetry operations: "), 1);
 	EXPECT_EQ(parse_after(log.str(), "Nr of reflections to be used: "), 2);
+}
+
+//F2 and sigma with any number of decimals, touching, in wide fields, with a batch number, without a point; the last line has no newline
+TEST(ScatteringCoverageHklTests, ReadHklFullTellsF2FromSigma)
+{
+	struct row { const char* rest; double F2, sigma; };
+	const std::vector<row> rows{
+		{ "  100.00   10.00", 100.0, 10.0 },
+		{ "  200.09   24.56   2", 200.09, 24.56 },
+		{ " 200.098  24.561", 200.098, 24.561 },
+		{ "  200.098   24.561", 200.098, 24.561 },
+		{ "-9.52332 47.2411   3", -9.52332, 47.2411 },
+		{ "377108.011461.00", 377108.0, 11461.0 },
+		{ "99999.9999999.999999", 99999.99, 99999.99 },
+		{ "-9999.99-9999.99-999", -9999.99, -9999.99 },
+		{ "999999.9      4.1234", 999999.9, 4.0 },
+		{ " 123456.     12.", 123456.0, 12.0 },
+		{ "   199.36   24.47", 199.36, 24.47 },
+		{ "     44.75      8.97      0.00", 44.75, 8.97 },
+		{ "123456.7812345.67", 123456.78, 12345.67 },
+		{ "  44.034       9   1", 44.034, 9.0 },
+		{ "       2   1.146   1", 2.0, 1.146 },
+		{ "  12.345     0.5", 12.345, 0.5 } };
+	const fs::path path = tmp("fields.hkl");
+	{
+		std::ofstream out(path);
+		out << "   0   0   0\n";
+		for (size_t i = 0; i < rows.size(); i++)
+			out << (i ? "\n" : "") << std::setw(4) << i + 1 << "   0   0" << rows[i].rest;
+	}
+	cell c(kA, kA, kA, 90.0, 90.0, 90.0);
+	hkl_list hkl;
+	scatter_data obs;
+	std::ostringstream log;
+	read_hkl_full(path, hkl, {}, c, log, obs, false);
+	ASSERT_EQ(obs.F_obs2.size(), rows.size());
+	for (size_t i = 0; i < rows.size(); i++) {
+		EXPECT_FLOAT_EQ(static_cast<float>(obs.F_obs[i] < 0 ? -obs.F_obs2[i] : obs.F_obs2[i]), static_cast<float>(rows[i].F2)) << rows[i].rest;
+		EXPECT_FLOAT_EQ(static_cast<float>(obs.sigma_obs2[i]), static_cast<float>(rows[i].sigma)) << rows[i].rest;
+	}
+	for (const char* bad : { "  100.00", "  100.00   1-.00", "   1.2.3   10.00" }) {
+		std::ofstream(path) << "   1   0   0" << bad << "\n";
+		EXPECT_EXIT({ read_hkl_full(path, hkl, {}, c, std::cerr, obs, false); }, ::testing::ExitedWithCode(ERROR_CHECK_EXIT_CODE), "F2 and sigma") << bad;
+	}
+	fs::remove(path);
 }
 
 //-twin: the fit set and obs stay the measured reflections, the table set gains R h of every measured h
@@ -394,6 +496,8 @@ TEST(ScatteringCoverageCifTests, ReadAtomsRejectsRowByLabelAndType)
 		EXPECT_TRUE(asym.empty()) << debug;
 		EXPECT_EQ(types, (ivec{ 6 })) << debug;
 		EXPECT_NE(log.str().find("CIF row Q1 has type N but the wavefunction atom at its position is C, skipping!"), std::string::npos) << debug;
+		//allow_empty: a SALTED pass whose missing atoms the spherical fill adds stays quiet
+		EXPECT_EQ(log.str().find("WARNING"), std::string::npos) << debug;
 		if (debug)
 			EXPECT_NE(log.str().find("I did not find this atom! Tolerances were: "), std::string::npos);
 	}
@@ -884,6 +988,30 @@ TEST(ScatteringCoverageTransformTests, CalcSfRecurrenceMatchesDirectSumAndThread
 	}
 }
 
+//a negative step, and steps and dmin that leave no reflection, stop instead of writing an empty table
+TEST(ScatteringCoverageDiffuseDeathTests, NegativeStepAndEmptyListStop)
+{
+	//no scoped_cwd: the child of a death test runs this again and cannot recreate the parent's working directory
+	options opt;
+	opt.wfn = fs::temp_directory_path() / "nos_diffuse_refuse.wfn";
+	opt.cif = fs::temp_directory_path() / "nos_diffuse_refuse.cif";
+	write_gaussian_h_wfn(opt.wfn);
+	write_p1_cif(opt.cif, "H1 H 0.0 0.0 0.0\n");
+	opt.partition_type = PartitionType::Becke;
+	opt.use_gpu = false;
+	opt.no_date = true;
+	auto refuse = [&](const d3& step, const double dmin) {
+		std::cout.rdbuf(std::cerr.rdbuf());
+		opt.sfac_diffuse = step;
+		opt.dmin = dmin;
+		calc_sfac_diffuse(opt, std::cout);
+	};
+	EXPECT_EXIT(refuse(d3{ 0.5, -0.5, 0.5 }, 4.0), ::testing::ExitedWithCode(ERROR_CHECK_EXIT_CODE), "must not be negative");
+	EXPECT_EXIT(refuse(d3{ 1.0, 1.0, 1.0 }, 100.0), ::testing::ExitedWithCode(ERROR_CHECK_EXIT_CODE), "no reflection within dmin");
+	fs::remove(opt.wfn);
+	fs::remove(opt.cif);
+}
+
 //calc_sfac_diffuse: a normalised Gaussian on one hydrogen at the origin gives F = exp(-k^2/4), real,
 //on the half-integer reflection set, written as a non-integer tsc into the working directory
 TEST(ScatteringCoverageDiffuseTests, GaussianDiffuseTableMatchesAnalyticTransform)
@@ -988,12 +1116,16 @@ TEST(ScatteringCoverageCubeTests, CubeElectronDiffractionWithGeneratedReflection
 	}
 }
 
-//a NaN structure factor ends the run when the block is built
+//NaN structure factors end the run when the block is built, also with one in every thread's rows
 TEST(ScatteringCoverageBlockTests, NanStructureFactorIsFatal)
 {
 	const cvec2 sf{ cvec{ cdouble(std::nan(""), 0.0) } };
 	const hkl_list hkl{ i3{ 1, 0, 0 } };
 	EXPECT_EXIT({ itsc_block b(sf, svec{ "C1" }, hkl); }, ::testing::ExitedWithCode(ERROR_CHECK_EXIT_CODE), ".*");
+	svec labels;
+	for (int i = 0; i < 64; i++)
+		labels.push_back("C" + std::to_string(i + 1));
+	EXPECT_EXIT({ itsc_block b(cvec2(64, sf[0]), labels, hkl); }, ::testing::ExitedWithCode(ERROR_CHECK_EXIT_CODE), ".*");
 }
 
 //the member prologue is byte for byte the head of the file write_tscb_file produces
@@ -1068,13 +1200,14 @@ TEST(ScatteringCoverageBlockTests, ValidateDimensionsThrowsOnBrokenTables)
 		EXPECT_THROW(short_row.write_tsc_file("a.cif", "a.tsc"), std::runtime_error);
 	}
 	{
-		//a duplicate label is dropped at construction, so the row count no longer matches the scatterers
-		//and scatterer_size() reports 0 for the mismatch
+		//two rows under one label cannot be told apart; a repeated atomID is the same atom and goes with its row
 		const cvec2 twice{ cvec{ cdouble(1.0, 0.0) }, cvec{ cdouble(2.0, 0.0) } };
-		const itsc_block duplicate(twice, svec{ "C1", "C1" }, hkl_list{ i3{ 1, 0, 0 } });
-		EXPECT_EQ(duplicate.get_scatterers().size(), 1u);
-		EXPECT_EQ(duplicate.scatterer_size(), 0u);
-		EXPECT_THROW(duplicate.write_tsc_file("a.cif", "a.tsc"), std::runtime_error);
+		const hkl_list hkl{ i3{ 1, 0, 0 } };
+		EXPECT_THROW(itsc_block(twice, svec{ "C1", "C1" }, hkl), std::runtime_error);
+		const atomID id(0.1, 0.2, 0.3, 0, 6);
+		const itsc_block duplicate(twice, std::vector<atomID>{ id, id }, hkl);
+		EXPECT_EQ(duplicate.scatterer_size(), 1u);
+		EXPECT_EQ(duplicate.get_sf_for_scatterer(0), twice[0]);
 	}
 	EXPECT_FALSE(fs::exists(cwd.dir / "a.tsc") && fs::file_size(cwd.dir / "a.tsc") > 0);
 }

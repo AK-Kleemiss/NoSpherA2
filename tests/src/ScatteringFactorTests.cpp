@@ -805,6 +805,8 @@ TEST(ScatteringFactorCifTests, ReadAtomsReportsUnmatchedRow)
 	fs::remove(cif);
 	EXPECT_EQ(labels, (svec{ "C1" }));
 	EXPECT_NE(log.str().find("I did not find this atom! Tolerances were:"), std::string::npos);
+	EXPECT_NE(log.str().find("WARNING: 1 CIF atom(s)"), std::string::npos);
+	EXPECT_NE(log.str().find("left out of its table: N1\n"), std::string::npos);
 	EXPECT_EQ(types, (ivec{ 6 }));
 }
 
@@ -1113,40 +1115,116 @@ TEST(ScatteringFactorBlockTests, TscbNegativeSizesRejected)
 	EXPECT_THROW(block b(tmp("missing.tscb")), std::runtime_error);
 }
 
-//checked merge: a tscb input is converted beside itself, the first file fixes the
-//reflection list (000 dropped), a Friedel mate in the second file is conjugated, an
-//unmatched reflection is skipped and a new scatterer is appended with zeros elsewhere
+//checked merge: a tscb input is read as it is, a Friedel mate in the second file is conjugated, the first file wins for
+//a shared atom, and a .tsc beside the .tscb is not touched
 TEST(ScatteringFactorMergeTests, CheckedMergeConjugatesFriedelMates)
 {
 	scoped_cwd cwd("merge_checked");
 	const hkl_list hkl_a{ i3{ 1, 0, 0 }, i3{ 0, 1, 0 }, i3{ 0, 0, 0 } };
 	//the block orders reflections like the set: (0,0,0), (0,1,0), (1,0,0)
-	cvec2 sf_a{ { cdouble(9.0, 9.0), cdouble(2.0, 2.0), cdouble(1.0, 1.0) }, { cdouble(9.0, 9.0), cdouble(4.0, 4.0), cdouble(3.0, 3.0) } };
+	cvec2 sf_a{ { cdouble(9.0, 9.0), cdouble(2.0, 2.0), cdouble(1.0 / 3.0, 1.0) }, { cdouble(9.0, 9.0), cdouble(4.0, 4.0), cdouble(3.0, 3.0) } };
 	block a(sf_a, svec{ "C1", "O1" }, hkl_a, "TITLE a\nSYMM: expanded");
-	a.write_tscb_file("a.cif", "a.tscb");
-	{
-		std::ofstream out("b.tsc");
-		out << "TITLE: b\nSYMM: expanded\nSCATTERERS: O1 N1\nDATA:\n-1 0 0 5.0,0.5 6.0,0.6\n2 2 2 7.0,0.7 8.0,0.8\n";
-	}
+	a.write_tscb_file("a.cif", "a.TSCB");
+	std::ofstream("a.tsc") << "untouched";
+	std::ofstream("b.tsc") << "TITLE: b\nSYMM: expanded\nSCATTERERS: O1 N1\nDATA:\n-1 0 0 5.0,0.5 6.0,0.6\n0 0 0 1.0,0.0 7.0,0.0\n\n0 1 0 7.0,0.7 8.0,0.8\n";
 	testing::internal::CaptureStdout();
-	const bool ok = merge_tscs("merge", pathvec{ "a.tscb", "b.tsc" }, false);
+	const bool ok = merge_tscs("merge", pathvec{ "a.TSCB", "b.tsc" }, false);
 	const std::string out = testing::internal::GetCapturedStdout();
 	ASSERT_TRUE(ok);
-	EXPECT_NE(out.find("Converting to:"), std::string::npos);
-	EXPECT_TRUE(fs::exists("a.tsc"));
+	EXPECT_EQ(slurp("a.tsc"), "untouched");
 	EXPECT_NE(out.find("Read 2 atoms, 1 are new."), std::string::npos);
+	EXPECT_NE(out.find("Duplicate scatterer in append: O1"), std::string::npos);
 	ASSERT_TRUE(fs::exists("combined.tscb"));
 	const block combined("combined.tscb");
 	EXPECT_EQ(combined.get_scatterers_as<std::string>(), (svec{ "C1", "O1", "N1" }));
-	ASSERT_EQ(combined.reflection_size(), 2u);
-	//set order of the first file: (0,1,0) then (1,0,0); 000 was dropped
-	EXPECT_EQ(combined.get_indices(0), (std::array<int, 3>{ 0, 1, 0 }));
-	EXPECT_EQ(combined.get_indices(1), (std::array<int, 3>{ 1, 0, 0 }));
-	EXPECT_EQ(combined.get_sf_for_scatterer(0)[1], cdouble(1.0, 1.0));
-	EXPECT_EQ(combined.get_sf_for_scatterer(1)[1], cdouble(5.0, -0.5));
-	EXPECT_EQ(combined.get_sf_for_scatterer(2)[1], cdouble(6.0, -0.6));
-	EXPECT_EQ(combined.get_sf_for_scatterer(1)[0], cdouble(4.0, 4.0));
-	EXPECT_EQ(combined.get_sf_for_scatterer(2)[0], cdouble(0.0, 0.0));
+	EXPECT_EQ(combined.get_index_vector(), a.get_index_vector());
+	EXPECT_EQ(combined.get_sf_for_scatterer(0), sf_a[0]);
+	EXPECT_EQ(combined.get_sf_for_scatterer(1), sf_a[1]);
+	EXPECT_EQ(combined.get_sf_for_scatterer(2), (cvec{ cdouble(7.0, 0.0), cdouble(8.0, 0.8), cdouble(6.0, -0.6) }));
+}
+
+//both mates of a pair stay, a reflection that not every table has is left out either way round and named, never written as
+//zero, and only tables without a common reflection are refused
+TEST(ScatteringFactorMergeTests, CheckedMergeKeepsTheCommonReflections)
+{
+	scoped_cwd cwd("merge_sets");
+	std::ofstream("a.tsc") << "TITLE: a\nSCATTERERS: C1\nDATA:\n1 0 0 5.0,1.0\n-1 0 0 6.0,-2.0\n";
+	std::ofstream("b.tsc") << "TITLE: b\nSCATTERERS: C2\nDATA:\n-1 0 0 8.0,-4.0\n1 0 0 7.0,3.0\n";
+	std::ofstream("c.tsc") << "TITLE: c\nSCATTERERS: C3\nDATA:\n1 0 0 7.0,3.0\n-1 0 0 8.0,-4.0\n0 0 1 1.0,0.0\n";
+	std::ofstream("zero.tsc") << "TITLE: z\nAD: FALSE\nSCATTERERS: C5\nDATA:\n0 0 0 6.0,0.0\n-1 0 0 8.0,-4.0\n1 0 0 7.0,3.0\n";
+	std::ofstream("other.tsc") << "TITLE: o\nSCATTERERS: C6\nDATA:\n0 2 0 1.0,0.0\n";
+	std::ofstream("half.tsc") << "TITLE: h\nSCATTERERS: C4\nDATA:\n1 0 0 7.0,3.0\n";
+	std::ofstream("half_ad.tsc") << "TITLE: h\nAD: TRUE\nSCATTERERS: C4\nDATA:\n1 0 0 7.0,3.0\n";
+	std::ofstream("a_ad.tsc") << "TITLE: a\nAD: TRUE\nSCATTERERS: C1\nDATA:\n1 0 0 5.0,1.0\n-1 0 0 6.0,-2.0\n";
+	testing::internal::CaptureStdout();
+	EXPECT_FALSE(merge_tscs("merge", pathvec{ "a.tsc", "other.tsc" }, false));
+	EXPECT_FALSE(merge_tscs("merge", pathvec{ "a.tsc", "half_ad.tsc" }, false));
+	const std::string why = testing::internal::GetCapturedStdout();
+	EXPECT_NE(why.find("Could not merge TSC files: The tables have no reflection in common"), std::string::npos) << why;
+	EXPECT_NE(why.find("Only some of the tables are marked AD: TRUE"), std::string::npos) << why;
+	EXPECT_FALSE(fs::exists("combined.tscb"));
+	const ivec2 pair{ { 1, -1 }, { 0, 0 }, { 0, 0 } };
+	const cvec f{ cdouble(7.0, 3.0), cdouble(8.0, -4.0) }, f_a{ cdouble(5.0, 1.0), cdouble(6.0, -2.0) };
+	testing::internal::CaptureStdout();
+	ASSERT_TRUE(merge_tscs("merge", pathvec{ "a.tsc", "c.tsc" }, false));
+	EXPECT_EQ(block("combined.tscb").get_index_vector(), pair);
+	EXPECT_EQ(block("combined.tscb").get_sf_for_scatterer(0), f_a);
+	EXPECT_EQ(block("combined.tscb").get_sf_for_scatterer(1), f);
+	ASSERT_TRUE(merge_tscs("merge", pathvec{ "c.tsc", "a.tsc" }, false));
+	EXPECT_EQ(block("combined.tscb").get_index_vector(), pair);
+	EXPECT_EQ(block("combined.tscb").get_sf_for_scatterer(0), f);
+	EXPECT_EQ(block("combined.tscb").get_sf_for_scatterer(1), f_a);
+	ASSERT_TRUE(merge_tscs("merge", pathvec{ "zero.tsc", "a.tsc" }, false));
+	EXPECT_EQ(block("combined.tscb").get_index_vector(), (ivec2{ { -1, 1 }, { 0, 0 }, { 0, 0 } }));
+	ASSERT_TRUE(merge_tscs("merge", pathvec{ "a_ad.tsc", "half_ad.tsc" }, false));
+	EXPECT_EQ(block("combined.tscb").get_index_vector(), (ivec2{ { 1 }, { 0 }, { 0 } })) << "no mate stands in with anomalous dispersion";
+	const std::string out = testing::internal::GetCapturedStdout();
+	EXPECT_NE(out.find("WARNING: 1 reflection(s) are not in every table and are left out, e.g. 0 0 1"), std::string::npos) << out;
+	EXPECT_NE(out.find("WARNING: 1 reflection(s) are not in every table and are left out, e.g. 0 0 0"), std::string::npos) << out;
+	EXPECT_NE(out.find("WARNING: 1 reflection(s) are not in every table and are left out, e.g. -1 0 0"), std::string::npos) << out;
+	ASSERT_TRUE(merge_tscs("merge", pathvec{ "a.tsc", "b.tsc", "half.tsc" }, false));
+	const block combined("combined.tscb");
+	EXPECT_EQ(combined.get_index_vector(), (ivec2{ { 1, -1 }, { 0, 0 }, { 0, 0 } }));
+	EXPECT_EQ(combined.get_sf_for_scatterer(0), (cvec{ cdouble(5.0, 1.0), cdouble(6.0, -2.0) }));
+	EXPECT_EQ(combined.get_sf_for_scatterer(1), (cvec{ cdouble(7.0, 3.0), cdouble(8.0, -4.0) }));
+	EXPECT_EQ(combined.get_sf_for_scatterer(2), (cvec{ cdouble(7.0, 3.0), cdouble(7.0, -3.0) }));
+}
+
+//a tscb with a NaN, without reflections or with a label twice is refused, and so is a streamed NaN
+TEST(ScatteringFactorBlockTests, TscbReaderRefusesNanEmptyAndRepeatedLabels)
+{
+	const fs::path out = tmp("refused.tscb");
+	const auto write = [&out](const svec& labels, const cvec2& rows)
+	{
+		std::string names;
+		for (const std::string& l : labels)
+			names += (names.empty() ? "" : " ") + l;
+		std::ofstream o(out, std::ios::binary | std::ios::trunc);
+		write_le_int(o, 0);
+		write_le_int(o, static_cast<int>(names.size()));
+		o << names;
+		write_le_int(o, static_cast<int>(rows[0].size()));
+		for (size_t r = 0; r < rows[0].size(); r++)
+		{
+			for (int d = 0; d < 3; d++)
+				write_le_int(o, d == 0 ? static_cast<int>(r) + 1 : 0);
+			for (const cvec& row : rows)
+				o.write(reinterpret_cast<const char*>(&row[r]), sizeof(cdouble));
+		}
+	};
+	const cdouble one(1.0, 0.0), bad(0.0, std::numeric_limits<double>::quiet_NaN());
+	write({ "C1", "C2" }, { { one, one }, { one, one } });
+	EXPECT_EQ(block(out).reflection_size(), 2u);
+	write({ "C1", "C2" }, { { one, one }, { one, bad } });
+	EXPECT_THROW(block b(out), std::runtime_error);
+	write({ "C1" }, { {} });
+	EXPECT_THROW(block b(out), std::runtime_error);
+	write({ "C1", "C1" }, { { one }, { one } });
+	EXPECT_THROW(block b(out), std::runtime_error);
+	fs::remove(out);
+	std::ostringstream stream;
+	std::vector<char> buffer;
+	EXPECT_THROW(block::write_tscb_reflection_block(stream, ivec2{ { 1 }, { 0 }, { 0 } }, cvec2{ { bad } }, buffer), std::runtime_error);
 }
 
 //the text output path keeps the first file's header and lists all scatterers
@@ -1157,18 +1235,28 @@ TEST(ScatteringFactorMergeTests, CheckedMergeWritesTextTable)
 		std::ofstream out("a.tsc");
 		out << "TITLE: a\nSYMM: expanded\nAD: TRUE\nSCATTERERS: C1\nDATA:\n1 0 0 1.0,0.0\n1 0 0 9.0,9.0\n";
 		std::ofstream out2("b.tsc");
-		out2 << "TITLE: b\nSCATTERERS: N1\nDATA:\n1 0 0 2.0,0.0\n";
+		out2 << "TITLE: b\nAD: TRUE\nSCATTERERS: N1\nDATA:\n1 0 0 2.0,0.0\n";
 	}
 	ASSERT_TRUE(merge_tscs("merge", pathvec{ "a.tsc", "b.tsc" }, true));
 	const std::string text = slurp("combined.tsc");
-	EXPECT_NE(text.find("TITLE: combined\n"), std::string::npos);
-	EXPECT_NE(text.find("SCATTERERS: C1 N1\nDATA:\n"), std::string::npos);
+	EXPECT_NE(text.find("TITLE: combined\nSYMM: expanded\nAD: TRUE\nSCATTERERS: C1 N1\nDATA:\n"), std::string::npos);
 	//the duplicate row of the first file is ignored, the first value wins
 	EXPECT_NE(text.find("1 0 0 1.00000000e+00,0.00000000e+00 2.00000000e+00,0.00000000e+00 "), std::string::npos);
 	EXPECT_EQ(text.find("9.00000000e+00"), std::string::npos);
 }
 
-//unchecked merge trusts row order: equal counts merge by position, more or fewer rows fail
+//AD is a header line of its own, blanks after the colon are optional
+TEST(ScatteringFactorBlockTests, AnomalousDispersionIsReadAtTheLineStart)
+{
+	const auto flag = [](const std::string& header) { return block(cvec2{ { cdouble(1.0, 0.0) } }, svec{ "C1" }, ivec2{ { 1 }, { 0 }, { 0 } }, header).get_AD(); };
+	EXPECT_TRUE(flag("AD: TRUE"));
+	EXPECT_TRUE(flag("TITLE: x\r\nAD:TRUE\r\nSYMM: expanded"));
+	EXPECT_TRUE(flag("TITLE: x\nAD: \ttrue\n"));
+	EXPECT_FALSE(flag("COMMENT: lab LOAD: test\nAD: FALSE"));
+	EXPECT_FALSE(flag("TITLE: AD: TRUE\nAD:"));
+}
+
+//unchecked merge trusts row order: equal counts merge by position, more or fewer rows fail, a differing AD flag does not
 TEST(ScatteringFactorMergeTests, UncheckedMergeRequiresEqualRowCounts)
 {
 	scoped_cwd cwd("merge_unchecked");
@@ -1181,7 +1269,11 @@ TEST(ScatteringFactorMergeTests, UncheckedMergeRequiresEqualRowCounts)
 		out3 << "TITLE: c\nSCATTERERS: N1\nDATA:\n1 0 0 4.0,0.0\n";
 		std::ofstream out4("d.tsc");
 		out4 << "TITLE: d\nSCATTERERS: N1\nDATA:\n1 0 0 4.0,0.0\n0 1 0 4.0,0.0\n2 0 0 4.0,0.0\n";
+		std::ofstream out5("ad.tsc");
+		out5 << "TITLE: e\nAD: TRUE\nSCATTERERS: N2\nDATA:\n1 0 0 4.0,1.0\n0 1 0 5.0,1.0\n";
 	}
+	ASSERT_TRUE(merge_tscs_without_checks("merge", pathvec{ "a.tsc", "ad.tsc" }, false));
+	EXPECT_EQ(block("combined.tscb").get_sf_for_scatterer(1), (cvec{ cdouble(4.0, 1.0), cdouble(5.0, 1.0) }));
 	ASSERT_TRUE(merge_tscs_without_checks("merge", pathvec{ "a.tsc", "b.tsc" }, false));
 	const block combined("combined.tscb");
 	ASSERT_EQ(combined.reflection_size(), 2u);
@@ -1192,10 +1284,9 @@ TEST(ScatteringFactorMergeTests, UncheckedMergeRequiresEqualRowCounts)
 	EXPECT_FALSE(merge_tscs_without_checks("merge", pathvec{ "a.tsc", "d.tsc" }, false));
 	const std::string err = testing::internal::GetCapturedStderr();
 	EXPECT_NE(err.find("Could not merge TSC files: A merged TSC file contains a different number of reflections"), std::string::npos);
-	EXPECT_NE(err.find("Could not merge TSC files: A merged TSC file contains more reflections than the first file"), std::string::npos);
 }
 
-//every malformed input is reported on stderr and answered with false instead of a throw
+//every malformed input is reported on stderr and stdout and answered with false instead of a throw
 TEST(ScatteringFactorMergeTests, MalformedInputsReturnFalse)
 {
 	scoped_cwd cwd("merge_bad");
@@ -1204,21 +1295,32 @@ TEST(ScatteringFactorMergeTests, MalformedInputsReturnFalse)
 		std::ofstream("noscat.tsc") << "TITLE: x\nDATA:\n1 0 0 1.0,0.0\n";
 		std::ofstream("badvalue.tsc") << "TITLE: x\nSCATTERERS: C1\nDATA:\n1 0 0 1.0\n";
 		std::ofstream("badcount.tsc") << "TITLE: x\nSCATTERERS: C1 O1\nDATA:\n1 0 0 1.0,0.0\n";
+		std::ofstream("fractional.tsc") << "TITLE: x\nSCATTERERS: C1\nDATA:\n1.000 0.000 0.000 1.0,0.0\n";
+		std::ofstream("norows.tsc") << "TITLE: x\nSCATTERERS: C1\nDATA:\n\n";
+		std::ofstream("twice.tsc") << "TITLE: x\nSCATTERERS: C1 C1\nDATA:\n1 0 0 1.0,0.0 2.0,0.0\n";
 	}
 	EXPECT_FALSE(merge_tscs("", pathvec{ "nodata.tsc" }, false));
 	EXPECT_FALSE(merge_tscs("merge", pathvec{}, false));
 	testing::internal::CaptureStderr();
+	testing::internal::CaptureStdout();
 	EXPECT_FALSE(merge_tscs("merge", pathvec{ "nodata.tsc" }, false));
 	EXPECT_FALSE(merge_tscs("merge", pathvec{ "noscat.tsc" }, false));
 	EXPECT_FALSE(merge_tscs("merge", pathvec{ "badvalue.tsc" }, false));
 	EXPECT_FALSE(merge_tscs("merge", pathvec{ "badcount.tsc" }, false));
 	EXPECT_FALSE(merge_tscs("merge", pathvec{ "absent.tsc" }, false));
+	EXPECT_FALSE(merge_tscs("merge", pathvec{ "fractional.tsc" }, false));
+	EXPECT_FALSE(merge_tscs("merge", pathvec{ "norows.tsc" }, false));
+	EXPECT_FALSE(merge_tscs("merge", pathvec{ "twice.tsc" }, false));
 	const std::string err = testing::internal::GetCapturedStderr();
+	EXPECT_NE(testing::internal::GetCapturedStdout().find("Could not merge TSC files: Failed to open TSC file: absent.tsc"), std::string::npos);
 	EXPECT_NE(err.find("TSC file contains no DATA section"), std::string::npos);
 	EXPECT_NE(err.find("TSC file contains no scatterers"), std::string::npos);
 	EXPECT_NE(err.find("Invalid TSC complex value: 1.0"), std::string::npos);
 	EXPECT_NE(err.find("Scatterer and form-factor counts differ in TSC row"), std::string::npos);
 	EXPECT_NE(err.find("Failed to open TSC file: absent.tsc"), std::string::npos);
+	EXPECT_NE(err.find("No integer h k l in TSC row: 1.000 0.000 0.000"), std::string::npos);
+	EXPECT_NE(err.find("TSC file contains no reflections"), std::string::npos);
+	EXPECT_NE(err.find("Scatterer label C1 occurs more than once in one table"), std::string::npos);
 	EXPECT_FALSE(fs::exists("combined.tscb"));
 }
 

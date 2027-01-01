@@ -6,6 +6,9 @@
 #include "core/salted/SALTED_utilities.h"
 #include "core/salted/SALTED_equicomb.h"
 #include "core/salted/SALTED_predictor.h"
+#ifdef NOSPHERA2_USE_GPU
+#include "core/gpu/salted_gpu.h"
+#endif
 #include "core/wfn/wfn_class.h"
 #include "core/wfn/basis_set.h"
 #include "core/properties/cube.h"
@@ -1312,6 +1315,10 @@ TEST(SaltedFchkEquicombTests, NearSymmetricSitesKeepTheNorm)
 		const SALTEDDescriptors v = SALTED_Utils::calculate_SALTED_descriptors(sys, hp);
 		ASSERT_EQ(v.nchannels(), nchan);
 		ASSERT_EQ(v.values().size(), static_cast<size_t>(natoms) * nchan * (nang + 1) * (nang + 1));
+#ifdef NOSPHERA2_USE_GPU
+		// the device knows its copy by address, which the descriptors of the last displacement may have had
+		salted_gpu_clear_cache();
+#endif
 		vec2 tr(natoms, vec(nang + 1, 0.0));
 		for (int i = 0; i < natoms; i++)
 			for (int l = 0; l <= nang; l++)

@@ -113,6 +113,8 @@ private:
 	XCW_log_writer writer;
 	// The lambda row of the last converged step, for the final model summary
 	XCW_log_writer::values last_row_{};
+	// `free_set`: the lowest Crit(free) of the steps that wrote files (-1 before the first) and its lambda
+	double free_best_ = -1.0, free_best_lambda_ = 0.0, free_last_lambda_ = 0.0;
 	XCW_solver scf_solver;
 
 };

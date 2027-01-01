@@ -200,7 +200,7 @@ static void merge_tshb_args(const pathvec& files, const svec& arguments, const i
 		for (at++; at < argc && arguments[at].find("-") != 0; at++)
 			cifs.push_back(arguments[at]);
 	const std::vector<std::pair<std::string, atomID>> keys = cifs.empty() ? std::vector<std::pair<std::string, atomID>>{} : cif_scatterer_keys(cifs);
-	merge_tshbs(files, "combined.tshb", cifs.empty() ? nullptr : &keys);
+	err_checkf(merge_tshbs(files, "combined.tshb", cifs.empty() ? nullptr : &keys), "Could not merge the .tshb files", std::cout);
 }
 
 std::filesystem::path options::line_wfn(const std::string &flag, const int i)
@@ -611,7 +611,10 @@ bool options::digest_run_options(const std::string &temp, int &i)
 		constants::hide_gpu_notes = false;
 	}
 	else if (temp == "-pbc")
+	{
 		pbc = stoi(arguments[i + 1]);
+		err_checkf(pbc >= 0, "-pbc takes the number of shells of neighbouring cells, 0 or more, not " + arguments[i + 1], std::cout);
+	}
 	else if (temp == "-profiling" || temp == "-profile")
 	{
 		profiling = true;
@@ -766,13 +769,14 @@ bool options::digest_partition_options(const std::string &temp, int &i)
 			filenames.push_back(arguments[i + n]);
 			n++;
 		}
+		err_checkf(!filenames.empty(), temp + " needs at least one .tsc, .tscb or .tshb file", std::cout);
 		//.tshb files carry densities, no reflections: merged by key alone, first wins, as the tables merge their columns
 		const auto n_tshb = std::count_if(filenames.begin(), filenames.end(), [](const std::filesystem::path& f) { return f.extension() == ".tshb"; });
 		err_checkf(n_tshb == 0 || n_tshb == (long)filenames.size(), "-merge takes either tables or .tshb files, not both", std::cout);
 		if (n_tshb > 0)
 			merge_tshb_args(filenames, arguments, argc, i + n);
 		else
-			merge_tscs("combine", filenames, old_tsc);
+			err_checkf(merge_tscs("combine", filenames, old_tsc), "Could not merge the tables", std::cout);
 		finished = true; return true;
 	}
 	else if (temp == "-merge_nocheck")
@@ -784,13 +788,14 @@ bool options::digest_partition_options(const std::string &temp, int &i)
 			filenames.push_back(arguments[i + n]);
 			n++;
 		}
+		err_checkf(!filenames.empty(), temp + " needs at least one .tsc, .tscb or .tshb file", std::cout);
 		//.tshb files carry densities, no reflections: merged by key alone, first wins, as the tables merge their columns
 		const auto n_tshb = std::count_if(filenames.begin(), filenames.end(), [](const std::filesystem::path& f) { return f.extension() == ".tshb"; });
 		err_checkf(n_tshb == 0 || n_tshb == (long)filenames.size(), "-merge takes either tables or .tshb files, not both", std::cout);
 		if (n_tshb > 0)
 			merge_tshb_args(filenames, arguments, argc, i + n);
 		else
-			merge_tscs_without_checks("combine", filenames, old_tsc);
+			err_checkf(merge_tscs_without_checks("combine", filenames, old_tsc), "Could not merge the tables", std::cout);
 		finished = true; return true;
 	}
 	else if (temp == "-salted_fold")
@@ -1899,7 +1904,8 @@ bool options::digest_ri_options(const std::string &temp, int &i)
 			}
 		}
 
-		std::cout << coefs.size() << " vs. " << nr_coefs << " ceofficients" << std::endl;
+		err_checkf((int)coefs.size() == nr_coefs, "-ri_cube: " + coef_file + " holds " + std::to_string(coefs.size()) +
+			" coefficients, the -ri_fit basis needs " + std::to_string(nr_coefs), std::cout);
 
 		// First name of coef_file, second name of xyz file
 		cube_from_coef_npy(coefs, wavy_aux);
@@ -2447,6 +2453,14 @@ void options::loadXCWsettings() {
 		handlers["i_sigma"] = [&](std::istream& is) {
 			if (!(is >> xcw_settings.i_sigma_cutoff))
 				throw std::runtime_error("Expected value after 'i_sigma'");
+			};
+
+		//the seed is optional: no keyword starts with a digit
+		handlers["free_set"] = [&](std::istream& is) {
+			if (!(is >> xcw_settings.free_percent) || !(xcw_settings.free_percent > 0 && xcw_settings.free_percent <= 50))
+				throw std::runtime_error("Expected a percentage above 0 and at most 50 after 'free_set'");
+			if (is >> std::ws, std::isdigit(is.peek()) && !(is >> xcw_settings.free_seed))
+				throw std::runtime_error("Could not read the seed after 'free_set'");
 			};
 
 		handlers["weighted"] = [&](std::istream&) {

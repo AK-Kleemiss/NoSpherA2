@@ -714,7 +714,8 @@ bool read_fchk_integer_block(std::ifstream& in, const char* heading, ivec& resul
 		getline_universal(in, line);
 		while (run < limit)
 		{
-				if (in.eof())
+				//the last line may lack its newline, but not the end of a number
+				if (in.fail() || (in.eof() && line.length() < size_t(12 * (run % 6 + 1))))
 						return false;
 				temp = stoi(line.substr(12 * (run % 6), 12 * (run % 6 + 1)));
 				result.push_back(temp);
@@ -732,10 +733,37 @@ bool read_fchk_double_block(std::ifstream& in, const char* heading, vec& result,
 		int limit = read_fchk_integer(line);
 		int run = 0;
 		double temp;
+		//Five 16-character fields a line: a block that has that layout to the character is parsed in parallel, any other line by line
+		const auto pos = in.tellg();
+		getline(in, line);
+		const size_t eol = !line.empty() && line.back() == '\r' ? 2 : 1, row = 80 + eol;
+		in.clear();
+		in.seekg(pos);
+		std::string block(limit > 0 ? 16 * (size_t)limit + eol * ((limit + 4) / 5) : 0, '\0');
+		in.read(block.data(), block.size());
+		bool regular = limit > 0 && (size_t)in.gcount() == block.size() && block.back() == '\n';
+		for (size_t i = row - 1; regular && i < block.size(); i += row) regular = block[i] == '\n';
+		if (regular)
+		{
+				result.resize(limit);
+#pragma omp parallel for reduction(&& : regular)
+				for (int i = 0; i < limit; i++)
+				{
+						const char* field = block.data() + row * (i / 5) + 16 * (i % 5);
+						char* end;
+						result[i] = strtod(field, &end);
+						regular = regular && end == field + 16;
+				}
+				if (regular)
+						return true;
+				result.clear();
+		}
+		in.clear();
+		in.seekg(pos);
 		getline_universal(in, line);
 		while (run < limit)
 		{
-				if (in.eof())
+				if (in.fail() || (in.eof() && line.length() < size_t(16 * (run % 5 + 1))))
 						return false;
 				temp = stod(line.substr(16 * (run % 5), 16 * (run % 5 + 1)));
 				result.push_back(temp);
