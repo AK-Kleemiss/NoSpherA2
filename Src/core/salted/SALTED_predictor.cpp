@@ -400,8 +400,8 @@ void SALTEDPredictor::build_merged(const WFN& wavy_in, options& opt_in, const pa
 			return x.type == y.type && x.exp == y.exp && x.coefficient == y.coefficient; });
 	};
 	auto radius = [](const int Z) { return Z < 114 ? constants::covalent_radii[Z] : 1.5; };
-	// Bond partners (x <= 1.3) come from cells of edge 1.3 (2 r_max): the plain pair loop took 242 s on the 241k-atom
-	// ribosome. Each atom visits its 27 cells' atoms in ascending index, as the pair loop did, so shell[0] is the same.
+	// Every partner with x <= 1.3 lies within one cell of edge 1.3 (2 r_max); the 27 cells' atoms in ascending index
+	// are the pair loop's candidates in its order, so shell[0] is unchanged.
 	const int ncen = wavy_in.get_ncen();
 	double r_max = 0.0;
 	for (int a = 0; a < ncen; a++) r_max = std::max(r_max, radius(wavy_in.get_atom_charge(a)));
@@ -434,8 +434,9 @@ void SALTEDPredictor::build_merged(const WFN& wavy_in, options& opt_in, const pa
 				}
 		std::sort(partners.begin(), partners.end());
 		std::vector<std::pair<int, double>> shell;  // model, x to its nearest atom
-		for (const int b : partners)
+		for (int k = 0; k < (int)partners.size(); k++)
 		{
+			const int b = partners[k];
 			const int Zb = wavy_in.get_atom_charge(b), m = element_model[Zb - 1];
 			if (m < 0 || m == own || sub_index[m][a] < 0) continue;
 			const double x = array_length(wavy_in.get_atom_pos(a), wavy_in.get_atom_pos(b)) / constants::ang2bohr(radius(Za) + radius(Zb));
