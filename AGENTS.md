@@ -319,7 +319,7 @@ alternative is one flag away in each case.
 
 ## Current Validation Notes
 
-As of 2027-01-01 (bonding analysis, base `dusk-bite` 80c9cf8), `-occ` with `-fba`, `-partition`, `-eli_analysis` or `-qtaim` runs SCF and analysis in one call, `-cobi` and the IBOs are part of `-fba`, denormal numbers no longer spoil the .47 archive and the NRT bond order ranges run in parallel; `ctest` on a CPU-only `release-windows` build: **1679 passed, 0 failed, 18 skipped** (2 disabled) of 1699. See `UNIT_TESTS_STATUS.md`.
+As of 2027-01-01 (bonding analysis, base `dusk-bite` 80c9cf8), `-occ` with `-fba`, `-partition`, `-eli_analysis` or `-qtaim` runs SCF and analysis in one call, `-cobi` and the IBOs are part of `-fba`, denormal numbers no longer spoil the .47 archive and the NRT bond order ranges run in parallel; `ctest` on a CPU-only `release-linux-tests` build: **1682 passed, 0 failed, 20 skipped** (2 disabled) of 1704. See `UNIT_TESTS_STATUS.md`.
 
 As of 2026-12-30 (branch `gui-findings-2`), deformation densities count ECP cores, an fchk written from a pure basis reads back pure (NPA, RGBI), `-fchk` normalises g functions rightly and `-pda` treats equal bonds alike; `ctest` without `TddftOcc` and `XcwChemspace` on a CUDA `release-windows-tests` build: **1626 passed, 0 failed, 13 skipped** (2 disabled) of 1641. See `UNIT_TESTS_STATUS.md`.
 

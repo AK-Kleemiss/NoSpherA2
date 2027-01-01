@@ -1,6 +1,8 @@
 #include "pch.h"
 
 #include "core/NoSpherA2.h"
+#include "core/base/constants.h"
+#include "core/base/dense_la.h"
 #include "core/nbo/ibo.h"
 #include "core/wfn/ccsd_density.h"
 #include "core/wfn/wfn_class.h"
@@ -59,7 +61,7 @@ TEST(IboTests, EpoxideClassification)
 		if (r.kind[k] != IBOKind::Bond) continue;
 		EXPECT_GT(r.iao_pop(r.centres[k][0], k) + r.iao_pop(r.centres[k][1], k), 0.85) << k;
 	}
-	EXPECT_GT(r.functional, r.functional_start);
+	EXPECT_GT(r.found.f, r.functional_start);
 	//the cores do not mix with the lone pairs of their atom: O 1s and C 1s keep their canonical energies to 0.3 Eh
 	EXPECT_NEAR(r.energy[0], wavy.get_MO_energy(0), 0.3);
 	EXPECT_NEAR(r.energy[1], wavy.get_MO_energy(1), 0.3);
@@ -113,7 +115,7 @@ TEST(IboTests, GbwAndMoldenAgree)
 	EXPECT_EQ(ibo_selection(a, "C1:F2").size(), 1u);
 	for (size_t at = 0; at < a.charge.size(); at++)
 		EXPECT_NEAR(a.charge[at], b.charge[at], 1e-6) << at;
-	EXPECT_NEAR(a.functional, b.functional, 1e-6);
+	EXPECT_NEAR(a.found.f, b.found.f, 1e-6);
 	for (int k = 0; k < 9; k++) {
 		EXPECT_EQ(a.kind[k], b.kind[k]) << k;
 		EXPECT_EQ(a.centres[k], b.centres[k]) << k;
@@ -123,12 +125,15 @@ TEST(IboTests, GbwAndMoldenAgree)
 	}
 }
 
-//The Boys functional of a linear molecule is almost flat: its column is skipped with the reason, and the run goes on
-TEST(IboTests, BoysThatDoesNotConvergeSkipsItsColumn)
+//The Boys functional of a linear molecule is almost flat: Jacobi sweeps alone creep for more than 1000 sweeps
+TEST(IboTests, BoysOfALinearMoleculeConverges)
 {
 	const auto p = fixture("ECP_HgI2", "HgI2_def2.gbw");
 	if (p.empty()) GTEST_SKIP() << "tests/ECP_HgI2/HgI2_def2.gbw not found";
-	EXPECT_GT(intrinsic_bond_orbitals(WFN(p), true).sweeps, 1000);
+	const Localisation found = intrinsic_bond_orbitals(WFN(p), true).found;
+	EXPECT_TRUE(found.maximum);
+	EXPECT_EQ(found.same + found.equal + found.lower, 11);
+	EXPECT_LT(found.sweeps, 11 * 500);
 	const auto dir = std::filesystem::temp_directory_path() / "nos_ibo_boys", back = std::filesystem::current_path();
 	std::filesystem::create_directories(dir);
 	std::filesystem::copy_file(p, dir / "hgi2.gbw", std::filesystem::copy_options::overwrite_existing);
@@ -141,7 +146,7 @@ TEST(IboTests, BoysThatDoesNotConvergeSkipsItsColumn)
 	std::ifstream in(dir / "hgi2.eli_log");
 	const std::string log((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
 	in.close();
-	EXPECT_NE(log.find("Boys-IBO skipped: the localisation did not converge"), std::string::npos);
+	EXPECT_EQ(log.find("Boys-IBO skipped"), std::string::npos);
 	EXPECT_NE(log.find("PM-IBO"), std::string::npos);
 	std::filesystem::remove_all(dir);
 }
@@ -149,7 +154,7 @@ TEST(IboTests, BoysThatDoesNotConvergeSkipsItsColumn)
 namespace
 {
 	//IBOs of a molecule from DUSK's SCF; text: [scf] keys after input
-	IBOResult ibo_of(const std::string& xyz, const int n, const std::string& text)
+	IBOResult ibo_of(const std::string& xyz, const int n, const std::string& text, const bool boys = false)
 	{
 		const std::filesystem::path d = std::filesystem::temp_directory_path() / ("nos_ibo_" + std::to_string(::testing::UnitTest::GetInstance()->random_seed()));
 		std::filesystem::create_directories(d);
@@ -158,7 +163,7 @@ namespace
 		std::ostringstream log;
 		const WFN w = wavefunction_from_toml(d / "m.toml", 2000.0, d / "scf.log", log);
 		std::filesystem::remove_all(d);
-		return intrinsic_bond_orbitals(w);
+		return intrinsic_bond_orbitals(w, boys);
 	}
 
 	const std::string luf3 = "Lu 0 0 0\nF 1.97 0 0\nF -0.985 1.7060700455 0\nF -0.985 -1.7060700455 0\n";
@@ -184,4 +189,142 @@ TEST(IboTests, NearlyEmptyShellsAreNoCores)
 		EXPECT_NEAR(bond[0], bond[1], 1e-3);
 		EXPECT_NEAR(bond[0], bond[2], 1e-3);
 	}
+}
+
+//The pi orbitals of C5H5- turn about the ring almost freely: sweeps alone creep, and where they end depends on the order of the atoms
+//and the orientation. HF has no grid, so both wavefunctions are the same
+TEST(IboTests, CyclopentadienylDoesNotDependOnOrderAndOrientation)
+{
+	const std::string text = "method = \"hf\"\nbasis = \"def2-svp\"\ncharge = -1\n";
+	std::ostringstream a, b;
+	a << std::fixed << std::setprecision(10), b << std::fixed << std::setprecision(10);
+	for (int i = 0; i < 10; i++) {
+		const double r = i % 2 ? 2.29 : 1.20, p = constants::TWO_PI * (i / 2) / 5.0, q = constants::TWO_PI * ((i / 2 * 2) % 5) / 5.0 + 0.3;
+		a << (i % 2 ? "H " : "C ") << r * std::cos(p) << " " << r * std::sin(p) << " 0\n";
+		b << (i % 2 ? "H " : "C ") << 0.6 * r * std::cos(q) << " " << r * std::sin(q) << " " << 0.8 * r * std::cos(q) << "\n";
+	}
+	const IBOResult x = ibo_of(a.str(), 10, text), y = ibo_of(b.str(), 10, text);
+	EXPECT_TRUE(x.found.maximum);
+	EXPECT_TRUE(y.found.maximum);
+	EXPECT_LT(x.found.curvature, 1e-6);
+	EXPECT_NEAR(x.found.f, y.found.f, 1e-6);
+}
+
+//SiCl4: four equal bonds and three lone pairs on every chlorine
+TEST(IboTests, SiliconTetrachlorideIsTetrahedral)
+{
+	const double d = 2.02 / std::sqrt(3.0);
+	std::ostringstream xyz;
+	xyz << "Si 0 0 0\nCl " << d << " " << d << " " << d << "\nCl " << -d << " " << -d << " " << d << "\nCl " << -d << " " << d << " " << -d << "\nCl " << d << " " << -d << " " << -d << "\n";
+	const IBOResult r = ibo_of(xyz.str(), 5, "method = \"hf\"\nbasis = \"def2-svp\"\n");
+	EXPECT_TRUE(r.found.maximum);
+	EXPECT_EQ(count(r, IBOKind::Bond), 4);
+	EXPECT_EQ(count(r, IBOKind::LonePair), 12);
+	vec si;
+	for (int k = 0; k < static_cast<int>(r.kind.size()); k++)
+		if (r.kind[k] == IBOKind::Bond) si.push_back(r.iao_pop(0, k));
+	for (const double q : si) EXPECT_NEAR(q, si[0], 1e-4);
+}
+
+//A maximum is one: every rotation of random orbitals away from it lowers both functionals
+TEST(IboTests, EveryRotationAwayFromTheMaximumLowersTheFunctional)
+{
+	const int n = 6, n2 = 12;
+	std::mt19937 gen(3);
+	std::normal_distribution<double> nd;
+	dMatrix2 M(n2, n), V;
+	for (int i = 0; i < n2 * n; i++) M.data()[i] = nd(gen);
+	vec w;
+	ASSERT_TRUE(la::sym_eig(la::mm(M, M, true), w, V));
+	for (int i = 0; i < n; i++)
+		for (int j = 0; j < n; j++) V(i, j) /= std::sqrt(w[j]);
+	LocalisationProblem ibo, boys;
+	ibo.first = { 0, 3, 6, 9, 12 }, ibo.L = la::mm(M, V);
+	for (int c = 0; c < 3; c++) {
+		dMatrix2 R(n, n);
+		for (int i = 0; i < n; i++)
+			for (int j = 0; j <= i; j++) R(i, j) = R(j, i) = nd(gen);
+		boys.O.push_back(R);
+	}
+	for (const bool b : { false, true }) {
+		LocalisationProblem p = b ? boys : ibo;
+		const Localisation r = localise(p, la::identity(n));
+		EXPECT_TRUE(r.maximum);
+		EXPECT_EQ(r.same + r.equal + r.lower, 11);
+		if (b) for (dMatrix2& R : p.O) R = la::congruence(r.U, R);
+		else p.L = la::mm(p.L, r.U);
+		EXPECT_NEAR(localisation_functional(p), r.f, 1e-10);
+		for (int t = 0; t < 40; t++) {
+			dMatrix2 E = la::identity(n);
+			for (int i = 0; i < n; i++)
+				for (int j = 0; j < i; j++) {
+					const double x = 0.01 * nd(gen), c = std::cos(x), s = std::sin(x);
+					for (int k = 0; k < n; k++) {
+						const double a = E(k, i), d = E(k, j);
+						E(k, i) = c * a + s * d, E(k, j) = -s * a + c * d;
+					}
+				}
+			LocalisationProblem q = p;
+			if (b) for (dMatrix2& R : q.O) R = la::congruence(E, R);
+			else q.L = la::mm(q.L, E);
+			EXPECT_LT(localisation_functional(q), r.f);
+		}
+	}
+}
+
+//No rotation of one pair of these three orbitals raises the Boys functional above 3, but one of all three reaches 3.51. Sweeps leave
+//them as they are, in exact numbers, so only the second-order step gets away
+TEST(IboTests, BoysLeavesASaddlePoint)
+{
+	LocalisationProblem p;
+	for (int c = 0; c < 3; c++) {
+		dMatrix2 O(3, 3);
+		O(c, c) = 1.0, O((c + 1) % 3, (c + 2) % 3) = O((c + 2) % 3, (c + 1) % 3) = 0.625;
+		p.O.push_back(O);
+	}
+	EXPECT_EQ(localisation_functional(p), 3.0);
+	const Localisation r = localise(p, la::identity(3), 0);
+	EXPECT_TRUE(r.maximum);
+	EXPECT_GT(r.steps, 0);
+	EXPECT_NEAR(r.f, 3.51355, 1e-5);
+}
+
+//The orbitals of a degenerate shell come out of the SCF in any rotation. The Boys orbitals do not depend on it, even from one start
+TEST(IboTests, BoysDoesNotDependOnTheRotationOfTheOrbitals)
+{
+	const int n = 8;
+	std::mt19937 gen(5);
+	std::normal_distribution<double> nd;
+	for (int t = 0; t < 10; t++) {
+		LocalisationProblem p, q;
+		dMatrix2 M(n, n), V;
+		for (int i = 0; i < n * n; i++) M.data()[i] = nd(gen);
+		vec w;
+		ASSERT_TRUE(la::sym_eig(la::mm(M, M, true), w, V));
+		for (int c = 0; c < 3; c++) {
+			dMatrix2 R(n, n);
+			for (int i = 0; i < n; i++)
+				for (int j = 0; j <= i; j++) R(i, j) = R(j, i) = nd(gen);
+			p.O.push_back(R), q.O.push_back(la::congruence(V, R));
+		}
+		const Localisation a = localise(p, dMatrix2(), 0), b = localise(q, dMatrix2(), 0);
+		EXPECT_TRUE(a.maximum && b.maximum);
+		EXPECT_NEAR(a.f, b.f, 1e-9) << t;
+		//V b.U = a.U but for the order and the signs of the orbitals
+		const dMatrix2 D = la::mm(a.U, la::mm(V, b.U), true);
+		for (int i = 0; i < n; i++) {
+			double m = 0.0;
+			for (int j = 0; j < n; j++) m = std::max(m, std::abs(D(i, j)));
+			EXPECT_NEAR(m, 1.0, 1e-6) << t;
+		}
+	}
+}
+
+//The Boys functional of the allyl cation has two maxima, 0.0023 bohr^2 apart: the higher one is taken
+TEST(IboTests, BoysTakesTheHigherMaximumOfTheAllylCation)
+{
+	const std::string xyz = "C -0.00000 0.00000 0.50154\nC 1.17847 0.00000 -0.20658\nC -1.17847 -0.00000 -0.20658\nH -0.00000 -0.00000 1.58601\nH 2.14469 -0.00000 0.29181\nH -2.14469 0.00000 0.29181\nH 1.17787 0.00000 -1.29401\nH -1.17787 -0.00000 -1.29401\n";
+	const IBOResult r = ibo_of(xyz, 8, "method = \"hf\"\nbasis = \"def2-tzvp\"\ncharge = 1\n", true);
+	EXPECT_TRUE(r.found.maximum);
+	EXPECT_NEAR(r.found.f, 58.19171, 1e-4);
 }

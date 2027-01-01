@@ -12,16 +12,6 @@ using namespace la;
 
 namespace
 {
-	//Givens rotation of columns i and j: (i, j) <- (c i + s j, -s i + c j)
-	void rotate_cols(dMatrix2 &M, const int i, const int j, const double c, const double s)
-	{
-		for (size_t r = 0; r < M.extent(0); r++) {
-			const double mi = M(r, i), mj = M(r, j);
-			M(r, i) = c * mi + s * mj;
-			M(r, j) = -s * mi + c * mj;
-		}
-	}
-
 	//Electrons in the closed shells under the valence of element Z: the noble-gas core plus filled d/f shells
 	int core_electrons(const int Z)
 	{
@@ -105,7 +95,6 @@ IBOResult intrinsic_bond_orbitals(const WFN &wavy, const bool boys)
 		r.charge[a] = wavy.get_atom_charge(a) - wavy.get_atom_ECP_electrons(a);
 	for (int mu = 0; mu < n2; mu++)
 		for (int k = 0; k < nocc; k++) r.charge[iao_atom[mu]] -= 2.0 * B(mu, k) * B(mu, k);
-	//Jacobi sweeps, exponent 4 (Knizia's ibo-ref)
 	ivec first(ncen + 1, n2);
 	for (int mu = n2 - 1; mu >= 0; mu--) first[iao_atom[mu]] = mu;
 	for (int a = ncen - 1; a >= 0; a--) first[a] = std::min(first[a], first[a + 1]);
@@ -114,7 +103,8 @@ IBOResult intrinsic_bond_orbitals(const WFN &wavy, const bool boys)
 		for (int mu = first[a]; mu < first[a + 1]; mu++) q += B(mu, i) * B(mu, j);
 		return q;
 	};
-	//Boys: <i|r_c|j> over the occupied MOs; libcint r is about the origin, the functional is origin-invariant
+	//Boys: <i|r_c|j> over the occupied MOs, about the centroid of the electrons: a shift changes the functional by a constant, and the
+	//thresholds are relative to its value
 	r.boys = boys;
 	std::array<dMatrix2, 3> R;
 	if (boys) {
@@ -129,56 +119,23 @@ IBOResult intrinsic_bond_orbitals(const WFN &wavy, const bool boys)
 					D(i, j) = iao_basis.flip[i] != iao_basis.flip[j] ? -v : v;
 				}
 			R[c] = congruence(C, D);
+			double centre = 0.0;
+			for (int i = 0; i < nocc; i++) centre += R[c](i, i) / nocc;
+			for (int i = 0; i < nocc; i++) R[c](i, i) -= centre;
 		}
 	}
-	auto functional = [&]() {
-		double f = 0.0;
-		for (int k = 0; k < nocc; k++)
-			if (boys)
-				for (int c = 0; c < 3; c++) f += R[c](k, k) * R[c](k, k);
-			else
-				for (int a = 0; a < ncen; a++) f += std::pow(pop(a, k, k), 4);
-		return f;
-	};
-	r.functional_start = functional();
 	//Two orbitals wholly on one atom leave the IBO functional unchanged under any mutual rotation, so a 1s would mix freely
 	//with a lone pair: core and valence are localised apart
 	int ncore = 0;
-	dMatrix2 U = boys ? identity(nocc) : core_first(wavy, iao_basis, ncore);
+	dMatrix2 U = boys ? dMatrix2() : core_first(wavy, iao_basis, ncore);
+	LocalisationProblem problem;
+	problem.ncore = ncore;
+	if (boys) problem.O.assign(R.begin(), R.end());
+	else problem.first = first, problem.L = B;
+	r.functional_start = localisation_functional(problem);
+	r.found = localise(problem, U);
+	U = r.found.U;
 	B = mm(B, U);
-	for (r.sweeps = 1; r.sweeps <= 1000; r.sweeps++) {
-		double grad = 0.0;
-		for (int i = 0; i < nocc; i++)
-			for (int j = i < ncore ? 0 : ncore; j < i; j++) {
-				double Aij = 0.0, Bij = 0.0;
-				if (boys)
-					for (int c = 0; c < 3; c++) {
-						const double d = R[c](i, i) - R[c](j, j), x = R[c](i, j);
-						Aij += x * x - 0.25 * d * d;
-						Bij += x * d;
-					}
-				else
-					for (int a = 0; a < ncen; a++) {
-						const double qii = pop(a, i, i), qjj = pop(a, j, j), qij = pop(a, i, j);
-						Aij += -std::pow(qii, 4) - std::pow(qjj, 4) + 6.0 * (qii * qii + qjj * qjj) * qij * qij + qii * qii * qii * qjj + qii * qjj * qjj * qjj;
-						Bij += 4.0 * qij * (qii * qii * qii - qjj * qjj * qjj);
-					}
-				grad += Bij * Bij;
-				const double phi = 0.25 * std::atan2(Bij, -Aij), c = std::cos(phi), s = std::sin(phi);
-				rotate_cols(B, i, j, c, s);
-				rotate_cols(U, i, j, c, s);
-				if (boys)
-					for (dMatrix2 &M : R) {
-						rotate_cols(M, i, j, c, s);
-						for (int q = 0; q < nocc; q++) {
-							const double mi = M(i, q), mj = M(j, q);
-							M(i, q) = c * mi + s * mj;
-							M(j, q) = -s * mi + c * mj;
-						}
-					}
-			}
-		if (std::sqrt(grad) < 1e-10) break;
-	}
 	//the same freedom inside one space: orbitals wholly on one atom are fixed by diagonalising the Fock matrix among them
 	for (int g = 0; g < 2 * ncen && !boys; g++) {
 		ivec own;
@@ -201,7 +158,6 @@ IBOResult intrinsic_bond_orbitals(const WFN &wavy, const bool boys)
 			set_col(U, own[x], col(Ug, x));
 		}
 	}
-	r.functional = functional();
 	//populations, energies, classification
 	const dMatrix2 L = mm(C, U), SL = mm(S1, L);
 	dMatrix2 iao(ncen, nocc), mul(ncen, nocc);
@@ -286,8 +242,17 @@ void print_ibo(const IBOResult &r, const WFN &wavy, std::ostream &file)
 		total += r.charge[a];
 	}
 	file << "  " << left << setw(6) << "Total" << right << setw(11) << total << "\n";
-	file << (r.boys ? "\nLocalisation sum_k |<k|r|k>|^2 (bohr^2): " : "\nLocalisation sum_k sum_A (q_A^k)^4: ") << setprecision(10) << r.functional_start << " (canonical) -> " << r.functional
-		 << " after " << r.sweeps << " sweeps, " << nocc << " doubly occupied orbitals\n" << setprecision(5);
+	file << (r.boys ? "\nLocalisation sum_k |<k|r|k>|^2 about the centroid (bohr^2): " : "\nLocalisation sum_k sum_A (q_A^k)^4: ") << setprecision(10) << r.functional_start << " (canonical) -> " << r.found.f
+		 << ", " << nocc << " doubly occupied orbitals\n" << setprecision(5);
+	if (r.found.maximum) file << "Converged to a maximum";
+	else file << "NOT CONVERGED: these orbitals are no maximum (gradient " << scientific << r.found.gradient << ", largest second derivative " << r.found.curvature << fixed << ")";
+	file << " after " << r.found.sweeps << " sweeps and " << r.found.steps << " second-order steps";
+	if (r.found.equal + r.found.lower > 0) {
+		file << "; of " << r.found.same + r.found.equal + r.found.lower << " starts " << r.found.same << " end on these orbitals";
+		if (r.found.equal > 0) file << ", " << r.found.equal << " on other orbitals with the same value, as aromatic rings and linear molecules have them";
+		if (r.found.lower > 0) file << ", " << r.found.lower << " on a lower maximum";
+	}
+	file << "\n";
 	file << "IBO, orbital energy (Eh, Fock diagonal), then each atom with IAO population >= 0.01 and its Mulliken population [ ]\n";
 	const char *title[] = {"Core", "Lone pairs", "Bond-like (two-centre, top two >= 0.85)", "Delocalised"};
 	for (int t = 0; t < 4; t++) {
