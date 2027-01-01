@@ -21,6 +21,7 @@ struct CobiResult {
 	std::vector<dMatrix2> H;      //Fock matrix per spin, hartree; empty unless the MOs are complete
 	vec2 energy, occ;             //per spin and MO, hartree and 0..1
 	vec charge;                   //Z (less an ECP's core) minus the population
+	vec charge_w;                 //IAO only: d and f shells weighted by their occupation
 };
 
 CobiResult cobi_matrices(const WFN &wavy, CobiBasis basis = CobiBasis::IAO);

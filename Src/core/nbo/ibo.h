@@ -17,6 +17,7 @@ struct IBOResult {
 	dMatrix2 iao_pop;   //(atom, IBO), each column sums to 1
 	dMatrix2 mulliken;  //(atom, IBO), Mulliken population of the IBO as ORCA prints it
 	vec charge;         //IAO partial charges
+	vec charge_w;       //the same with d and f shells weighted by their occupation
 	std::vector<IBOKind> kind;
 	ivec2 centres;      //per IBO the atoms by decreasing IAO population (top two, one for one-centre IBOs)
 	vec energy;         //diagonal Fock element, sum_i U(i, k)^2 e_i

@@ -15,15 +15,16 @@ Crystal orbital bond index (COBI), basis: intrinsic atomic orbitals (IAO)
 [COBI] Hempelmann, Mueller, Ertural & Dronskowski, Angew. Chem. Int. Ed. 61 (2022) e202115778, DOI 10.1002/anie.202115778
 [COHP] Dronskowski & Bloechl, J. Phys. Chem. 97 (1993) 8617, DOI 10.1021/j100135a014
 [IBO] Knizia, J. Chem. Theory Comput. 9 (2013) 4834, DOI 10.1021/ct400687b
+  weighted charge: d and f shells count by their occupation, for d0 metals and lanthanides
 
-Atom        charge   sum of ICOBI
-  O1       -0.4070         1.9815
-  C2       -0.1233         3.8441
-  H3        0.1632         0.9734
-  H4        0.1655         0.9726
-  C5       -0.1452         3.8315
-  H6        0.1747         0.9695
-  H7        0.1721         0.9704
+Atom        charge   sum of ICOBI   weighted charge
+  O1       -0.4070         1.9815           -0.4070
+  C2       -0.1233         3.8441           -0.1233
+  H3        0.1632         0.9734            0.1632
+  H4        0.1655         0.9726            0.1655
+  C5       -0.1452         3.8315           -0.1452
+  H6        0.1747         0.9695            0.1747
+  H7        0.1721         0.9704            0.1721
 
 Two-centre indices >= 0.05: ICOBI (bond order), ICOHP (eV, negative = bonding; every pair once and both spins added, as LOBSTER lists a run without spin), and the ICOBI between shells of angular momentum l-l' (>= 0.02)
   Bond           d / A     ICOBI       ICOHP
