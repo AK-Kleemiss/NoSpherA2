@@ -1091,6 +1091,7 @@ void ELI_analysis(const WFN &wavy, options &opt) {
 				contrib_column &col = cols[boys ? 2 : 1];
 				if (!ibo_skip.empty()) { col.skipped = ibo_skip; continue; }
 				const IBOResult ibo = intrinsic_bond_orbitals(wavy, boys);
+				if (ibo.sweeps > 1000) { col.skipped = "the localisation did not converge in 1000 sweeps"; continue; }
 				const int nk = static_cast<int>(ibo.mos.size());
 				vec2 coef(nk, vec(wavy.get_nmo(), 0.0));
 				for (int k = 0; k < nk; k++) {

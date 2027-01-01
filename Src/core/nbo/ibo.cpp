@@ -239,7 +239,6 @@ IBOResult intrinsic_bond_orbitals(const WFN &wavy, const bool boys)
 			}
 		if (std::sqrt(grad) < 1e-10) break;
 	}
-	err_checkf(r.sweeps <= 1000, boys ? "Boys: localisation did not converge in 1000 sweeps" : "IBO: localisation did not converge in 1000 sweeps", std::cout);
 	r.functional = functional();
 	//populations, energies, classification
 	const dMatrix2 L = mm(C, U), SL = mm(S1, L);

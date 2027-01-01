@@ -788,8 +788,11 @@ static int run_app_impl(int argc, char **argv)
 			print_npa(npa, log_file);
 		}
 
-		if (opt.ibo)
-			print_ibo(intrinsic_bond_orbitals(wavy[0]), wavy[0], log_file);
+		if (opt.ibo) {
+			const IBOResult ibo = intrinsic_bond_orbitals(wavy[0]);
+			err_checkf(ibo.sweeps <= 1000, "IBO: localisation did not converge in 1000 sweeps", log_file);
+			print_ibo(ibo, wavy[0], log_file);
+		}
 
 		// this one is for generation of an fchk file
 		if (opt.fchk != "")

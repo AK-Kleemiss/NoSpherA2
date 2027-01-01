@@ -20,7 +20,7 @@ struct IBOResult {
 	ivec2 centres;      //per IBO the atoms by decreasing IAO population (top two, one for one-centre IBOs)
 	vec energy;         //diagonal Fock element, sum_i U(i, k)^2 e_i
 	double functional = 0.0, functional_start = 0.0;
-	int sweeps = 0;
+	int sweeps = 0;     //above 1000: not converged
 	bool boys = false;  //localised by the Boys functional sum_k |<k|r|k>|^2 instead
 };
 

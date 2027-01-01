@@ -1,5 +1,7 @@
 # Unit Test Status
 
+**2027-01-01 (Boys orbitals that do not converge):** `IboTests.BoysThatDoesNotConvergeSkipsItsColumn` is new: `-eli_contributions` of HgI2 ends with 0 and names the skipped column; before, it ended with 255.
+
 **2027-01-01 (denormal numbers in the .47 archive):** `Nbo47.DenormalNumbersAreWrittenAsZero` is new: F2 with one atom 3e-316 bohr off the axis wrote "infE-317" into `$OVERLAP` before the fix. The test sets the default floating-point environment while it writes, since the test binary flushes denormals to zero and the program does not.
 
 **2026-12-31 (-occ reaction tasks: a dropped transition state, a failed scan, symbols of `path_start`; branch `fix-311`):** `OccTaskDeathTest.TransitionStateDroppedInTheRefinement` (HCN, PBE/STO-3G, barrier 65.6 kcal/mol, `ts_max_barrier = 65`; before, the run ended as success with the wavefunction of the minimum), `OccTaskDeathTest.FailedScanKeepsThePointsBefore` (three of four points in the files, with the energies and forces of a scan that ends there) and `OccTaskTests.PathStartTakesSymbolsInAnyCase` are new. `ctest -R OccTask` on a CPU `release-windows` build: **24 passed, 0 failed** of 24; the full suite was not rerun.
