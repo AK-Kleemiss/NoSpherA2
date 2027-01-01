@@ -1,5 +1,7 @@
 # Unit Test Status
 
+**2027-01-01 (IBO maxima):** the orbitals are localised by sweeps, a second-order step and eleven fixed starts (`localise.h`). New: `IboTests.CyclopentadienylDoesNotDependOnOrderAndOrientation`, `SiliconTetrachlorideIsTetrahedral`, `EveryRotationAwayFromTheMaximumLowersTheFunctional` and `BoysLeavesTheSaddlePointOfTheAllylCation`; `BoysThatDoesNotConvergeSkipsItsColumn` is now `BoysOfALinearMoleculeConverges`. All 1305 wavefunctions of 435 closed-shell molecules (PBE0 in two orientations, HF; def2-TZVP) reach a maximum with both functionals; sweeps alone left 10 (IBO) and 698 (Boys) unconverged and Boys on a saddle point for the allyl cation. IBOs change for 18 molecules with several maxima or a free turn (benzene complexes, sandwiches, C5H5-, C7H7+, C8H8 2-, M(CO)4, XeO4, pyridine).
+
 **2027-01-01 (IBO cores):** `IboTests.NearlyEmptyShellsAreNoCores` is new: LuF3 with HF and GaF3 with PBE0 (def2-SVP) have three equal metal-fluorine bonds and no delocalised orbital. Before, the nearly empty 6s of Lu (4p of Ga) was taken for a core because of its low mean orbital energy, in place of a function of 5p (3d). Of 435 closed-shell molecules 23 change their IBOs (fluorides, chlorides and hydrides of Al, Ga, In, Tl, La, Ce, K-Cs, Ca-Ba, and SiH2), all to a higher functional.
 
 **2027-01-01 (MINAO of K, Rb, Sr, Cs, Ba, La-Lu):** `OccAnalysisTests.MinaoHasPotassiumAndTheLanthanides` is new: charges and bond orders of KH, LaH3 and LuH3 within 2e-3 of PySCF with the same `minao.csv`. It fails with a BasisSetGenerator that lacks these elements.

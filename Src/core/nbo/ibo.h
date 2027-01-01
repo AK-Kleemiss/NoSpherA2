@@ -1,11 +1,12 @@
 #pragma once
 #include "convenience.h"
+#include "localise.h"
 
 class WFN;
 
 //Intrinsic atomic orbitals and intrinsic bond orbitals after Knizia, J. Chem. Theory Comput. 9 (2013) 4834.
 //The IAOs span the occupied space exactly and are built against the MINAO reference basis; the IBOs are the
-//occupied orbitals rotated (2x2 Jacobi sweeps) to maximise sum_k sum_A (q_A^k)^4, q_A^k the IAO population of
+//occupied orbitals rotated (localise.h) to maximise sum_k sum_A (q_A^k)^4, q_A^k the IAO population of
 //orbital k on atom A. Closed-shell only.
 
 enum class IBOKind { Core, LonePair, Bond, Delocalised };
@@ -19,8 +20,8 @@ struct IBOResult {
 	std::vector<IBOKind> kind;
 	ivec2 centres;      //per IBO the atoms by decreasing IAO population (top two, one for one-centre IBOs)
 	vec energy;         //diagonal Fock element, sum_i U(i, k)^2 e_i
-	double functional = 0.0, functional_start = 0.0;
-	int sweeps = 0;     //above 1000: not converged
+	double functional_start = 0.0;
+	Localisation found; //the maximum reached, or maximum = false
 	bool boys = false;  //localised by the Boys functional sum_k |<k|r|k>|^2 instead
 };
 
