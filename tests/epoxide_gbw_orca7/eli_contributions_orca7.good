@@ -213,6 +213,18 @@ Delocalization indices (12 occupied orbitals):
   C1                H5                      0.0388
   H2                H3                      0.0388
   4 further pairs below 0.01
+
+Ring indices: PDI (six-membered rings), FLU (0 in benzene), HOMA (1 in benzene) and ICOBI(n), the bond index over all n atoms.
+A ring is closed by bond paths with delta(A,B) >= 0.25; '-': no reference value for one of its bonds, or the index does not exist.
+[PDI] Poater, Fradera, Duran & Sola, Chem. Eur. J. 9 (2003) 400, DOI 10.1002/chem.200390041
+[FLU] Matito, Duran & Sola, J. Chem. Phys. 122 (2005) 014109, DOI 10.1063/1.1824895
+[HOMA] Krygowski, J. Chem. Inf. Comput. Sci. 33 (1993) 70, DOI 10.1021/ci00011a011
+ICOBI(n) in the basis of IAOs
+[COBI] Mueller, Ertural, Hempelmann & Dronskowski, J. Phys. Chem. C 125 (2021) 7959, DOI 10.1021/acs.jpcc.1c00718
+[COBI] Hempelmann, Mueller, Ertural & Dronskowski, Angew. Chem. Int. Ed. 61 (2022) e202115778, DOI 10.1002/anie.202115778
+
+   n       PDI       FLU      HOMA  ICOBI(n)   ring
+   3         -         -   -2.5485    0.0041   O0-C4-C1
 GridManager: Setting up prototype grids for atom types...
 GridManager: Generating integration grids for atoms...
 GridManager: Generated total of 103342 grid points.

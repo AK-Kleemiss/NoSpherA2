@@ -118,9 +118,9 @@ delocalization_result delocalization_indices(const WFN &wavy, const basin_overla
 	return r;
 }
 
-void report_delocalization(const WFN &wavy, const basin_overlaps &ovl, const svec &labels, std::ostream &log, const double threshold)
+delocalization_result report_delocalization(const WFN &wavy, const basin_overlaps &ovl, const svec &labels, std::ostream &log, const double threshold)
 {
-	if (ovl.S.empty() || ovl.nmo == 0) return;
+	if (ovl.S.empty() || ovl.nmo == 0) return {};
 	//A correlated 1-RDM: the exact pair density of a CI printed next to the wavefunction, Mueller's otherwise
 	const bool correlated = !eli_family::noon_summary(wavy).idempotent;
 	CiRdm2 rdm;
@@ -168,4 +168,5 @@ void report_delocalization(const WFN &wavy, const basin_overlaps &ovl, const sve
 				<< "  and is short of the basin population above by the core the Thakkar fill added.\n";
 			break;
 		}
+	return r;
 }

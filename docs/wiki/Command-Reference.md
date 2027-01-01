@@ -432,7 +432,7 @@ delocalisation indices (LI/DI).
 | Flag | Arguments | Default | Meaning |
 | --- | --- | --- | --- |
 | `-topology [wfn]` | 0-1 | | `<wfn>` or `-wfn`. Every critical point of rho — nuclear, bond, ring, cage — with the Poincare-Hopf check, and at each the energy densities G, V = lap(rho)/4 - 2G, H = G + V, \|V\|/G and H/rho (a.u.), for a bond point also Espinosa's E = V/2 in Eh and kJ/mol (an estimate for closed-shell contacts such as hydrogen bonds, not a bond energy of a covalent bond). Console output, and `<stem>.topology.json` beside the wavefunction: `atoms` (`label`, `Z`, `position`), `critical_points` (`index`, `type` attractor/bond/ring/cage/degenerate, `signature`, `seed`, `nna`, `position`, `rho`, `laplacian`, `gradient_norm`, `eigenvalues`, `nearest_atom`, `nearest_atom_distance`, `G`, `V`, `H`, `V_over_G`, `H_over_rho`; a bond point adds `ellipticity`, `atoms` (its two nearest nuclei), `E_espinosa_hartree`, `E_espinosa_kJ_mol` and the traced bond path `path`: `atoms` it links, null for an end at a non-nuclear attractor, `length`, `geometric_length`, `gaps` (how far each end stops from its nucleus, 0 unless the maximum lies more than 0.3 bohr off it, as at an ECP atom), `points`), `counts`, `poincare_hopf` and `complete`; lengths in bohr. `-eli_analysis`, `-qtaim` and `-fba` write the same file for the points they list. One-shot. |
-| `-eli_analysis [wfn] [<resolution> <radius>]` | 0-3 | `0.05` / `3.0` | QTAIM + ELI-D basins of `<wfn>` or `-wfn`, populations, LI/DI. Without `<wfn>` a number that names no file is the resolution. Sets `-resolution` and `-radius`, overwriting ones written before it. |
+| `-eli_analysis [wfn] [<resolution> <radius>]` | 0-3 | `0.05` / `3.0` | QTAIM + ELI-D basins of `<wfn>` or `-wfn`, populations, LI/DI and the [indices of every ring](#aromaticity-of-rings). Without `<wfn>` a number that names no file is the resolution. Sets `-resolution` and `-radius`, overwriting ones written before it. |
 | `-eli_contributions` | 0 | off (on in `-fba`) | With `-eli_analysis`, always in `-fba`: split every ELI-D basin population into its contributors, as a table with one column each for QTAIM atoms (Raub-Jansen: each ELI-D integration point goes to the QTAIM basin it lies in), Pipek-Mezey IBOs, Boys IBOs and NLMOs. For a single determinant an orbital's share is n_i ∫_Ω \|φ_i\|², so each column sums to the basin population. The orbital columns need a closed-shell wavefunction with occupations 0/2 (an open shell prints QTAIM only); the IBO columns need a `.gbw`, spherical `.molden` or `-dusk` and MINAO for every element, the NLMO column a spherical basis on every atom. A skipped column says why. All columns number atoms from 0, as the QTAIM and ELI-D tables do; repeated LP/BD labels carry (1), (2), ... |
 | `-eli_family [wfn] [points]` | 0-2 | | ELI-D alpha/beta/triplet and ELI-q of `<wfn>` or `-wfn` as point values; with `-wfn` the points file must not carry a wavefunction extension. Console output. One-shot. ELIA and ELI-q_s,2 need the 2-RDM: an ORCA CAS/CI `.gbw` with its `PrintWF det` output as `<stem>.out` beside it; see [Correlated wavefunctions](Correlated-Wavefunctions.md#6-what-is-exact-what-is-approximate-what-is-refused). |
 | `-fba [wfn]` | 0-1 | | Full bonding analysis of `<wfn>`, `-wfn` or the SCF of `-dusk` in one run: RGBI, IBOs (`<stem>.ibo_log`; skipped with the reason for an open shell or an element MINAO lacks), COBI (`<stem>.cobi_log`, reads the `-cobi_*` options), Laplacian along every bond, the QTAIM and ELI-D basins of `-eli_analysis`, and native NBO with NPA, E2 and NRT, plus the `-eli_contributions` table. On natural-orbital input the DI is the Mueller one and E2 becomes E2(D) against the sibling `<base>.gbw`; the exact DI/λ needs an ORCA CAS/CI `PrintWF det` output as `<stem>.out` beside the `.gbw`. See [Correlated wavefunctions](Correlated-Wavefunctions.md). |
@@ -446,6 +446,26 @@ Basins walk the analytic gradient by default; `-basin_cube` restores the older
 cube-based path. ELI-D and the fitted densities still use a cube on purpose.
 Both paths stop at the electron-density isosurface of 0.0001 e/bohr³; density
 outside it is reported separately from the finite basin populations and volumes.
+
+### Aromaticity of rings
+
+Every analysis that gives the delocalization indices also lists the rings and their aromaticity (`<stem>.qtaim_log`).
+A ring is a shortest cycle of bond paths with δ(A,B) >= 0.25, of at most 10 atoms. In a sandwich the cycles M-C-C are shorter than the ring of the
+ligand, so the search runs a second time without the metal atoms and its new rings follow at the end:
+
+* PDI (Poater et al., Chem. Eur. J. 9 (2003) 400): the mean δ of the three para pairs of a six-membered ring; 0.105 in
+  benzene, 0.010 in cyclohexane.
+* FLU (Matito et al., J. Chem. Phys. 122 (2005) 014109): mean square deviation of δ from an aromatic bond, 0 in benzene,
+  0.10 in cyclobutadiene. Rings of C-C, C-N and B-N bonds only; the references are 1.394 (benzene), 1.307 (pyridine) and 0.494
+  (borazine), from QTAIM basins at PBE0/def2-TZVP, so FLU of another method is not exactly 0 in benzene.
+* HOMA (Krygowski, J. Chem. Inf. Comput. Sci. 33 (1993) 70): from the bond lengths, 1 in benzene, 0 for its Kekulé structure,
+  negative in cyclobutadiene. Bonds CC, CN, CO, CP, CS, NN, NO and BN.
+* ICOBI(n): the [COBI](#crystal-orbital-bond-index-cobi) over all atoms of the ring (up to 9), 0.050 in benzene, 0.0002 in
+  cyclohexane. It needs the contracted basis (no `.wfn`/`.wfx`) and falls with the size of the ring, so compare rings of one size.
+
+The indices measure different things and can disagree: HOMA calls borazine aromatic (0.96, equal bonds), PDI and ICOBI(6) do
+not (0.016 and 0.017). Bound to a metal a ring loses aromaticity by the electron count more than by its shape: ICOBI(5) is 0.104 in free C<sub>5</sub>H<sub>5</sub><sup>-</sup>,
+0.094 in MgCp<sub>2</sub> and 0.042 in ferrocene; PDI is 0.030 in Cr(C<sub>6</sub>H<sub>6</sub>)<sub>2</sub>, its HOMA still 0.87.
 
 ## 7. Bonding analysis
 

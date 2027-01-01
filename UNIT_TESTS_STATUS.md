@@ -5,12 +5,14 @@
 **2027-01-01 (ICOHP counts a pair once):** `icohp` gives the number LOBSTER lists, half of what it was; `CobiTests.IcohpIsLobsters` is new (O2 against the published values per spin), `MatchesPySCF` and the `COBI_epoxide` golden have half the ICOHP, and `SumsOverOrbitalsAndPairs` takes every pair twice.
 
 **2027-01-01 (-dusk):** `-dusk` is the name of the option in help and wiki, `-occ` stays as the same option. `ConvenienceCoverageOptionTests.AnomDispOccAndSimpleFlags` parses both, and one `OccAnalysisTests` run uses `-dusk` behind `-fba`.
+**2027-01-01 (aromaticity of rings):** `RingTests` (3) is new: the shortest cycles of naphthalene, azulene, cubane, a tree and a 12-ring, the ligand ring under a metal, and PDI, FLU and HOMA of a hexagon with known delocalization indices. `ELI_contributions_epoxide` and `ELI_contributions_epoxide_orca7` gain the ring table (one three-membered ring); every other line is unchanged. Benzene at PBE0/def2-TZVP: PDI 0.105, FLU 0.000, HOMA 1.000, ICOBI(6) 0.050.
+
+**2027-01-01 (NRT bond order ranges in parallel):** `NboNativeTests.BondOrderRangesDoNotDependOnTheThreads` is new: the allyl radical with 1 and 4 threads gives the same ranges, and every bond order lies in its range. Sucrose, `-fba` at PBE0/def2-SVP on 24 threads: 448 s before, 201 s after, same tables.
 
 **2027-01-01 (IBO cores):** `IboTests.NearlyEmptyShellsAreNoCores` is new: LuF3 with HF and GaF3 with PBE0 (def2-SVP) have three equal metal-fluorine bonds and no delocalised orbital. Before, the nearly empty 6s of Lu (4p of Ga) was taken for a core because of its low mean orbital energy, in place of a function of 5p (3d). Of 435 closed-shell molecules 23 change their IBOs (fluorides, chlorides and hydrides of Al, Ga, In, Tl, La, Ce, K-Cs, Ca-Ba, and SiH2), all to a higher functional.
 
 **2027-01-01 (MINAO of K, Rb, Sr, Cs, Ba, La-Lu):** `OccAnalysisTests.MinaoHasPotassiumAndTheLanthanides` is new: charges and bond orders of KH, LaH3 and LuH3 within 2e-3 of PySCF with the same `minao.csv`. It fails with a BasisSetGenerator that lacks these elements.
 
-**2027-01-01 (NRT bond order ranges in parallel):** `NboNativeTests.BondOrderRangesDoNotDependOnTheThreads` is new: the allyl radical with 1 and 4 threads gives the same ranges, and every bond order lies in its range. Sucrose, `-fba` at PBE0/def2-SVP on 24 threads: 448 s before, 201 s after, same tables.
 
 **2027-01-01 (MINAO of Zn, 4d and 5d metals):** `OccAnalysisTests.MinaoHasTheShellsOfZincZirconiumAndPalladium` is new: charges and bond orders of ZnMe2, ZrH4 and PdH2 within 2e-3 of PySCF with the same `minao.csv`. It fails for all three with BasisSetGenerator e7ae1a0.
 

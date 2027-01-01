@@ -26,6 +26,7 @@ namespace citations
 		Embedding,          //electrostatic and multi-layer embedding for HAR
 		QTAIM,              //critical points and basin integration
 		LIDI,               //localisation and delocalization indices
+		Aromaticity,        //PDI, FLU and HOMA of rings
 		ELF,                //electron localization function
 		ELID,               //ELI-D
 		ELIFamily,          //triplet-coupled ELI-D and ELI-q

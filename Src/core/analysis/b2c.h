@@ -139,7 +139,7 @@ struct delocalization_result {
 //lambda(A) = half the first term with B = A, minus the cumulant once.  Exact, so the sum rule holds with it as well
 struct CiRdm2;
 delocalization_result delocalization_indices(const WFN& wavy, const basin_overlaps& ovl, const CiRdm2* rdm = nullptr);
-void report_delocalization(const WFN& wavy, const basin_overlaps& ovl, const svec& labels, std::ostream& log, const double threshold = 0.01);
+delocalization_result report_delocalization(const WFN& wavy, const basin_overlaps& ovl, const svec& labels, std::ostream& log, const double threshold = 0.01);
 //Beta sphere: a radius around an attractor that no ascent leaves, so points inside are assigned without climbing and
 //a trajectory entering it stops. Streaming quadrature only, on by default; -no_beta_spheres turns them off.
 void beta_spheres_set_enabled(const bool on);
