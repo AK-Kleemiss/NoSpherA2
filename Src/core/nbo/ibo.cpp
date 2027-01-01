@@ -239,7 +239,7 @@ void print_ibo(const IBOResult &r, const WFN &wavy, std::ostream &file)
 	else
 		file << "\nIntrinsic atomic orbitals and intrinsic bond orbitals (IAO/IBO, MINAO reference, exponent 4)\n";
 	citations::cite(citations::Method::IBO, file);
-	file << "\nIAO partial charges; weighted: d and f shells count by their occupation, for d0 metals and lanthanides\n                IAO   weighted\n" << fixed << setprecision(5);
+	file << "\nIAO partial charges, then weighted: d and f shells count by their occupation, for d0 metals and lanthanides\n" << fixed << setprecision(5);
 	double total = 0.0, total_w = 0.0;
 	for (int a = 0; a < ncen; a++) {
 		file << "  " << left << setw(6) << atom_label(wavy, a) << right << setw(11) << r.charge[a] << setw(11) << r.charge_w[a] << "\n";
