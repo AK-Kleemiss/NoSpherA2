@@ -174,8 +174,14 @@ namespace {
 				F = V;
 				return std::inner_product(V.a.begin(), V.a.end(), D.a.begin(), e0);
 			}
-			//the crystal's density is this one: U = (D V[D] + E_nuc[D]) / 2 per molecule, whose derivative is V[D]
-			build(fit->fit(orb, D.a));
+			//the crystal's density is this one: U = (D V[D] + E_nuc[D]) / 2 per molecule, whose derivative is V[D]. The crystal follows once a multipole
+			//of an atom has moved by 5e-3 a.u.
+			const vec c = fit->fit(orb, D.a);
+			const vec2 q = moments(c);
+			double change = q_old.empty() ? 1.0 : 0.0;
+			for (int a = 0; a < static_cast<int>(q_old.size()); a++)
+				for (int m = 0; m < 9; m++) change = std::max(change, std::abs(q[a][m] - q_old[a][m]));
+			if (change > 5e-3) build(c), q_old = q;
 			F = V;
 			return 0.5 * std::inner_product(V.a.begin(), V.a.end(), D.a.begin(), e0);
 		}
@@ -188,12 +194,12 @@ namespace {
 		std::vector<d3> x;
 		std::vector<vec2> R;
 		std::map<std::pair<int, int>, vec2> Y;
-		vec site, Z, Z_aux, V_nuc, V_far, r1;
-		vec2 q_far;
+		vec site, Z, Z_aux, V_nuc, r1;
+		vec2 q_old;
 		std::vector<image_atom> env;
 		std::vector<bite::Shell> own, shells, distant;
 		ivec own_start;
-		double e_nuc = 0.0, e_far = 0.0, e0 = 0.0, per_volume = 0.0;
+		double e_nuc = 0.0, e0 = 0.0, per_volume = 0.0;
 		dusk::Matrix V;
 		std::unique_ptr<bite::DensityFitter> fit;
 		void rotated(const int op, const int l, const double* c, const double f, double* out) const
@@ -226,40 +232,32 @@ namespace {
 	}
 
 	//The distant atoms with the moments q, each a Gaussian per l with that moment, and the field 4 pi P / 3, which takes the sum over a sphere to the
-	//tin-foil limit. In a self-consistent crystal they follow the moments in steps of 5e-3 a.u.
+	//tin-foil limit.
 	void crystal_field::add_distant(const vec2& q)
 	{
-		double change = q_far.empty() ? 1.0 : 0.0;
-		for (int a = 0; a < static_cast<int>(q_far.size()); a++)
-			for (int m = 0; m < 9; m++) change = std::max(change, std::abs(q[a][m] - q_far[a][m]));
-		if (change > 5e-3) {
-			q_far = q, e_far = 0.0;
-			V_far.assign(static_cast<size_t>(nbf) * nbf, 0.0);
-			if (!distant.empty()) {
-				const bite::Basis aux = raw_basis(distant);
-				vec c(aux.nbf(), 0.0);
-				for (int i = 0, k = 0; i < static_cast<int>(env.size()); i++)
-					for (int l = 0; l < 3 && !env[i].close; k += 2 * l + 1, l++) rotated(env[i].op, l, q[env[i].parent].data() + l * l, env[i].w, c.data() + k);
-				V_far = bite::contract_3c_coefficients(orb, aux, bite::FitMetric::Coulomb, c, exec);
-				e_far -= nuclear_energy(distant, c);
-			}
-			d3 mu{ 0, 0, 0 };
-			for (int a = 0; a < na; a++) {
-				const double p[3] = { q[a][3], q[a][1], q[a][2] };
-				for (int i = 0; i < 3; i++) mu[i] -= site[a] * (q[a][0] * (x[a][i] - c0[i]) + p[i]);
-			}
-			E = { 0, 0, 0 };
-			for (int s = 0; s < static_cast<int>(R.size()); s++) {
-				const d3 m = mul(R[s], mu);
-				for (int i = 0; i < 3; i++) E[i] += constants::FOUR_PI / 3.0 * m[i] * per_volume;
-			}
-			for (int i = 0; i < 3; i++) {
-				cblas_daxpy(nbf * nbf, E[i], r1.data() + static_cast<size_t>(i) * nbf * nbf, 1, V_far.data(), 1);
-				for (int a = 0; a < na; a++) e_far -= E[i] * Z[a] * (x[a][i] - c0[i]);
-			}
+		if (!distant.empty()) {
+			const bite::Basis aux = raw_basis(distant);
+			vec c(aux.nbf(), 0.0);
+			for (int i = 0, k = 0; i < static_cast<int>(env.size()); i++)
+				for (int l = 0; l < 3 && !env[i].close; k += 2 * l + 1, l++) rotated(env[i].op, l, q[env[i].parent].data() + l * l, env[i].w, c.data() + k);
+			const vec J = bite::contract_3c_coefficients(orb, aux, bite::FitMetric::Coulomb, c, exec);
+			cblas_daxpy(nbf * nbf, 1.0, J.data(), 1, V.a.data(), 1);
+			e0 -= nuclear_energy(distant, c);
 		}
-		cblas_daxpy(nbf * nbf, 1.0, V_far.data(), 1, V.a.data(), 1);
-		e0 += e_far;
+		d3 mu{ 0, 0, 0 };
+		for (int a = 0; a < na; a++) {
+			const double p[3] = { q[a][3], q[a][1], q[a][2] };
+			for (int i = 0; i < 3; i++) mu[i] -= site[a] * (q[a][0] * (x[a][i] - c0[i]) + p[i]);
+		}
+		E = { 0, 0, 0 };
+		for (int s = 0; s < static_cast<int>(R.size()); s++) {
+			const d3 m = mul(R[s], mu);
+			for (int i = 0; i < 3; i++) E[i] += constants::FOUR_PI / 3.0 * m[i] * per_volume;
+		}
+		for (int i = 0; i < 3; i++) {
+			cblas_daxpy(nbf * nbf, E[i], r1.data() + static_cast<size_t>(i) * nbf * nbf, 1, V.a.data(), 1);
+			for (int a = 0; a < na; a++) e0 -= E[i] * Z[a] * (x[a][i] - c0[i]);
+		}
 	}
 
 	//sum_A Z_A phi(R_A) of the shells s with the coefficients c, electrons counted positive
