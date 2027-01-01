@@ -50,6 +50,27 @@ TEST(RingTests, LigandRingsOfAHalfSandwich)
 	EXPECT_EQ(sizes(rings_and_ligand_rings(graph(5, { {0,1},{1,2},{2,3},{3,4},{4,0} }), { 30, 7, 6, 6, 7 })), (ivec{ 5 })) << "a chelate ring";
 }
 
+//CpSi+ and CpGe+ bind the whole ring, silicon in a cage or in a ring of its own binds few atoms of a piece
+TEST(RingTests, LigandRingsUnderSilicon)
+{
+	const std::vector<std::array<int, 2>> ring{ {1,2},{2,3},{3,4},{4,5},{5,1} };
+	std::vector<std::array<int, 2>> bonds = ring;
+	for (const int a : { 1, 2, 3, 4 }) bonds.push_back({ 0,a });
+	EXPECT_EQ(sizes(rings_and_ligand_rings(graph(6, bonds), { 14, 6, 6, 6, 6, 6 })), (ivec{ 3, 3, 3, 4, 5 })) << "eta4";
+	bonds.push_back({ 0,5 });
+	for (const int Z : { 14, 15, 32, 33 }) {
+		const ivec2 r = rings_and_ligand_rings(graph(6, bonds), { Z, 6, 6, 6, 6, 6 });
+		EXPECT_EQ(sizes(r), (ivec{ 3, 3, 3, 3, 3, 5 })) << Z;
+		EXPECT_EQ(r.back().size(), 5u) << Z;
+	}
+	for (int a = 1; a < 6; a++) bonds.push_back({ 6,a });
+	EXPECT_EQ(sizes(rings_and_ligand_rings(graph(7, bonds), { 14, 6, 6, 6, 6, 6, 14 })).back(), 5) << "silicon on both sides";
+	EXPECT_EQ(sizes(rings_and_ligand_rings(graph(7, bonds), { 26, 15, 15, 15, 15, 15, 26 })).back(), 5) << "P5 between two metals";
+	EXPECT_EQ(sizes(rings_and_ligand_rings(graph(7, { {1,2},{2,3},{3,4},{4,5},{5,6},{6,1},{0,1},{0,4} }), { 14, 6, 6, 6, 6, 6, 6 })), (ivec{ 5, 5 })) << "7-silanorbornadiene, as with carbon";
+	EXPECT_EQ(sizes(rings_and_ligand_rings(graph(5, { {0,1},{1,2},{2,3},{3,4},{4,0} }), { 14, 6, 6, 6, 6 })), (ivec{ 5 })) << "silole";
+	EXPECT_EQ(sizes(rings_and_ligand_rings(graph(6, { {0,1},{0,2},{0,3},{0,4},{5,1},{5,2},{5,3},{5,4},{1,2},{2,3},{3,4},{4,1} }), ivec(6, 14))), ivec(8, 3)) << "Si6: no atom is a cap";
+}
+
 TEST(RingTests, IndicesOfARegularHexagon)
 {
 	WFN w(e_origin::NOT_YET_DEFINED);

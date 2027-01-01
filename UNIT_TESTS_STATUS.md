@@ -1,5 +1,7 @@
 # Unit Test Status
 
+**2027-01-01 (ligand rings under silicon):** `RingTests.LigandRingsUnderSilicon` is new: the C5 ring under an eta4 or eta5 Si, P, Ge or As atom is listed, rings that hold silicon and the faces of an Si6 cage stay as they were. It fails without the change. By hand, PBE0/def2-SVP: CpSi+ and CpGe+ gain their C5 ring, silicocene, germanocene and PCp2+ had theirs already.
+
 **2027-01-01 (cost of the field block):** no test is new: `OccAnalysisTests.PotentialFieldAndFieldGradientArePyscfs` was run against the contraction with the density and passes unchanged, and no golden moved.
 
 **2027-01-01 (DFT frequencies):** `OccTaskTests.AnalyticDftFrequencyOfBromineIsTheDifferences` is new: the analytic PBE/def2-TZVP Hessian of Br2 gave 794i cm^-1 because DUSK keeps the DFT grid fixed; with H_AA from the translation sum rule it gives the 333 cm^-1 of differences of gradients.

@@ -8,7 +8,8 @@ class WFN;
 
 //All shortest cycles through each bond, atoms in ring order, each ring once; none longer than longest
 ivec2 smallest_rings(const ivec2 &neighbours, int longest = 10);
-//The same, and after them the rings of the graph without its metals: in a sandwich M-C-C is shorter than the ring of the ligand
+//The same, and after them the rings of the graph without its metals: in a sandwich M-C-C is shorter than the ring of the ligand.
+//Si and the heavier non-metals are taken out where they bind four or more atoms of a ring (eta^4 and up), as in CpSi+
 ivec2 rings_and_ligand_rings(const ivec2 &neighbours, const ivec &Z);
 
 //delta of the bond a-b in benzene, pyridine or borazine, 0 for other atomic numbers

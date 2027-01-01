@@ -483,7 +483,8 @@ a basis with a flexible core and check the functional: the splitting of ferrocen
 
 Every analysis that gives the delocalization indices also lists the rings and their aromaticity (`<stem>.qtaim_log`).
 A ring is a shortest cycle of bond paths with δ(A,B) >= 0.25, of at most 10 atoms. In a sandwich the cycles M-C-C are shorter than the ring of the
-ligand, so the search runs a second time without the metal atoms and its new rings follow at the end:
+ligand, so the search runs a second time without the metal atoms and its new rings follow at the end. Si, Ge, P, As and the other
+non-metals from Si on are left out as well where they bind four or more connected atoms (CpSi<sup>+</sup>, CpGe<sup>+</sup>):
 
 * PDI (Poater et al., Chem. Eur. J. 9 (2003) 400): the mean δ of the three para pairs of a six-membered ring; 0.105 in
   benzene, 0.010 in cyclohexane.
