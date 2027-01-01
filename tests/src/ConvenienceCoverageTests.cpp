@@ -607,6 +607,7 @@ TEST(ConvenienceCoverageOptionTests, AnomDispOccAndSimpleFlags)
 	const options opt = parse({ "-occ", scratch.file("occ.toml").string(), "-all_charges",
 		"-s_rho", "-no_gpu_cublas", "-geometry_aid_metals", "-test" });
 	EXPECT_EQ(opt.occ, scratch.file("occ.toml").string());
+	EXPECT_EQ(parse({ "-dusk", scratch.file("occ.toml").string() }).occ, opt.occ);
 	EXPECT_TRUE(opt.all_charges);
 	EXPECT_TRUE(opt.properties.s_rho);
 	EXPECT_FALSE(opt.gpu_cublas);

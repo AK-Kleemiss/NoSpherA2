@@ -68,7 +68,7 @@ static void report_orca_density(const std::filesystem::path &nat, std::ostream &
 		return;
 	file << "\nORCA density in " << nat.filename().string() << ": " << density_method << ", " << level << "\n";
 	if (triples && density_method != "MDCI(SD(T))")
-		file << "WARNING: ORCA's MDCI CCSD(T) stores the CCSD density, without (T); -occ with method = \"ccsd(t)\" gives the CCSD(T) density\n";
+		file << "WARNING: ORCA's MDCI CCSD(T) stores the CCSD density, without (T); -dusk with method = \"ccsd(t)\" gives the CCSD(T) density\n";
 	if (density_method.rfind("MDCI", 0) == 0 && level != "Unrelaxed density")
 		file << "WARNING: this is not the unrelaxed CC density; %mdci Density Unrelaxed gives it\n";
 	if (density_method == "MP2" && level != "Relaxed density")
