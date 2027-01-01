@@ -36,8 +36,9 @@ notice is the `LICENSE.MIT` file of the upstream release.
 | mdspan (Kokkos) | Apache-2.0 with LLVM exception | https://github.com/kokkos/mdspan |
 | featomic | BSD-3-Clause (Copyright (c) 2023, featomic developers) | https://github.com/metatensor/featomic |
 | DUSK | BSD-2-Clause (`dusk/LICENSE`) | https://github.com/RealUranar/DUSK |
-| DUSK's D4 and D3 parameter tables (compiled into DUSK; D4 used by `-interaction_energy`) | Apache-2.0, from tad-dftd4, tad-dftd3 and tad-mctc (Grimme group); licence and origin in `dusk/data/d4/` and `dusk/data/d3/` (`LICENSE`, `README.md`) | https://github.com/dftd4/tad-dftd4, https://github.com/dftd3/tad-dftd3, https://github.com/tad-mctc/tad-mctc |
-| BITE | licence pending (its README says "Licence to be decided by the owner"; no licence file) | https://github.com/RealUranar/BITE |
+| DUSK's D4 and D3 parameter tables (compiled into DUSK; used by `-dusk` and `-interaction_energy`) | Apache-2.0, from tad-dftd4, tad-dftd3 and tad-mctc (Grimme group); licence and origin in `dusk/data/d4/` and `dusk/data/d3/` (`LICENSE`, `README.md`) | https://github.com/dftd4/tad-dftd4, https://github.com/dftd3/tad-dftd3, https://github.com/tad-mctc/tad-mctc |
+| DUSK's EEQ parameters (compiled into DUSK; charges of D4 and of the SALTED fill) | Apache-2.0, from multicharge and mctc-lib (Grimme group); licence and origin in `dusk/data/eeq/` (`LICENSE`, `README.md`) | https://github.com/grimme-lab/multicharge, https://github.com/grimme-lab/mctc-lib |
+| BITE (in DUSK, `dusk/extern/bite-src`) | BSD-2-Clause (its `LICENSE`) | https://github.com/RealUranar/BITE |
 | BasisSetGenerator | licence pending (no licence file in the repository) | https://github.com/AK-Kleemiss/BasisSetGenerator |
 
 mdspan's `LICENSE` is the Kokkos one: Apache License 2.0 with LLVM exceptions.

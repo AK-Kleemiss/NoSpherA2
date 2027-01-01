@@ -253,7 +253,9 @@ def build_zip(
             print(f"  Warning: extras dir not found: {extra_dir}", file=sys.stderr)
 
         repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        for lic in ("LICENSE", "THIRD_PARTY_LICENSES.md"):
+        # Apache-2.0 asks for its text and the origin beside the program: the D3, D4 and EEQ tables of DUSK
+        data = [f"dusk/data/{d}/{f}" for d in ("d3", "d4", "eeq") for f in ("LICENSE", "README.md")]
+        for lic in ("LICENSE", "THIRD_PARTY_LICENSES.md", "dusk/LICENSE", "dusk/extern/bite-src/LICENSE", *data):
             lic_path = os.path.join(repo_root, lic)
             if os.path.isfile(lic_path):
                 add_file(zf, lic_path, f"NoSpherA2_licenses/{lic}")
