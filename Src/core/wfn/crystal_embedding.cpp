@@ -7,6 +7,7 @@
 #include "options.h"
 #include "tshb_block.h"
 #include <bite/density_fitting.hpp>
+#include <dusk/d4.hpp>
 
 namespace {
 	//image of central atom parent under operation op at x; w shares a position between the images that all put an atom there
@@ -116,12 +117,17 @@ namespace {
 	//One atom's density: shells (the centre is set where they are used), coefficients, and the nuclear charge they belong to
 	struct atom_density { std::vector<bite::Shell> shells; vec c; double Z = 0.0; };
 
-	double net_charge(const atom_density& d)
+	//net charge q and dipole (x, y, z, pointing to plus) of an atom, a.u.
+	std::array<double, 4> charge_and_dipole(const atom_density& d)
 	{
-		double q = d.Z;
+		std::array<double, 4> q{ d.Z, 0.0, 0.0, 0.0 };
 		for (int s = 0, k = 0; s < static_cast<int>(d.shells.size()); k += 2 * d.shells[s].l + 1, s++)
-			for (int p = 0; p < static_cast<int>(d.shells[s].exponents.size()) && d.shells[s].l == 0; p++)
-				q -= d.c[k] * d.shells[s].coefficients[p] * std::pow(constants::PI / d.shells[s].exponents[p], 1.5) / std::sqrt(constants::FOUR_PI);
+			for (int p = 0; p < static_cast<int>(d.shells[s].exponents.size()) && d.shells[s].l < 2; p++) {
+				const int l = d.shells[s].l;
+				const double I = d.shells[s].coefficients[p] * std::tgamma(l + 1.5) / (2.0 * std::pow(d.shells[s].exponents[p], l + 1.5)) * std::sqrt(constants::FOUR_PI / (2 * l + 1));
+				if (l == 0) q[0] -= I * d.c[k];
+				else q[1] -= I * d.c[k + 2], q[2] -= I * d.c[k], q[3] -= I * d.c[k + 1];
+			}
 		return q;
 	}
 
@@ -265,6 +271,7 @@ namespace {
 				for (int j = 0; j < 2 * l + 1; j++) out[i] += f * d[i][j] * c[j];
 		}
 		vec2 moments(const vec& c) const;
+		void polarise(std::vector<atom_density>& d, const vec& response, const std::vector<image_atom>& around, const std::vector<bite::Atom>& at, std::ostream& log) const;
 		void add_distant(const vec2& q);
 		double nuclear_energy(const std::vector<bite::Shell>& s, const vec& c) const;
 		void build(const vec& c);
@@ -285,6 +292,66 @@ namespace {
 			q[a][0] -= Z_aux[a];
 		}
 		return q;
+	}
+
+	//Dipoles that the field of the other molecules induces on the atoms, from D4 polarisabilities (the charge- and coordination-scaled C6 in the
+	//London formula, excitation energy 0.58 Hartree) coupled among themselves through the crystal, Thole's exponential damping (0.39). The share response of them goes on top of the
+	//prediction, which holds the rest of the response, as a p shell with exponent 0.4
+	void crystal_field::polarise(std::vector<atom_density>& d, const vec& response, const std::vector<image_atom>& around, const std::vector<bite::Atom>& at, std::ostream& log) const
+	{
+		dusk::Molecule mol;
+		mol.atoms = at;
+		const std::vector<double> c6 = dusk::d4_dispersion(mol, dusk::d4_parameters("pbe0")).c6;
+		const int n = 3 * na;
+		vec alpha(na), A(static_cast<size_t>(n) * n, 0.0), mu(n, 0.0);
+		std::vector<std::array<double, 4>> q(na);
+		ivec molecule(na);
+		for (int a = 0; a < na; a++) alpha[a] = std::sqrt(4.0 * c6[a * na + a] / (3.0 * 0.58)), q[a] = charge_and_dipole(d[a]), molecule[a] = a;
+		for (int a = 0; a < na; a++)
+			for (int b = 0; b < a; b++)
+				if (molecule[a] != molecule[b] && dist2(x[a], x[b]) < std::pow(constants::ang2bohr(constants::covalent_radii[at[a].Z] + constants::covalent_radii[at[b].Z] + 0.25), 2))
+					std::replace(molecule.begin(), molecule.end(), molecule[a], int(molecule[b]));
+		//field at a of the charge and dipole of b at y, turned by T, and the coupling of the induced dipoles
+		const auto pair = [&](const int a, const int b, const d3& y, const vec2& T, const double w, const bool permanent) {
+			const d3 r{ x[a][0] - y[0], x[a][1] - y[1], x[a][2] - y[2] };
+			const double r1 = std::sqrt(dist2(x[a], y)), u = 0.39 * r1 * r1 * r1 / std::sqrt(alpha[a] * alpha[b]), e = std::exp(-u);
+			const double f3 = w * (1.0 - e) / std::pow(r1, 3), f5 = 3.0 * w * (1.0 - (1.0 + u) * e) / std::pow(r1, 5);
+			for (int i = 0; i < 3; i++) {
+				if (permanent) mu[3 * a + i] += f3 * q[b][0] * r[i];
+				for (int k = 0; k < 3; k++) {
+					double t = 0.0;
+					for (int j = 0; j < 3; j++) t += (f5 * r[i] * r[j] - (i == j ? f3 : 0.0)) * T[j][k];
+					A[(3 * a + i) * n + 3 * b + k] -= t;
+					if (permanent) mu[3 * a + i] += t * q[b][1 + k];
+				}
+			}
+		};
+		const vec2 one = { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } };
+#pragma omp parallel for schedule(dynamic)
+		for (int a = 0; a < na; a++) {
+			for (int b = 0; b < na; b++)
+				if (a != b) pair(a, b, x[b], one, 1.0, molecule[a] != molecule[b]);
+			for (int i = 0; i < static_cast<int>(around.size()); i++) pair(a, around[i].parent, around[i].x, R[around[i].op], around[i].w, true);
+			for (int i = 0; i < 3; i++) {
+				for (int b = 0; b < na; b++)
+					for (int k = 0; k < 3; k++)
+						for (int s = 0; s < static_cast<int>(R.size()); s++) {
+							const double P = constants::FOUR_PI / 3.0 * per_volume * site[b] * R[s][i][k];
+							mu[3 * a + i] += P * (q[b][0] * (x[b][k] - c0[k]) + q[b][1 + k]), A[(3 * a + i) * n + 3 * b + k] -= P;
+						}
+				const double p = response[a] != 0.0 ? alpha[a] : 0.0;
+				for (int b = 0; b < n; b++) A[(3 * a + i) * n + b] *= p;
+				A[(3 * a + i) * n + 3 * a + i] += 1.0, mu[3 * a + i] *= p;
+			}
+		}
+		solve_linear_system(A, n, mu);
+		d3 sum{ 0, 0, 0 };
+		for (int a = 0; a < na; a++) {
+			if (response[a] == 0.0) continue;
+			d[a].shells.push_back({ 1, {}, { 0.4 }, { 2.0 * std::pow(0.4, 2.5) / std::tgamma(2.5) / std::sqrt(constants::FOUR_PI / 3.0) } });
+			for (int i = 0; i < 3; i++) d[a].c.push_back(-response[a] * mu[3 * a + (i + 1) % 3]), sum[i] += response[a] * mu[3 * a + i];
+		}
+		log << "  induced dipole of " << std::sqrt(dist2(sum, d3{ 0, 0, 0 })) << " a.u. added to the prediction\n";
 	}
 
 	//The distant atoms with the moments q, each a Gaussian per l with that moment, and the field 4 pi P / 3, which takes the sum over a sphere to the
@@ -402,7 +469,7 @@ namespace {
 			double Q = 0.0;
 			for (int i = 0; task.cycle && i + 1 < static_cast<int>(species.size()); i++) {
 				const std::vector<atom_density> f = read_cycle_density(i == 0 ? task.density : std::filesystem::path(task.partners[i - 1]).replace_extension(".owf.tshb"), at, species[i], species[i + 1], log);
-				for (int a = 0; a < static_cast<int>(f.size()); a++) d[species[i] + a] = f[a], Q -= site[species[i] + a] * net_charge(f[a]), missing[species[i] + a] = 0.0;
+				for (int a = 0; a < static_cast<int>(f.size()); a++) d[species[i] + a] = f[a], Q -= site[species[i] + a] * charge_and_dipole(f[a])[0], missing[species[i] + a] = 0.0;
 			}
 			const bool known = std::all_of(missing.begin(), missing.end(), [](const double m) { return m == 0.0; });
 			if (!known && task.kind == "self") {
@@ -414,9 +481,13 @@ namespace {
 				for (int a = 0; a < na; a++) d[a].Z = Z[a];
 			}
 			else if (!known) {
-				const std::vector<atom_density> f = predict(task, at, crystal_atoms(kept, R, ops, M, Mi, at, w, c0, na, radius, 0.0), missing, Q, log);
-				for (int a = 0; a < na; a++)
+				const std::vector<image_atom> around = crystal_atoms(kept, R, ops, M, Mi, at, w, c0, na, radius, constants::ang2bohr(task.cutoff));
+				const std::vector<atom_density> f = predict(task, at, around, missing, Q, log);
+				for (int a = 0; a < na; a++) {
 					if (missing[a] != 0.0) d[a] = f[a];
+					missing[a] = missing[a] != 0.0 ? task.response : 0.0;
+				}
+				if (task.response != 0.0) polarise(d, missing, around, at, log);
 			}
 			for (int a = 0; a < na; a++) {
 				Z_aux.push_back(d[a].Z), own_start[a + 1] = own_start[a] + static_cast<int>(d[a].shells.size());

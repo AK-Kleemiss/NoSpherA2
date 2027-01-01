@@ -10,12 +10,13 @@
 //cycle: the neighbours have the density that the previous cycle of a refinement wrote to density (<toml stem>.owf.tshb), without that file the one of
 //kind; nothing iterates inside an SCF. partners: xyz files of the other molecules of the asymmetric unit when each has an SCF of its own; their densities
 //are the <xyz stem>.owf.tshb beside them, else predicted
+//response: share of the induced atomic dipoles (D4 polarisabilities) that is added to a prediction, which holds some of them already; 0 = the prediction as it is
 struct embedding_task {
 	std::string kind;
 	std::filesystem::path cif, source, density;
 	pathvec partners;
 	bool cycle = false;
-	double radius = 5.0, cutoff = 20.0, repulsion = 3.0;
+	double radius = 5.0, cutoff = 20.0, repulsion = 3.0, response = 0.7;
 };
 //Adds the field of the crystal to scf, whose molecule (with the partners) has to hold the whole asymmetric unit in the CIF's cartesian frame. Every other
 //molecule is an image of it: one set of coefficients, rotated. The lattice sum runs over whole images in a sphere (faded over its outer half), and
