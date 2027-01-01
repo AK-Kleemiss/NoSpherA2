@@ -443,7 +443,7 @@ delocalisation indices (LI/DI).
 | Flag | Arguments | Default | Meaning |
 | --- | --- | --- | --- |
 | `-topology [wfn]` | 0-1 | | `<wfn>` or `-wfn`. Every critical point of rho — nuclear, bond, ring, cage — with the Poincare-Hopf check, and at each the energy densities G, V = lap(rho)/4 - 2G, H = G + V, \|V\|/G and H/rho (a.u.), for a bond point also Espinosa's E = V/2 in Eh and kJ/mol (an estimate for closed-shell contacts such as hydrogen bonds, not a bond energy of a covalent bond). Console output, and `<stem>.topology.json` beside the wavefunction: `atoms` (`label`, `Z`, `position`), `critical_points` (`index`, `type` attractor/bond/ring/cage/degenerate, `signature`, `seed`, `nna`, `position`, `rho`, `laplacian`, `gradient_norm`, `eigenvalues`, `nearest_atom`, `nearest_atom_distance`, `G`, `V`, `H`, `V_over_G`, `H_over_rho`; a bond point adds `ellipticity`, `atoms` (its two nearest nuclei), `E_espinosa_hartree`, `E_espinosa_kJ_mol` and the traced bond path `path`: `atoms` it links, null for an end at a non-nuclear attractor, `length`, `geometric_length`, `gaps` (how far each end stops from its nucleus, 0 unless the maximum lies more than 0.3 bohr off it, as at an ECP atom), `points`), `counts`, `poincare_hopf` and `complete`; lengths in bohr. `-eli_analysis`, `-qtaim` and `-fba` write the same file for the points they list. One-shot. |
-| `-eli_analysis [wfn] [<resolution> <radius>]` | 0-3 | `0.05` / `3.0` | QTAIM + ELI-D basins of `<wfn>` or `-wfn`, populations, LI/DI and the [indices of every ring](#aromaticity-of-rings). Without `<wfn>` a number that names no file is the resolution. Sets `-resolution` and `-radius`, overwriting ones written before it. |
+| `-eli_analysis [wfn] [<resolution> <radius>]` | 0-3 | `0.05` / `3.0` | QTAIM + ELI-D basins of `<wfn>` or `-wfn`, populations, LI/DI, the [indices of every ring](#aromaticity-of-rings) and the [potential, field and field gradient](#electrostatic-potential-and-field-gradient) at nuclei and bond critical points. Without `<wfn>` a number that names no file is the resolution. Sets `-resolution` and `-radius`, overwriting ones written before it. |
 | `-eli_contributions` | 0 | off (on in `-fba`) | With `-eli_analysis`, always in `-fba`: split every ELI-D basin population into its contributors, as a table with one column each for QTAIM atoms (Raub-Jansen: each ELI-D integration point goes to the QTAIM basin it lies in), Pipek-Mezey IBOs, Boys IBOs and NLMOs. For a single determinant an orbital's share is n_i ∫_Ω \|φ_i\|², so each column sums to the basin population. The orbital columns need a closed-shell wavefunction with occupations 0/2 (an open shell prints QTAIM only); the IBO columns need a `.gbw`, spherical `.molden` or `-dusk` and MINAO for every element, the NLMO column a spherical basis on every atom. A skipped column says why. All columns number atoms from 0, as the QTAIM and ELI-D tables do; repeated LP/BD labels carry (1), (2), ... |
 | `-eli_family [wfn] [points]` | 0-2 | | ELI-D alpha/beta/triplet and ELI-q of `<wfn>` or `-wfn` as point values; with `-wfn` the points file must not carry a wavefunction extension. Console output. One-shot. ELIA and ELI-q_s,2 need the 2-RDM: an ORCA CAS/CI `.gbw` with its `PrintWF det` output as `<stem>.out` beside it; see [Correlated wavefunctions](Correlated-Wavefunctions.md#6-what-is-exact-what-is-approximate-what-is-refused). |
 | `-fba [wfn]` | 0-1 | | Full bonding analysis of `<wfn>`, `-wfn` or the SCF of `-dusk` in one run: RGBI, IBOs (`<stem>.ibo_log`; skipped with the reason for an open shell or an element MINAO lacks), COBI (`<stem>.cobi_log`, reads the `-cobi_*` options), Laplacian along every bond, the QTAIM and ELI-D basins of `-eli_analysis`, and native NBO with NPA, E2 and NRT, plus the `-eli_contributions` table. On natural-orbital input the DI is the Mueller one and E2 becomes E2(D) against the sibling `<base>.gbw`; the exact DI/λ needs an ORCA CAS/CI `PrintWF det` output as `<stem>.out` beside the `.gbw`. See [Correlated wavefunctions](Correlated-Wavefunctions.md). |
@@ -457,6 +457,21 @@ Basins walk the analytic gradient by default; `-basin_cube` restores the older
 cube-based path. ELI-D and the fitted densities still use a cube on purpose.
 Both paths stop at the electron-density isosurface of 0.0001 e/bohr³; density
 outside it is reported separately from the finite basin populations and volumes.
+
+### Electrostatic potential and field gradient
+
+The list of critical points ends with the electrostatics of the density matrix (exact integrals, no grid, no fit), in atomic units. It
+needs the contracted basis (no `.wfn`/`.wfx`):
+
+* V and |E| at every nucleus, without its own charge, and at every bond critical point. At an optimised geometry the field at the nuclei is the
+  Hellmann-Feynman force per charge, so a value far above 0.1 on a light atom points to a wrong geometry or a poor basis.
+* V<sub>zz</sub>, the largest principal value of the field gradient at a nucleus, and η = (V<sub>xx</sub> - V<sub>yy</sub>) / V<sub>zz</sub>.
+  C<sub>Q</sub> = e Q V<sub>zz</sub> / h is the quadrupole coupling NMR and NQR measure, with the moments of Stone (2016) up to Kr; for iron the
+  quadrupole splitting of the Mössbauer line is given instead. `-` for an atom with an ECP, whose core is missing.
+
+At PBE0/def2-TZVP C<sub>Q</sub> comes out 4-9 % larger than measured in the gas phase (<sup>14</sup>N in N<sub>2</sub> -5.83 against -5.39 MHz, <sup>35</sup>Cl in
+HCl -70.9 against -67.6, <sup>17</sup>O in water 10.8 against 10.2); Hartree-Fock is 20-25 % too large for <sup>14</sup>N in N<sub>2</sub> and HCN. The gradient sits in the core region: compare compounds at one method, and for metals use
+a basis with a flexible core and check the functional: the splitting of ferrocene (2.4 mm/s) is 2.44 with PBE and 3.20 with PBE0.
 
 ### Aromaticity of rings
 

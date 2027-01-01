@@ -5,6 +5,8 @@
 **2027-01-01 (ICOHP counts a pair once):** `icohp` gives the number LOBSTER lists, half of what it was; `CobiTests.IcohpIsLobsters` is new (O2 against the published values per spin), `MatchesPySCF` and the `COBI_epoxide` golden have half the ICOHP, and `SumsOverOrbitalsAndPairs` takes every pair twice.
 
 **2027-01-01 (-dusk):** `-dusk` is the name of the option in help and wiki, `-occ` stays as the same option. `ConvenienceCoverageOptionTests.AnomDispOccAndSimpleFlags` parses both, and one `OccAnalysisTests` run uses `-dusk` behind `-fba`.
+**2027-01-01 (potential, field and field gradient):** `OccAnalysisTests.PotentialFieldAndFieldGradientArePyscfs` is new: V, the field and the field gradient at the nuclei of an asymmetric water molecule in def2-TZVP and at a point outside agree with PySCF to 2e-5. The seven goldens with a list of critical points (`ELI_contributions_epoxide`, `ELI_contributions_epoxide_orca7`, `ELI_NH3Li`, `ELI_NH3Li_RI`, `QTAIM_NH3Li`, `ELI_UH6`, `ELI_HgH2_ECP`) gain the table; no other line changed.
+
 **2027-01-01 (-pio):** `PioTests` (2) and `TomlIntegrationTests.PIO_epoxide` are new: a density block with known singular vectors, the sum of the pairs against the Wiberg NAO indices across three cuts of epoxide, and the table of its oxygen atom.
 
 **2027-01-01 (relaxed force constants):** `ForceConstantTests` (2) is new: model Hessians of a bent and a linear triatomic give back the inverse of their internal force field, and the hydrogen bond of the water dimer is listed once. `OccTaskTests` checks that `opt+freq` prints the table without the gradient warning. By hand: N2 and CO2 agree with the constants from their frequencies to 1e-3.

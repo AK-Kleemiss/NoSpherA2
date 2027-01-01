@@ -27,6 +27,7 @@ namespace citations
 			{Method::QTAIM, "QTAIM", "Bader, Atoms in Molecules: A Quantum Theory, Oxford University Press (1990)", "10.1093/oso/9780198551683.001.0001"},
 			{Method::QTAIM, "QTAIM", "Bader, Chem. Rev. 91 (1991) 893", "10.1021/cr00005a013"},
 			{Method::LIDI, "LI/DI", "Fradera, Austen & Bader, J. Phys. Chem. A 103 (1999) 304", "10.1021/jp983362q"},
+			{Method::EFG, "EFG", "Stone, At. Data Nucl. Data Tables 111-112 (2016) 1", "10.1016/j.adt.2015.12.002"},
 			{Method::Aromaticity, "PDI", "Poater, Fradera, Duran & Sola, Chem. Eur. J. 9 (2003) 400", "10.1002/chem.200390041"},
 			{Method::Aromaticity, "FLU", "Matito, Duran & Sola, J. Chem. Phys. 122 (2005) 014109", "10.1063/1.1824895"},
 			{Method::Aromaticity, "HOMA", "Krygowski, J. Chem. Inf. Comput. Sci. 33 (1993) 70", "10.1021/ci00011a011"},

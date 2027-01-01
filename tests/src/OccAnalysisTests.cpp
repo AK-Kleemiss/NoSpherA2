@@ -4,6 +4,7 @@
 #include <gtest/gtest.h>
 
 #include "core/NoSpherA2.h"
+#include "core/analysis/electrostatics.h"
 #include "core/nbo/iao.h"
 #include "core/nbo/nao.h"
 #include "core/wfn/wfn_class.h"
@@ -185,4 +186,28 @@ TEST(OccAnalysisTests, NoIaosForALanthanideWithTheFShellInItsCore)
 	EXPECT_EQ(iao_refusal(w), "");
 	w.set_atom_ECP_electrons(0, 60);
 	EXPECT_NE(iao_refusal(w).find("4f"), std::string::npos);
+}
+
+//Water without symmetry in def2-TZVP (an f shell on O, whose phases the molden flips): V, the field and the largest field gradient
+//with its asymmetry at the nuclei and at a point outside, from PySCF's int1e_rinv, _iprinv, _ipiprinv and _iprinvip
+TEST(OccAnalysisTests, PotentialFieldAndFieldGradientArePyscfs)
+{
+	const std::filesystem::path d = job("O 0.1 0.2 0.1173\nH 0.7 0.5 -0.5\nH -0.6 -0.3 -0.4\n", 3, "");
+	std::ofstream(d / "m.toml") << "[scf]\ninput = \"m.xyz\"\nmethod = \"hf\"\nbasis = \"def2-tzvp\"\noutput = \"molden\"\n";
+	ASSERT_EQ(run_nos(d, {"-occ", "m.toml", "-no_date"}), 0);
+	const double ref[4][6] = { { -22.337304, -0.007542, 0.002054, 0.055820, -1.856997, 0.859821 }, { -1.010023, 0.047424, 0.023952, -0.046806, 0.687555, 0.109951 },
+		{ -0.990665, 0.024663, 0.017894, 0.020510, 0.369150, 0.150083 }, { 0.196977, 0.559333, -0.765734, 0.209846, 2.574033, 0.028905 } };
+	const WFN w(d / "m.owf.molden");
+	std::vector<d3> points;
+	for (int a = 0; a < 3; a++) points.push_back(w.get_atom_pos(a));
+	points.push_back({ 1.0, -0.7, 0.4 });
+	const std::vector<point_field> f = electrostatics_at(w, points);
+	ASSERT_EQ(f.size(), 4u);
+	for (int p = 0; p < 4; p++) {
+		EXPECT_NEAR(f[p].V, ref[p][0], 2e-5) << p;
+		for (int x = 0; x < 3; x++) EXPECT_NEAR(f[p].E[x], ref[p][1 + x], 2e-5) << p;
+		EXPECT_NEAR(f[p].principal[2], ref[p][4], 5e-5) << p;
+		EXPECT_NEAR(f[p].eta, ref[p][5], 1e-4) << p;
+	}
+	std::filesystem::remove_all(d);
 }

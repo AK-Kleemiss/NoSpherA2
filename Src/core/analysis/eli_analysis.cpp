@@ -6,6 +6,7 @@
 #include "properties.h"
 #include "b2c.h"
 #include "rings.h"
+#include "electrostatics.h"
 #include "eli_family.h"
 #include "topology.h"
 #include "gaussian_atom.h"
@@ -842,6 +843,10 @@ void ELI_analysis(const WFN &wavy, options &opt) {
 			}
 		}
 		std::cout << "\n";
+		std::vector<std::pair<d3, std::array<int, 2>>> bonds;
+		for (size_t i = 0; i < density_critical_points.size(); i++)
+			if (bond_paths[i].a >= 0) bonds.push_back({ density_critical_points[i].position, { bond_paths[i].a, bond_paths[i].b } });
+		report_electrostatics(wavy, bonds, std::cout);
 	}
 	}
 	if (!density_critical_points.empty()) {

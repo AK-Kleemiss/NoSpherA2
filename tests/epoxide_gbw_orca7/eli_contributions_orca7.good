@@ -154,6 +154,27 @@ Density Critical Points (15 found):
     DelSqRho  :         0.2690
    V         :    -3.1791e-01   G         :         0.1926   K         :     1.2533e-01   L         :    -6.7247e-02
 
+Electrostatic potential V, field |E| and, at the nuclei, the largest principal value Vzz of the field gradient (e/bohr^3):
+[ESP] Bonaccorsi, Scrocco & Tomasi, J. Chem. Phys. 52 (1970) 5270, DOI 10.1063/1.1672775
+[EFG] Stone, At. Data Nucl. Data Tables 111-112 (2016) 1, DOI 10.1016/j.adt.2015.12.002
+  nucleus (without its own charge)
+                            V         |E|         Vzz     eta   C_Q / MHz
+  O0                -22.31023     0.09185    -2.32206   0.218      13.967  17O
+  C1                -14.68315     0.02359     0.33572   0.411
+  H2                 -1.09581     0.10302     0.53438   0.048       0.359  2H
+  H3                 -1.09396     0.11950     0.57437   0.047       0.386  2H
+  C4                -14.69491     0.01900     0.36858   0.442
+  H5                 -1.09363     0.16393     0.68260   0.038       0.459  2H
+  H6                 -1.09727     0.15479     0.65879   0.041       0.443  2H
+  bond critical point
+  C4-H5               1.21426     0.35292
+  C4-H6               1.19185     0.32224
+  C1-H3               1.11671     0.17906
+  C1-H2               1.07860     0.14516
+  C1-C4               0.81449     0.37405
+  O0-C1               1.31616     2.70054
+  O0-C4               1.28686     2.61461
+
 Wrote epoxide.topology.json
 QTAIM attractors from the analytic field: 7 (7 nuclei, 0 non-nuclear)
   ELI-D maxima search on the host: auto, the host field costs 2.86 us a point, below 15
