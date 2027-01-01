@@ -60,6 +60,22 @@ static std::map<std::string, std::string> read_toml(const std::filesystem::path&
 
 //Natural orbitals of the AO spin densities D in the orbitals of hf, per spin if hf is unrestricted, else of D[0] + D[1];
 //descending occupations, which also stand in the orbital energies (Gaussian's convention for natural orbitals)
+//DUSK's analytic DFT Hessian keeps the grid fixed: its error sits in the blocks H_AA, where the tight functions of A move against A's grid points.
+//A molecule can be shifted freely, so H_AA = -sum_{B != A} H_AB. Returns the largest |sum_B H_AB| before that
+static double translation_sum_rule(dusk::Matrix& H) {
+	const int n = static_cast<int>(H.rows);
+	double worst = 0.0;
+	for (int a = 0; a < n; a += 3) {
+		double s[3][3]{};
+		for (int x = 0; x < 3; x++)
+			for (int y = 0; y < 3; y++)
+				for (int b = y; b < n; b += 3) s[x][y] += H(a + x, b);
+		for (int x = 0; x < 3; x++)
+			for (int y = 0; y < 3; y++) H(a + x, a + y) -= 0.5 * (s[x][y] + s[y][x]), worst = std::max(worst, std::abs(s[x][y]));
+	}
+	return worst;
+}
+
 static dusk::Wavefunction natural_orbitals(const dusk::Wavefunction& hf, const std::array<dusk::Matrix, 2>& D, const dusk::Matrix& S, std::array<vec, 2>& occupations, std::ostream& log) {
 	err_checkf(hf.nmo == hf.nbf, "-occ: the basis is linearly dependent (" + std::to_string(hf.nmo) + " of " + std::to_string(hf.nbf) + " orbitals kept), its natural orbitals are not written", log);
 	dusk::Wavefunction w = hf;
@@ -526,11 +542,12 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 			//analytic Hessian from this SCF where DUSK has one (RHF/UHF, LDA/GGA/hybrid RKS/UKS), central differences of gradients otherwise
 			dusk::HessianResult h;
 			bool analytic = !fd_known;
+			double grid_error = 0.0;
 			if (analytic) {
 				//the response kernel from a coarser grid: a fifth of the time, frequencies within 0.1 cm^-1
 				dusk::HessianAnalyticOptions ho;
 				ho.cphf_grid_level = 1, ho.cphf_tolerance = 1e-6;
-				try { h = dusk::hessian_analytic(scf, r, ho); }
+				try { h = dusk::hessian_analytic(scf, r, ho), grid_error = translation_sum_rule(h.hessian); }
 				catch (const std::invalid_argument& e) {
 					err_checkf(freq_method == "auto", std::string("-occ: freq_method = \"analytic\": ") + e.what(), log);
 					analytic = false;
@@ -555,6 +572,7 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 			log << "\nHarmonic frequencies (" << (analytic ? "analytic Hessian" : "central differences of " + std::to_string(h.evaluations) + " gradients") << ", " << nv << " modes"
 				<< (f.linear ? ", linear" : "") << "), cm^-1 and reduced mass (amu):\n" << std::fixed;
 			for (int k = 0; k < nv; k++) log << "  mode " << std::setw(3) << k + 1 << std::setw(12) << std::setprecision(2) << f.frequencies[k] << std::setw(10) << std::setprecision(4) << f.reduced_masses[k] << (f.frequencies[k] < 0 ? "  imaginary" : "") << "\n";
+			if (grid_error > 1e-5) log << "  the fixed DFT grid held the atoms by up to " << std::setprecision(5) << grid_error << " hartree/bohr^2: taken out, so that a shift of the molecule costs nothing\n";
 			if (f.imaginary > 0) log << "  " << f.imaginary << " imaginary frequenc" << (f.imaginary == 1 ? "y" : "ies") << ": not a minimum; left out of the thermochemistry\n";
 			log << std::setprecision(10) << "Thermochemistry (RRHO, ideal gas, " << std::setprecision(2) << t.temperature << " K, " << t.pressure / 1000 << " kPa, symmetry number " << t.symmetry_number << "), hartree:\n" << std::setprecision(10)
 				<< "  zero-point energy " << t.zpe << "\n  E0 + ZPE " << t.energy + t.zpe << "\n  U " << t.u << "\n  H " << t.h << "\n  T*S " << t.temperature * t.s << "\n  G " << t.g << std::defaultfloat << "\n";

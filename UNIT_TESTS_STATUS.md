@@ -1,5 +1,7 @@
 # Unit Test Status
 
+**2027-01-01 (DFT frequencies):** `OccTaskTests.AnalyticDftFrequencyOfBromineIsTheDifferences` is new: the analytic PBE/def2-TZVP Hessian of Br2 gave 794i cm^-1 because DUSK keeps the DFT grid fixed; with H_AA from the translation sum rule it gives the 333 cm^-1 of differences of gradients.
+
 **2027-01-01 (ICOHP counts a pair once):** `icohp` gives the number LOBSTER lists, half of what it was; `CobiTests.IcohpIsLobsters` is new (O2 against the published values per spin), `MatchesPySCF` and the `COBI_epoxide` golden have half the ICOHP, and `SumsOverOrbitalsAndPairs` takes every pair twice.
 
 **2027-01-01 (-dusk):** `-dusk` is the name of the option in help and wiki, `-occ` stays as the same option. `ConvenienceCoverageOptionTests.AnomDispOccAndSimpleFlags` parses both, and one `OccAnalysisTests` run uses `-dusk` behind `-fba`.
