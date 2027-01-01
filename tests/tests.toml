@@ -1512,6 +1512,8 @@ qtaim = "ni_co_4.gbw"
 directory = "NiCO4_gbw"
 good = "ni_co_4_eli.good"
 actual = "ni_co_4.eli_log"
+# the edge between core and shell of Ni moves by 0.015 e in the Linux GCC build (0.2278 to 0.2293 in a column)
+rtol = 7e-3
 
 [ELI_NiCO4.args]
 eli_analysis = "ni_co_4.gbw"
