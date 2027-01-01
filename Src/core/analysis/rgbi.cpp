@@ -1086,12 +1086,14 @@ void print_dmatrix2(const dMatrix2 &EVC2, const std::string name) {
 
 std::vector<std::pair<int, int>> get_bonded_atom_pairs(const WFN &wavy) {
 	std::vector<std::pair<int, int>> bonds;
+	//the 0.23 A of H in covalent_radii is for X-ray distances and misses H2, HF2- and the C-H of formate
+	const auto radius = [&](const int a) { return wavy.get_atom_charge(a) == 1 ? 0.37 : constants::covalent_radii[wavy.get_atom_charge(a)]; };
 	for (int i = 0; i < wavy.get_ncen(); i++)
 	{
 		for (int j = i + 1; j < wavy.get_ncen(); j++)
 		{
 			const double distance = array_length(wavy.get_atom_pos(i), wavy.get_atom_pos(j));
-			const double svdW = constants::ang2bohr(constants::covalent_radii[wavy.get_atom_charge(i)] + constants::covalent_radii[wavy.get_atom_charge(j)]);
+			const double svdW = constants::ang2bohr(radius(i) + radius(j));
 			if (distance < 1.25 * svdW)
 			{
 #ifdef NSA2DEBUG

@@ -81,3 +81,20 @@ TEST(OccAnalysisDeathTest, TwoWavefunctionsAreRefused)
 	EXPECT_FALSE(std::filesystem::exists(d / "m.owf.molden"));
 	std::filesystem::remove_all(d);
 }
+
+//both bonds of HF2- and the one of H2 are longer than 1.25 covalent radii with 0.23 A for H
+TEST(OccAnalysisTests, RobyGouldKeepsTheBondsOfHydrogen)
+{
+	std::filesystem::path d = job("F 0 0 1.142\nH 0 0 0\nF 0 0 -1.142\n", 3, "charge = -1\n");
+	ASSERT_EQ(run_nos(d, {"-occ", "m.toml", "-rgbi", "-no_date"}), 0);
+	EXPECT_TRUE(std::regex_search(results(d / "m.rgbi_log"), std::regex("0 -   1    F -  H")));
+	EXPECT_TRUE(std::regex_search(results(d / "m.rgbi_log"), std::regex("2 -   1    F -  H")));
+	d = job("H 0 0 0.367\nH 0 0 -0.367\n", 2, "");
+	ASSERT_EQ(run_nos(d, {"-occ", "m.toml", "-rgbi", "-no_date"}), 0);
+	std::smatch m;
+	const std::string s = results(d / "m.rgbi_log");
+	ASSERT_TRUE(std::regex_search(s, m, std::regex("H -  H +\\S+ +\\S+ +\\S+ +\\S+ +(\\S+) +(\\S+)")));
+	EXPECT_NEAR(std::stod(m[1]), 1.0, 0.03);
+	EXPECT_NEAR(std::stod(m[2]), 0.0, 1e-3);
+	std::filesystem::remove_all(d);
+}

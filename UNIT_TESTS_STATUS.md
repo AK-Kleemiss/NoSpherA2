@@ -1,5 +1,7 @@
 # Unit Test Status
 
+**2027-01-01 (Roby-Gould bonds of hydrogen):** `OccAnalysisTests.RobyGouldKeepsTheBondsOfHydrogen` is new: HF2- lists both F-H bonds and H2 has a covalent index of 1.00 within 0.03; both tables were empty before.
+
 **2027-01-01 (-occ and a bonding analysis in one run):** `OccAnalysisTests.FullBondingAnalysisOfTheScfInMemoryIsTheFiles` compares the tables of `-occ m.toml -fba` with those of `-fba m.owf.molden` line by line, `OpenShellKeepsItsBetaDensity` runs NO with `-fba` and `-npa`, `OccAnalysisDeathTest.TwoWavefunctionsAreRefused` gives `-wfn` beside `-occ`.
 
 **2027-01-01 (Boys orbitals that do not converge):** `IboTests.BoysThatDoesNotConvergeSkipsItsColumn` is new: `-eli_contributions` of HgI2 ends with 0 and names the skipped column; before, it ended with 255.
