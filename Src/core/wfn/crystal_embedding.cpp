@@ -5,6 +5,7 @@
 #include "SALTED_predictor.h"
 #include "basis_set.h"
 #include "options.h"
+#include "tshb_block.h"
 #include <bite/density_fitting.hpp>
 
 namespace {
@@ -78,10 +79,10 @@ namespace {
 		return kept;
 	}
 
-	//Every atom of the crystal whose image has its centroid within cutoff of the centroid c0, the central atoms left out. The weight falls linearly over
+	//Every atom of the crystal whose image has its centroid within cutoff of the centroid c0, the first nc atoms (the molecule of the SCF) left out. The weight falls linearly over
 	//the outer half, the mean of spheres of these radii, without the jumps of a single one; cutoff grows where that half would reach close atoms
 	std::vector<image_atom> crystal_atoms(const ivec& kept, const std::vector<vec2>& R, const std::vector<crystal_energies::symop>& ops, const vec2& M, const vec2& Mi,
-		const std::vector<bite::Atom>& at, const vec& w, const d3& c0, const double radius, double cutoff)
+		const std::vector<bite::Atom>& at, const vec& w, const d3& c0, const int nc, const double radius, double cutoff)
 	{
 		std::vector<image_atom> out;
 		const int na = static_cast<int>(at.size());
@@ -104,7 +105,7 @@ namespace {
 							d3 x = mul(R[s], at[b].position);
 							for (int y = 0; y < 3; y++) x[y] += t[y];
 							double d2 = DBL_MAX;
-							for (int a = 0; a < na; a++) d2 = std::min(d2, dist2(x, at[a].position));
+							for (int a = 0; a < nc; a++) d2 = std::min(d2, dist2(x, at[a].position));
 							if (d2 > 0.04) out.push_back({ b, s, x, w[b] * std::min(1.0, 2.0 - 2.0 * dc / cutoff), d2 < radius * radius });
 						}
 					}
@@ -112,8 +113,34 @@ namespace {
 		return out;
 	}
 
-	//Coefficients of the central atoms, predicted in the cluster of all neighbour atoms within the radius of explicit densities
-	Gaussian_Molecule predict(const embedding_task& task, const std::vector<bite::Atom>& at, const std::vector<image_atom>& env, const vec& w, std::ostream& log)
+	//One atom's density: shells (the centre is set where they are used), coefficients, and the nuclear charge they belong to
+	struct atom_density { std::vector<bite::Shell> shells; vec c; double Z = 0.0; };
+
+	double net_charge(const atom_density& d)
+	{
+		double q = d.Z;
+		for (int s = 0, k = 0; s < static_cast<int>(d.shells.size()); k += 2 * d.shells[s].l + 1, s++)
+			for (int p = 0; p < static_cast<int>(d.shells[s].exponents.size()) && d.shells[s].l == 0; p++)
+				q -= d.c[k] * d.shells[s].coefficients[p] * std::pow(constants::PI / d.shells[s].exponents[p], 1.5) / std::sqrt(constants::FOUR_PI);
+		return q;
+	}
+
+	std::vector<atom_density> split_atoms(const std::vector<atom>& atoms, const vec& c, const int n)
+	{
+		const aux_density_table t(atoms);
+		std::vector<atom_density> d(n);
+		for (int a = 0; a < n; a++) {
+			d[a].Z = t.Z[a];
+			for (int s = t.sh_start[a]; s < t.sh_start[a + 1]; s++) {
+				d[a].shells.push_back({ t.sh_l[s], {}, vec(t.pr_exp.begin() + t.pr_start[s], t.pr_exp.begin() + t.pr_start[s + 1]), vec(t.pr_norm.begin() + t.pr_start[s], t.pr_norm.begin() + t.pr_start[s + 1]) });
+				for (int m = 0; m < 2 * t.sh_l[s] + 1; m++) d[a].c.push_back(c.empty() ? 0.0 : c[t.coef_off[s] + m]);
+			}
+		}
+		return d;
+	}
+
+	//SALTED densities of the atoms at, predicted in the cluster of the atoms env around them; the atoms with a weight w carry the charge Q together
+	std::vector<atom_density> predict(const embedding_task& task, const std::vector<bite::Atom>& at, const std::vector<image_atom>& env, const vec& w, const double Q, std::ostream& log)
 	{
 		options opt;
 		opt.SALTED = true;
@@ -122,11 +149,12 @@ namespace {
 		WFN cluster(e_origin::NOT_YET_DEFINED);
 		vec scope;
 		std::vector<d3> placed;
+		const int na = static_cast<int>(at.size());
 		const auto add = [&](const int Z, const d3& x, const double s) {
 			cluster.push_back_atom(constants::atnr2letter(Z) + std::to_string(placed.size() + 1), x[0], x[1], x[2], Z);
 			placed.push_back(x), scope.push_back(s);
 		};
-		for (int a = 0; a < static_cast<int>(at.size()); a++) add(at[a].Z, at[a].position, w[a]);
+		for (int a = 0; a < na; a++) add(at[a].Z, at[a].position, w[a]);
 		for (int i = 0; i < static_cast<int>(env.size()); i++)
 			if (env[i].close && (env[i].w > 0.99 || std::none_of(placed.begin(), placed.end(), [&](const d3& p) { return dist2(p, env[i].x) < 0.04; })))
 				add(at[env[i].parent].Z, env[i].x, 0.0);
@@ -135,18 +163,46 @@ namespace {
 		SP.set_charge_scope(scope);
 		vec c = SP.gen_SALTED_densities();
 		//the predictor drops atoms it has no model or no neighbours for; at the rim of the cluster that is harmless
-		bool whole = SP.wavy.get_ncen() >= static_cast<int>(at.size());
-		for (int a = 0; whole && a < static_cast<int>(at.size()); a++)
+		bool whole = SP.wavy.get_ncen() >= na;
+		for (int a = 0; whole && a < na; a++)
 			whole = SP.wavy.get_atom_charge(a) == at[a].Z && dist2({ SP.wavy.get_atom_coordinate(a, 0), SP.wavy.get_atom_coordinate(a, 1), SP.wavy.get_atom_coordinate(a, 2) }, at[a].position) < 1e-12;
-		err_checkf(whole, "embedding: the SALTED model does not cover every atom of the central molecule", log);
-		const aux_density_table all(SP.wavy.get_atoms());
-		const std::vector<atom> atoms = SP.wavy.get_atoms();
-		WFN centre(e_origin::NOT_YET_DEFINED);
-		centre.set_atoms(std::vector<atom>(atoms.begin(), atoms.begin() + at.size()));
-		centre.set_ncen(static_cast<int>(at.size()));
-		if (at.size() < atoms.size()) c.resize(all.coef_off[all.sh_start[at.size()]]);
-		log << "  prediction of " << at.size() << " central atoms in a cluster of " << atoms.size() << "\n";
-		return Gaussian_Molecule(centre, c);
+		err_checkf(whole, "embedding: the SALTED model does not cover every atom of the asymmetric unit", log);
+		scope.resize(SP.wavy.get_ncen());  //zero beyond the asymmetric unit
+		double n = -Q;
+		for (int a = 0; a < na; a++) n += w[a] * (at[a].Z - SP.wavy.get_atom_ECP_electrons(a));
+		SALTED_Utils::population_charge_correction(SP.wavy.get_atoms(), c, n, &scope);
+		log << "  prediction of " << na << " atoms in a cluster of " << SP.wavy.get_ncen() << "\n";
+		return split_atoms(SP.wavy.get_atoms(), c, na);
+	}
+
+	//The file an earlier cycle wrote, beside the input or in the cwd, where Olex2 keeps what it takes out of Wfn_job
+	std::filesystem::path cycle_file(const std::filesystem::path& f) { return std::filesystem::exists(f) ? f : f.filename(); }
+
+	//Densities of the atoms at[a0..a1) from the .tshb an earlier cycle wrote (add_cycle_density). Empty when there is no file or its elements, their order
+	//or their places (1 bohr) are not these
+	std::vector<atom_density> read_cycle_density(const std::filesystem::path& file, const std::vector<bite::Atom>& at, const int a0, const int a1, std::ostream& log)
+	{
+		const std::filesystem::path f = cycle_file(file);
+		if (!std::filesystem::exists(f)) return {};
+		const tshb_block b(f);
+		const double au = constants::ang2bohr(1.0);
+		std::vector<atom_density> d(a1 - a0);
+		bool same = static_cast<int>(b.scatterer_size()) == a1 - a0;
+		for (int a = 0; same && a < a1 - a0; a++) {
+			const tshb_record& t = b.get_record(a);
+			d3 x{ DBL_MAX, 0, 0 };
+			std::istringstream(t.label.substr(t.label.find(' ') + 1)) >> x[0] >> x[1] >> x[2];
+			same = t.Z == at[a0 + a].Z && dist2(x, at[a0 + a].position) < 1.0;
+			d[a].Z = t.Z;
+			for (int i = 0; i < static_cast<int>(t.f_terms.size()); i++) d[a].Z -= t.f_terms[i][0];
+			for (int s = 0; s < static_cast<int>(t.shells.size()); s++) {
+				d[a].shells.push_back({ t.shells[s].l, {}, { t.shells[s].alpha / (au * au) }, { std::pow(au, -(t.shells[s].l + 3)) } });
+				d[a].c.insert(d[a].c.end(), t.shells[s].c.begin(), t.shells[s].c.end());
+			}
+		}
+		log << "  " << f.string() << (same ? ": density of the previous cycle\n" : " belongs to other atoms and is not used\n");
+		if (!same) d.clear();
+		return d;
 	}
 
 	double potential(const std::vector<bite::Shell>& s, const double* c, const d3& x)
@@ -188,7 +244,7 @@ namespace {
 	private:
 		const bite::Basis& orb;
 		bite::ExecOptions exec;
-		int na, nbf;
+		int na, nc, nbf;  //atoms of the asymmetric unit, of which the first nc are the molecule of the SCF
 		double repulsion;
 		d3 c0{ 0, 0, 0 }, E{ 0, 0, 0 };
 		std::vector<d3> x;
@@ -256,7 +312,7 @@ namespace {
 		}
 		for (int i = 0; i < 3; i++) {
 			cblas_daxpy(nbf * nbf, E[i], r1.data() + static_cast<size_t>(i) * nbf * nbf, 1, V.a.data(), 1);
-			for (int a = 0; a < na; a++) e0 -= E[i] * Z[a] * (x[a][i] - c0[i]);
+			for (int a = 0; a < nc; a++) e0 -= E[i] * Z[a] * (x[a][i] - c0[i]);
 		}
 	}
 
@@ -265,7 +321,7 @@ namespace {
 	{
 		double e = 0.0;
 #pragma omp parallel for reduction(+ : e)
-		for (int a = 0; a < na; a++) e += Z[a] * potential(s, c.data(), x[a]);
+		for (int a = 0; a < nc; a++) e += Z[a] * potential(s, c.data(), x[a]);
 		return e;
 	}
 
@@ -300,31 +356,38 @@ namespace {
 	}
 
 	crystal_field::crystal_field(const embedding_task& task, const dusk::SCF& scf, std::ostream& log)
-		: orb(scf.basis()), na(static_cast<int>(scf.molecule().atoms.size())), nbf(static_cast<int>(scf.basis().nbf())), repulsion(task.repulsion), V(scf.basis().nbf(), scf.basis().nbf())
+		: orb(scf.basis()), nc(static_cast<int>(scf.molecule().atoms.size())), nbf(static_cast<int>(scf.basis().nbf())), repulsion(task.repulsion), V(scf.basis().nbf(), scf.basis().nbf())
 	{
 		const auto t0 = std::chrono::steady_clock::now();
 		const auto lap = [&t0]() { return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(); };
-		const std::vector<bite::Atom>& at = scf.molecule().atoms;
-		const bool charges = task.kind == "charges", self = task.kind == "self";
+		std::vector<bite::Atom> at = scf.molecule().atoms;
+		const bool charges = task.kind == "charges";
 		exec.nthreads = scf.options().threads;
-		log << "Crystal embedding (" << task.kind << ", " << task.source.string() << ")\n";
+		log << "Crystal embedding (" << task.kind << ", " << task.source.string() << "), Pauli repulsion K = " << repulsion << " Hartree bohr^3 (provisional)\n";
+		ivec species = { 0, nc };
+		for (int i = 0; i < static_cast<int>(task.partners.size()); i++) {
+			const std::vector<bite::Atom> p = dusk::read_xyz(task.partners[i]).atoms;
+			at.insert(at.end(), p.begin(), p.end()), species.push_back(static_cast<int>(at.size()));
+		}
+		na = static_cast<int>(at.size());
 		const cell uc(task.cif, log, false, true);  //true: keep operations whose rotations repeat, as glide planes do after an inversion
 		const std::vector<crystal_energies::symop> ops = crystal_energies::symops(uc);
 		const vec2 M = crystal_energies::cell_matrix(uc), Mi = crystal_energies::inverse3(M);
 		for (int s = 0; s < static_cast<int>(ops.size()); s++) R.push_back(cartesian_rotation(ops[s], M, Mi));
 		for (int a = 0; a < na; a++) {
-			x.push_back(at[a].position), Z.push_back(scf.molecule().z_eff(a));
+			x.push_back(at[a].position);
+			if (a < nc) Z.push_back(scf.molecule().z_eff(a));
 			for (int i = 0; i < 3; i++) c0[i] += x[a][i] / na;
 		}
 		per_volume = std::abs(Mi[0][0] * (Mi[1][1] * Mi[2][2] - Mi[1][2] * Mi[2][1]) - Mi[0][1] * (Mi[1][0] * Mi[2][2] - Mi[1][2] * Mi[2][0]) + Mi[0][2] * (Mi[1][0] * Mi[2][1] - Mi[1][1] * Mi[2][0]));
 		site = site_weights(ops, M, Mi, at);
 		vec w = site;
 		const ivec kept = distinct_images(ops, M, Mi, at, w);
-		env = crystal_atoms(kept, R, ops, M, Mi, at, w, c0, charges ? 0.0 : constants::ang2bohr(task.radius), constants::ang2bohr(task.cutoff));
+		const double radius = constants::ang2bohr(task.radius);
+		env = crystal_atoms(kept, R, ops, M, Mi, at, w, c0, nc, charges ? 0.0 : radius, constants::ang2bohr(task.cutoff));
 		r1 = bite::multipole(orb, c0, 1, exec);
 		vec c;
 		vec2 q(na, vec(9, 0.0));
-		double net = 0.0;
 		own_start.assign(na + 1, 0);
 		if (charges) {
 			std::ifstream f(task.source);
@@ -334,32 +397,42 @@ namespace {
 			}
 		}
 		else {
-			WFN aux(e_origin::NOT_YET_DEFINED);
-			if (self) {
+			std::vector<atom_density> d(na);
+			vec missing = site;
+			double Q = 0.0;
+			for (int i = 0; task.cycle && i + 1 < static_cast<int>(species.size()); i++) {
+				const std::vector<atom_density> f = read_cycle_density(i == 0 ? task.density : std::filesystem::path(task.partners[i - 1]).replace_extension(".owf.tshb"), at, species[i], species[i + 1], log);
+				for (int a = 0; a < static_cast<int>(f.size()); a++) d[species[i] + a] = f[a], Q -= site[species[i] + a] * net_charge(f[a]), missing[species[i] + a] = 0.0;
+			}
+			const bool known = std::all_of(missing.begin(), missing.end(), [](const double m) { return m == 0.0; });
+			if (!known && task.kind == "self") {
+				err_checkf(species.size() == 2, "embedding = \"self\" cannot start a crystal of several molecules; give the first cycle a SALTED model", log);
+				WFN aux(e_origin::NOT_YET_DEFINED);
 				for (int a = 0; a < na; a++) aux.push_back_atom(constants::atnr2letter(at[a].Z), x[a][0], x[a][1], x[a][2], at[a].Z);
 				load_basis_into_WFN(aux, BasisSetLibrary::get_basis_set(task.source.string()));
+				d = split_atoms(aux.get_atoms(), {}, na);
+				for (int a = 0; a < na; a++) d[a].Z = Z[a];
 			}
-			else {
-				const Gaussian_Molecule mol = predict(task, at, env, site, log);
-				aux = mol.basis(), c = mol.coefficients();
+			else if (!known) {
+				const std::vector<atom_density> f = predict(task, at, crystal_atoms(kept, R, ops, M, Mi, at, w, c0, na, radius, 0.0), missing, Q, log);
+				for (int a = 0; a < na; a++)
+					if (missing[a] != 0.0) d[a] = f[a];
 			}
-			const aux_density_table t(aux.get_atoms());
 			for (int a = 0; a < na; a++) {
-				Z_aux.push_back(self ? Z[a] : t.Z[a]), own_start[a + 1] = t.sh_start[a + 1];
-				for (int s = t.sh_start[a]; s < t.sh_start[a + 1]; s++)
-					own.push_back({ t.sh_l[s], x[a], vec(t.pr_exp.begin() + t.pr_start[s], t.pr_exp.begin() + t.pr_start[s + 1]), vec(t.pr_norm.begin() + t.pr_start[s], t.pr_norm.begin() + t.pr_start[s + 1]) });
+				Z_aux.push_back(d[a].Z), own_start[a + 1] = own_start[a] + static_cast<int>(d[a].shells.size());
+				for (int s = 0; s < static_cast<int>(d[a].shells.size()); s++) own.push_back(d[a].shells[s]), own.back().center = x[a];
+				c.insert(c.end(), d[a].c.begin(), d[a].c.end());
 			}
-			if (self) {
+			if (!known && task.kind == "self") {
 				bite::FitOptions o;
 				o.exec = exec, o.conserve_charge = true;
 				fit = std::make_unique<bite::DensityFitter>(raw_basis(own), o);
 			}
 			else q = moments(c);
 		}
-		if (self) net = scf.molecule().charge;
-		else
-			for (int a = 0; a < na; a++) net -= site[a] * q[a][0];
-		err_checkf(std::abs(net) < 1e-2, "embedding: the asymmetric unit carries a charge of " + std::to_string(net) + "; the molecule has to hold all its atoms", log);
+		double net = fit ? scf.molecule().charge : 0.0;
+		for (int a = 0; a < na && !fit; a++) net -= site[a] * q[a][0];
+		err_checkf(std::abs(net) < 1e-2, "embedding: the asymmetric unit carries a charge of " + std::to_string(net) + "; the molecule (and embedding_partners) have to hold all its atoms", log);
 		int lmax = 2, n_close = 0;
 		for (int s = 0; s < static_cast<int>(own.size()); s++) lmax = std::max(lmax, own[s].l);
 		for (int s = 0; s < static_cast<int>(kept.size()); s++)
@@ -374,11 +447,11 @@ namespace {
 			const int a = env[i].parent;
 			for (int s = own_start[a]; s < own_start[a + 1]; s++) shells.push_back(own[s]), shells.back().center = env[i].x;
 			nuclei.push_back({ env[i].w * Z_aux[a], env[i].x }), n_close++;
-			for (int b = 0; b < na; b++) e_nuc += Z[b] * nuclei.back().charge / std::sqrt(dist2(x[b], env[i].x));
+			for (int b = 0; b < nc; b++) e_nuc += Z[b] * nuclei.back().charge / std::sqrt(dist2(x[b], env[i].x));
 		}
 		V_nuc = nuclei.empty() ? vec(static_cast<size_t>(nbf) * nbf, 0.0) : bite::nuclear(orb, nuclei, exec);
 		if (charges) V.a = V_nuc, add_distant(q);
-		else if (!self) build(c);
+		else if (!fit) build(c);
 		log << "  " << n_close << " atoms with their density, " << env.size() - n_close << " as multipoles; field to the tin-foil limit " << E[0] << " " << E[1] << " " << E[2] << " a.u.\n  density " << std::fixed << std::setprecision(2) << t_density
 			<< " s, field " << lap() - t_density << " s" << std::defaultfloat << std::endl;
 	}
@@ -387,4 +460,32 @@ namespace {
 void add_crystal_embedding(const embedding_task& task, dusk::SCF& scf, std::ostream& log)
 {
 	scf.add_perturbation(std::make_shared<crystal_field>(task, scf, log));
+}
+
+void write_cycle_density(const embedding_task& task, const dusk::SCF& scf, const dusk::Matrix& D, const std::string& basis, std::ostream& log)
+{
+	const std::vector<bite::Atom>& at = scf.molecule().atoms;
+	const int na = static_cast<int>(at.size());
+	WFN aux(e_origin::NOT_YET_DEFINED);
+	for (int a = 0; a < na; a++) aux.push_back_atom(constants::atnr2letter(at[a].Z), at[a].position[0], at[a].position[1], at[a].position[2], at[a].Z);
+	load_basis_into_WFN(aux, BasisSetLibrary::get_basis_set(basis));
+	std::vector<bite::Shell> shells;
+	const std::vector<atom_density> d = split_atoms(aux.get_atoms(), {}, na);
+	for (int a = 0; a < na; a++)
+		for (int s = 0; s < static_cast<int>(d[a].shells.size()); s++) shells.push_back(d[a].shells[s]), shells.back().center = at[a].position;
+	bite::FitOptions o;
+	o.exec.nthreads = scf.options().threads, o.conserve_charge = true;
+	const vec c = bite::DensityFitter(raw_basis(shells), o).fit(scf.basis(), D.a);
+	ScattererLabels keys;
+	svec labels(na);
+	ivec all(na);
+	for (int a = 0; a < na; a++) {
+		std::ostringstream l;
+		l << constants::atnr2letter(at[a].Z) << std::fixed << std::setprecision(5) << " " << at[a].position[0] << " " << at[a].position[1] << " " << at[a].position[2];
+		labels[a] = l.str(), all[a] = a;
+		keys.push_back(labels[a]);
+		aux.set_atom_ECP_electrons(a, at[a].Z - static_cast<int>(std::lround(scf.molecule().z_eff(a))));
+	}
+	Gaussian_Molecule(aux, c).tshb(labels, keys, all, aux, 0, false).write(task.density);
+	log << "Density for the next cycle in " << task.density.string() << std::endl;
 }

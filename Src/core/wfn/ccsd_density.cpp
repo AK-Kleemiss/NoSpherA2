@@ -356,6 +356,15 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 		};
 		emb.cif = file("embedding_cif");
 		emb.source = emb.kind == "self" ? std::filesystem::path(df.empty() ? "def2-universal-jkfit" : df) : file(emb.kind == "charges" ? "embedding_charges" : "embedding_model");
+		const std::string cycle = to_lower(take("scf.embedding_cycle", "false"));
+		err_checkf(cycle == "true" || cycle == "false", "-occ: embedding_cycle must be true or false", log);
+		emb.cycle = cycle == "true";
+		emb.density = std::filesystem::path(toml).replace_extension("").string() + ".owf.tshb";
+		std::istringstream others(take("scf.embedding_partners", ""));
+		for (std::string p; std::getline(others, p, ',');) {
+			emb.partners.push_back(trim(p));
+			if (emb.partners.back().is_relative() && !std::filesystem::exists(emb.partners.back())) emb.partners.back() = toml.parent_path() / emb.partners.back();
+		}
 		emb.radius = real("embedding_radius", take("scf.embedding_radius", "5"));
 		emb.cutoff = real("embedding_cutoff", take("scf.embedding_cutoff", "20"));
 		emb.repulsion = real("embedding_repulsion", take("scf.embedding_repulsion", "3"));
@@ -625,6 +634,7 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 			WFN wavy = wfn_from_dusk(r, in);
 			wavy.set_method(in.options.method);
 			wavy.set_basis_set_name(name);
+			if (emb.cycle) write_cycle_density(emb, scf, r.wfn.total_density(), df.empty() ? "def2-universal-jkfit" : df, log);
 			if (output == "fchk") {
 				err_checkf(r.wfn.nmo == r.wfn.nbf, "-occ: " + owf.string() + " would need all orbitals, the basis is linearly dependent", log);
 				write_pure_fchk(owf, in, r.wfn, r.wfn.total_density(), r.energy);

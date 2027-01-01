@@ -31,11 +31,16 @@ namespace
 			+ "\n_cell_angle_gamma 90\nloop_\n_symmetry_equiv_pos_as_xyz\n" + ops + "\n";
 	}
 
+	std::string last_log;
+
+	//runs <stem of xyz>.toml
 	double energy(const std::string& keys, const std::string& xyz = "m.xyz", const std::string& basis = "def2-svp")
 	{
-		write("m.toml", "threads = 2\n[scf]\ninput = \"" + (dir() / xyz).generic_string() + "\"\nmethod = \"hf\"\nbasis = \"" + basis + "\"\ndf-basis = \"def2-universal-jkfit\"\njk = \"ri\"\nguess = \"sad\"\nnosym = true\n" + keys);
+		const std::string toml = std::filesystem::path(xyz).stem().string() + ".toml";
+		write(toml, "threads = 2\n[scf]\ninput = \"" + (dir() / xyz).generic_string() + "\"\nmethod = \"hf\"\nbasis = \"" + basis + "\"\ndf-basis = \"def2-universal-jkfit\"\njk = \"ri\"\nguess = \"sad\"\nnosym = true\n" + keys);
 		std::ostringstream log;
-		wavefunction_from_toml(dir() / "m.toml", 0, dir() / "scf.log", log);
+		wavefunction_from_toml(dir() / toml, 0, dir() / "scf.log", log);
+		last_log = log.str();
 		std::ifstream f(dir() / "scf.log");
 		const std::string t((std::istreambuf_iterator<char>(f)), {});
 		return std::stod(t.substr(t.rfind("E = ") + 4));
@@ -103,4 +108,39 @@ TEST(CrystalEmbeddingTests, SaltedNeighbours)
 	const std::string c = "embedding_radius = 4\nembedding_cif = \"" + (root / "test_cysteine.cif").generic_string() + "\"\n";
 	const double iso = energy("", "cys.xyz", "sto-3g"), salted = energy("embedding = \"salted\"\n" + c + "embedding_model = \"" + (root / "Model").generic_string() + "\"\n", "cys.xyz", "sto-3g"), self = energy("embedding = \"self\"\n" + c, "cys.xyz", "sto-3g");
 	EXPECT_NEAR(salted - iso, 2.0 * (self - iso), 0.3 * (iso - salted));
+}
+
+//the density a run leaves for the next one: a fixed point of the self-consistent crystal, refused by other atoms
+TEST(CrystalEmbeddingTests, CyclesTakeTheLastDensity)
+{
+	write("m.xyz", water);
+	write("m.cif", cif(5.0, 90.0, "'x,y,z'"));
+	std::filesystem::remove(dir() / "m.owf.tshb");
+	const std::string k = crystal("self") + "embedding_cycle = true\n";
+	energy(k);
+	EXPECT_EQ(last_log.find("previous cycle"), std::string::npos);
+	const double second = energy(k);
+	EXPECT_NE(last_log.find("previous cycle"), std::string::npos);
+	EXPECT_NEAR(energy(k), second, 2e-6);
+	write("m.xyz", "3\n\nH 1.76 1.79 0.9\nO 1.0 1.2 0.9\nH 0.24 1.79 1.1\n");
+	energy(k);
+	EXPECT_NE(last_log.find("other atoms"), std::string::npos);
+}
+
+//two molecules in the asymmetric unit, each in an SCF of its own in the density of the other: the same crystal as with both in one
+TEST(CrystalEmbeddingTests, PartnersMakeTheSameCrystal)
+{
+	const std::string a = "O 1.0 1.2 0.9\nH 1.76 1.79 0.9\nH 0.24 1.79 1.1\n", b = "O 1.1 1.2 5.0\nH 1.1 0.6 5.75\nH 1.1 2.0 5.55\n";
+	write("a.xyz", "3\n\n" + a), write("b.xyz", "3\n\n" + b), write("m.xyz", "6\n\n" + a + b);
+	write("m.cif", cif(8.0, 90.0, "'x,y,z'\n'-x,y+1/2,-z'"));
+	for (const char* f : { "a", "b", "m" }) std::filesystem::remove(dir() / (std::string(f) + ".owf.tshb"));
+	const std::string k = crystal("salted") + "embedding_cycle = true\nembedding_repulsion = 0\nembedding_model = \"" + (nos_test_repo_root() / "tests" / "SALTED" / "Model").generic_string() + "\"\n";
+	const auto others = [](const std::string& f) { return "embedding_partners = \"" + (dir() / f).generic_string() + "\"\n"; };
+	double A = 0.0, B = 0.0;
+	for (int i = 0; i < 4; i++) A = energy(k + others("b.xyz"), "a.xyz"), B = energy(k + others("a.xyz"), "b.xyz");
+	const double iso = energy("", "a.xyz") + energy("", "b.xyz"), last = A + B;
+	const double pair = energy("embedding = \"self\"\nembedding_repulsion = 0\nembedding_cif = \"" + (dir() / "m.cif").generic_string() + "\"\n");
+	//the field of the partner acts in both SCFs: twice the interaction, as U = (D V + E_nuc) / 2 counts it once
+	EXPECT_LT(pair, iso - 1e-3);
+	EXPECT_NEAR(last - iso, 2.0 * (pair - iso), 0.15 * (iso - pair));
 }
