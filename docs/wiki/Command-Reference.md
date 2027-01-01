@@ -477,8 +477,19 @@ def2 (cc-pVnZ-PP) effective core, La to Lu with 4f, 5d and 6s. A lanthanide whos
 orbitals that lie wholly on one atom, among which the functional has no preference, are those
 that diagonalise the Fock matrix. The log says whether the localisation reached a maximum (no gradient and no direction that leads
 up, from the second derivative). The IBOs are the highest maximum of eleven starts, always the same ones. Where several maxima
-have the same value, as in aromatic rings, one of the equivalent sets is listed and the log says how many starts ended on another. IAO charges of d<sup>0</sup> metals come out low (Zr in ZrCl<sub>4</sub> +1.21, NPA +1.49);
-take `-npa` or `-qtaim` for those.
+have the same value, as in aromatic rings, one of the equivalent sets is listed and the log says how many starts ended on another.
+
+IAO charges of d<sup>0</sup> metals and lanthanides come out 0.5 to 0.7 e too low: the nearly empty d shell of the metal shares its
+overlap with the ligands evenly and takes half an electron from them. `-ibo` and `-cobi` therefore print a second charge, `weighted`. It uses the same IAOs,
+but a d or f shell counts by its occupation when they are orthogonalised, as in the NPA (s and p shells count fully).
+
+* Groups 3 and 4 and lanthanides: take `weighted`. For F, Cl, O, H and CH<sub>3</sub> compounds of Sc, Y, La,
+  Ce, Eu, Gd, Yb, Lu, Ti, Zr and Hf it deviates by 0.14 e from the NPA and 0.19 e from QTAIM on average, the IAO charge by 0.50 and 0.71 e.
+* Without d or f shells in the minimal basis both are the same. For late transition metals the IAO charge is the published definition.
+* In groups 5 to 7 and in d<sup>0</sup> oxides such as OsO<sub>4</sub>, `weighted` is closer to QTAIM and further from the NPA; on average the two differ by more than 1 e there, in OsO<sub>4</sub> by 0.8 e.
+* For chlorides and for Ti, Zr and Hf even NPA and QTAIM differ by 0.5 e (Ti in TiCl<sub>4</sub> +0.78 and +2.05, `weighted` +1.69).
+
+Bond indices, IBOs and bond lists use the IAOs as published; the weighting changes none of them.
 
 All of these need a contracted basis, so `.gbw`, `.fchk` or `.molden` — not
 `.wfn`/`.wfx`. On natural-orbital (correlated) input E2 is refused and replaced by the density
