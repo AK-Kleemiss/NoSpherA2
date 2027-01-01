@@ -64,7 +64,7 @@ TEST(CrystalEmbeddingTests, ChargesAreTheLatticeSumToTheTinFoilLimit)
 		for (int j = -2; j < 3; j++)
 			for (int k = -2; k < 3; k++)
 				for (int c = 0; c < 3 && i * i + j * j + k * k > 0 && i * i + j * j + k * k < 5; c++)
-					pc.push_back({ q[c], { x[c][0] + i * a, x[c][1] + j * a, x[c][2] + k * a } });
+					pc.push_back({ q[c] * std::min(1.0, 2.0 - 12.0 * std::sqrt(i * i + j * j + k * k) / 13.0), { x[c][0] + i * a, x[c][1] + j * a, x[c][2] + k * a } });
 	scf.add_perturbation(dusk::point_charges(scf, pc));
 	d3 F{ 0, 0, 0 };
 	for (int c = 0; c < 3; c++)

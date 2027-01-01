@@ -78,12 +78,14 @@ namespace {
 		return kept;
 	}
 
-	//Every atom of the crystal whose image has its centroid within cutoff of the centroid c0, the central atoms left out
+	//Every atom of the crystal whose image has its centroid within cutoff of the centroid c0, the central atoms left out. The weight falls linearly over
+	//the outer half, the mean of spheres of these radii, without the jumps of a single one; cutoff grows where that half would reach close atoms
 	std::vector<image_atom> crystal_atoms(const ivec& kept, const std::vector<vec2>& R, const std::vector<crystal_energies::symop>& ops, const vec2& M, const vec2& Mi,
-		const std::vector<bite::Atom>& at, const vec& w, const d3& c0, const double radius, const double cutoff)
+		const std::vector<bite::Atom>& at, const vec& w, const d3& c0, const double radius, double cutoff)
 	{
 		std::vector<image_atom> out;
 		const int na = static_cast<int>(at.size());
+		for (int a = 0; a < na; a++) cutoff = std::max(cutoff, 2.0 * (radius + 2.0 * std::sqrt(dist2(at[a].position, c0))));
 		for (int o = 0; o < static_cast<int>(kept.size()); o++) {
 			const int s = kept[o];
 			const d3 t0 = mul(M, { ops[s].trans[0], ops[s].trans[1], ops[s].trans[2] }), c = mul(R[s], c0), f = mul(Mi, { c[0] + t0[0] - c0[0], c[1] + t0[1] - c0[1], c[2] + t0[2] - c0[2] });
@@ -96,13 +98,14 @@ namespace {
 				for (int j = lo[1]; j <= hi[1]; j++)
 					for (int k = lo[2]; k <= hi[2]; k++) {
 						const d3 n = mul(M, { double(i), double(j), double(k) }), t{ t0[0] + n[0], t0[1] + n[1], t0[2] + n[2] };
-						if (dist2({ c[0] + t[0], c[1] + t[1], c[2] + t[2] }, c0) > cutoff * cutoff) continue;
+						const double dc = std::sqrt(dist2({ c[0] + t[0], c[1] + t[1], c[2] + t[2] }, c0));
+						if (dc >= cutoff) continue;
 						for (int b = 0; b < na; b++) {
 							d3 x = mul(R[s], at[b].position);
 							for (int y = 0; y < 3; y++) x[y] += t[y];
 							double d2 = DBL_MAX;
 							for (int a = 0; a < na; a++) d2 = std::min(d2, dist2(x, at[a].position));
-							if (d2 > 0.04) out.push_back({ b, s, x, w[b], d2 < radius * radius });
+							if (d2 > 0.04) out.push_back({ b, s, x, w[b] * std::min(1.0, 2.0 - 2.0 * dc / cutoff), d2 < radius * radius });
 						}
 					}
 		}

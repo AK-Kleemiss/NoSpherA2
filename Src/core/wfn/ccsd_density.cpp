@@ -357,8 +357,8 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 		emb.cif = file("embedding_cif");
 		emb.source = emb.kind == "self" ? std::filesystem::path(df.empty() ? "def2-universal-jkfit" : df) : file(emb.kind == "charges" ? "embedding_charges" : "embedding_model");
 		emb.radius = real("embedding_radius", take("scf.embedding_radius", "5"));
-		emb.cutoff = real("embedding_cutoff", take("scf.embedding_cutoff", "30"));
-		emb.repulsion = real("embedding_repulsion", take("scf.embedding_repulsion", "0"));
+		emb.cutoff = real("embedding_cutoff", take("scf.embedding_cutoff", "20"));
+		emb.repulsion = real("embedding_repulsion", take("scf.embedding_repulsion", "3"));
 	}
 	err_checkf(!embedded || emb.kind == "salted" || emb.kind == "self" || emb.kind == "charges", "-occ: embedding must be none, salted, self or charges", log);
 	err_checkf(!embedded || (task == "energy" && !corr && !ci && !td && solvent.empty()), "-occ: embedding is for the energy and density of an SCF without a solvent", log);
