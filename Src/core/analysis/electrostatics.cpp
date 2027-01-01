@@ -3,6 +3,8 @@
 #include "wfn_class.h"
 #include "gto_integrals.h"
 #include "citations.h"
+#include <bite/density_fitting.hpp>
+#include <bite/derivatives.hpp>
 #include <bite/point_potential.hpp>
 
 //Nuclear quadrupole moments in barn of the isotope NMR or NQR measures, H to Kr, signs as tabulated by Stone, At. Data Nucl. Data
@@ -31,36 +33,27 @@ std::vector<point_field> electrostatics_at(const WFN &wavy, const std::vector<d3
 			for (int j = 0; j < n; j++)
 				if (flip[i] != flip[j]) D(i, j) = -D(i, j);
 	}
-	//D = sum_k w_k v_k v_k^T: V and E are quadratic forms in the v_k, the same for every point
-	vec w;
-	dMatrix2 v;
-	la::sym_eig(D, w, v);
-	ivec occ;
-	for (int k = 0; k < n; k++)
-		if (std::abs(w[k]) > 1e-12) occ.push_back(k);
-	const int no = static_cast<int>(occ.size()), step = 64;
-	vec xyz(3 * np), h(6 * np);
-	for (int p = 0; p < np; p++)
+	//V is the repulsion of rho with an s function of charge 1 so narrow that it is a point: off by pi rho(r) / exponent
+	const double narrow = 1e15;
+	vec xyz(3 * np), h(6 * np), V(np), dV(3 * np);
+	std::vector<bite::PointCharge> unit(np);
+	std::vector<bite::Shell> s(np);
+	for (int p = 0; p < np; p++) {
 		for (int x = 0; x < 3; x++) xyz[3 * p + x] = points[p][x];
+		unit[p] = { 1.0, points[p] };
+		s[p].center = points[p];
+		s[p].exponents = { narrow };
+		s[p].coefficients = { std::sqrt(constants::FOUR_PI) * std::pow(narrow / constants::PI, 1.5) };
+	}
+	const bite::Basis charges(std::move(s), bite::Angular::Spherical, bite::Normalization::Raw);
+	bite::contract_3c_density(basis, charges, bite::FitMetric::Coulomb, 1, D.data(), V.data());
+	bite::nuclear_charge_deriv(basis, unit, D.data(), dV.data());
 	bite::contract_point_potential_hessian(basis, np, xyz.data(), D.data(), h.data());
 	std::vector<point_field> res(np);
-	for (int p0 = 0; p0 < np; p0 += step) {
-		const int m = std::min(step, np - p0);
-		vec F(static_cast<size_t>(no) * m * n), G(F.size()), centre(3 * ncen * no), point(3 * m * no);
-		for (int k = 0; k < no; k++)
-			for (int p = 0; p < m; p++)
-				for (int i = 0; i < n; i++) F[(static_cast<size_t>(k) * m + p) * n + i] = v(i, occ[k]);
-		bite::contract_point_potential(basis, m, xyz.data() + 3 * p0, no, F.data(), G.data());
-		bite::contract_point_potential_gradient(basis, std::span<const double>(xyz.data() + 3 * p0, 3 * m), no, F, F, centre, point);
-		for (int k = 0; k < no; k++)
-			for (int p = 0; p < m; p++) {
-				const size_t o = (static_cast<size_t>(k) * m + p) * n;
-				res[p0 + p].V -= w[occ[k]] * std::inner_product(F.begin() + o, F.begin() + o + n, G.begin() + o, 0.0);
-				for (int x = 0; x < 3; x++) res[p0 + p].E[x] += w[occ[k]] * point[3 * (k * m + p) + x];
-			}
-	}
 	for (int p = 0; p < np; p++) {
 		point_field &f = res[p];
+		f.V = -V[p];
+		for (int x = 0; x < 3; x++) f.E[x] = -dV[3 * p + x];
 		f.q = dMatrix2(3, 3);
 		const double *e = h.data() + 6 * p, tr = (e[0] + e[3] + e[5]) / 3.0;
 		const int at[3][3] = { {0, 1, 2}, {1, 3, 4}, {2, 4, 5} };

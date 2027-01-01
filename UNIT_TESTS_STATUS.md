@@ -1,5 +1,7 @@
 # Unit Test Status
 
+**2027-01-01 (cost of the field block):** no test is new: `OccAnalysisTests.PotentialFieldAndFieldGradientArePyscfs` was run against the contraction with the density and passes unchanged, and no golden moved.
+
 **2027-01-01 (DFT frequencies):** `OccTaskTests.AnalyticDftFrequencyOfBromineIsTheDifferences` is new: the analytic PBE/def2-TZVP Hessian of Br2 gave 794i cm^-1 because DUSK keeps the DFT grid fixed; with H_AA from the translation sum rule it gives the 333 cm^-1 of differences of gradients.
 
 **2027-01-01 (molden files with ECPs):** `OccAnalysisTests.MoldenOfAnAnionStatesTheEcpCore` (iodide from `-dusk`) and `WfnReadIoTests.PyscfMoldenOfAChargedEcpMolecule` (IO- written by PySCF, density against PySCF) are new.
