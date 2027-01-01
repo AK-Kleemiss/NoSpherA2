@@ -1447,6 +1447,11 @@ bool options::digest_property_options(const std::string &temp, int &i)
 		eqc_method = arguments[++i];
 	else if (temp == "-eqc_basis")
 		eqc_basis = arguments[++i];
+	else if (temp == "-eqc_nocv_cube")
+	{
+		err_checkf(i + 1 < argc && atoi(arguments[i + 1].c_str()) > 0, "-eqc_nocv_cube needs a number of NOCV pairs", std::cout);
+		eqc_nocv_cube = atoi(arguments[++i].c_str());
+	}
 	else if (temp == "-eqc_cold")
 		eqc_cold = true;
 	else if (temp == "-ewal_sum")

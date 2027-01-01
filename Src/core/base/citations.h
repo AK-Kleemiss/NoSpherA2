@@ -49,6 +49,7 @@ namespace citations
 		Fukui,              //Fukui functions and the dual descriptor
 		GordonKim,          //Gordon-Kim exchange repulsion
 		EQC,                //Rahm-Hoffmann EQC energy decomposition
+		NOCV,               //ETS-NOCV energy decomposition
 		PDA,                //Luechow's probability density analysis
 		IBO,                //intrinsic atomic and bond orbitals
 		COBI,               //crystal orbital bond index

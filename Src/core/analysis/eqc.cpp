@@ -5,6 +5,10 @@
 #include "section_log.h"
 #include "citations.h"
 #include "nos_math.h"
+#include "nocv.h"
+#include "cube.h"
+#include "properties.h"
+#include "gto_integrals.h"
 #include <dusk/scf.hpp>
 #include <dusk/ecp.hpp>
 #include <dusk/mp2.hpp>
@@ -272,7 +276,7 @@ namespace eqc
 			}
 			mo.nalpha = n_occ[0];
 			mo.nbeta = ops == 2 ? n_occ[1] : n_occ[0];
-			for (size_t s = 0; s < basis.nshell(); s++)
+			for (size_t s = 0; s < basis.nshell() && origin_has_orca_pure_phases(w.get_origin()); s++)
 			{
 				const bite::ShellView sh = basis.shell(s);
 				const int l = sh.l, f = static_cast<int>(sh.offset);
@@ -341,12 +345,146 @@ namespace eqc
 			return { mol, bite::Basis(shells, pb.angular(), pb.normalization()), ao };
 		}
 
+		dMatrix2 to_la(const dusk::Matrix &a)
+		{
+			dMatrix2 b(a.rows, a.cols);
+			std::copy(a.a.begin(), a.a.end(), b.data());
+			return b;
+		}
+
 		struct mode1_out
 		{
+			nocv::result nocv;
 			std::vector<entry> rows;  //parent first
 			double e_orca = 0.0, e_seed = 0.0, ortho = 0.0;
 			double nx_orca = 0.0;  //nX from the gbw's own orbital energies, the mixed-program check
 		};
+
+		//Delta E = electrostatic + Pauli + orbital and the NOCVs. The fragment orbitals, orthogonalised, are the guess of an SCF of one
+		//Fock build, which gives their energy and Fock matrix on the grid of the parent
+		nocv::result ets_nocv(const options &opt, const dusk::Molecule &mol, const bite::Basis &basis, const std::vector<bite::EcpCenter> &ecp, const dusk::Result &parent,
+			const std::vector<fragment> &frag, const std::vector<dusk::Result> &res)
+		{
+			nocv::result out;
+			const int n = static_cast<int>(basis.nbf()), nf = static_cast<int>(frag.size());
+			ivec excess, ao_frag(n, 0);
+			int charge = 0;
+			for (int i = 0; i < nf; i++) {
+				excess.push_back(frag[i].mol.multiplicity - 1);
+				charge += frag[i].mol.charge;
+				for (const int a : frag[i].ao) ao_frag[a] = i;
+			}
+			const ivec up = nocv::couple_spins(excess, mol.multiplicity - 1);
+			if (up.empty() || charge != mol.charge || parent.wfn.nmo != parent.wfn.nbf) {
+				std::cout << "ETS-NOCV: skipped, " << (charge != mol.charge ? "the charges of the fragments do not add up to the parent's" : up.empty() ? "the spins of the fragments cannot couple to the parent's" : "the basis is linearly dependent") << std::endl;
+				return out;
+			}
+			const bool open = parent.wfn.unrestricted || std::any_of(excess.begin(), excess.end(), [](const int e) { return e > 0; });
+			const int ns = open ? 2 : 1;
+			dusk::Options o = settings(opt, open);
+			o.max_iterations = 1;
+			dusk::SCF scf(mol, basis, o);
+			scf.set_ecp(ecp);
+			const dMatrix2 S = to_la(scf.overlap()), H = to_la(scf.core_hamiltonian());
+			dMatrix2 rho(n, n);
+			std::vector<dMatrix2> P0(ns), F0;
+			dusk::Wavefunction w;
+			w.nbf = w.nmo = n;
+			w.unrestricted = open;
+			vec sv;
+			dMatrix2 U;
+			la::sym_eig(S, sv, U);
+			const dMatrix2 half = la::sym_function(sv, U, [](const double x) { return std::sqrt(x); }), inv = la::sym_function(sv, U, [](const double x) { return 1.0 / std::sqrt(x); });
+			for (int s = 0; s < ns; s++) {
+				int no = 0;
+				const auto spin = [&](const int i) { return up[i] > 0 ? s : 1 - s; };
+				const auto count = [&](const int i) { return spin(i) == 0 ? res[i].wfn.nalpha : res[i].wfn.nbeta; };
+				for (int i = 0; i < nf; i++) no += count(i);
+				dMatrix2 C(n, no);
+				for (int i = 0, k = 0; i < nf; k += count(i++)) {
+					const dusk::Matrix &c = res[i].wfn.C[res[i].wfn.unrestricted ? spin(i) : 0];
+					for (int a = 0; a < static_cast<int>(frag[i].ao.size()); a++)
+						for (int j = 0; j < count(i); j++) C(frag[i].ao[a], k + j) = c(a, j);
+				}
+				la::add_to(rho, la::mm(C, C, false, true), open ? 1.0 : 2.0);
+				P0[s] = nocv::orthogonalised_density(C, S);
+				//eigenvalues 1 and 0 of the density in the Loewdin basis: occupied and virtual orbitals
+				vec occ;
+				dMatrix2 V;
+				la::sym_eig(la::congruence(half, P0[s]), occ, V);
+				const dMatrix2 L = la::mm(inv, V);
+				w.C[s] = dusk::Matrix(n, n);
+				w.eps[s].assign(n, 0.0);
+				for (int a = 0; a < n; a++)
+					for (int j = 0; j < n; j++) w.C[s](a, j) = L(a, n - 1 - j);
+				(s == 0 ? w.nalpha : w.nbeta) = no;
+			}
+			if (!open) w.nbeta = w.nalpha;
+			double E0 = 0.0;
+			scf.set_guess(w);
+			scf.set_iteration_callback([&](const dusk::IterationInfo &i) { if (i.iteration == 1) E0 = i.energy; });
+			scf.set_fock_projector([&](std::vector<dusk::Matrix> &F) { if (F0.empty()) for (const dusk::Matrix &f : F) F0.push_back(to_la(f)); });
+			scf.run();
+			//electrostatic: the frozen fragment densities and nuclei; kinetic energies and a fragment's own terms cancel
+			bite::ExecOptions e;
+			e.nthreads = o.threads;
+			const bite::JKResult jk = bite::build_jk(basis, std::span<const double>(rho.data(), static_cast<size_t>(n) * n), true, false, e);
+			double frags = 0.0;
+			out.electrostatic = parent.components.at("nuclear");
+			for (int i = 0; i < n * n; i++) out.electrostatic += rho.data()[i] * (H.data()[i] + 0.5 * jk.J[i]);
+			for (const dusk::Result &r : res) {
+				frags += r.energy;
+				out.electrostatic -= r.components.at("nuclear") + r.components.at("one_electron") + r.components.at("coulomb");
+			}
+			out.pauli = E0 - frags - out.electrostatic;
+			out.orbital = parent.energy - E0;
+			for (int s = 0; s < ns; s++) {
+				const int t = parent.wfn.unrestricted ? s : 0;
+				const dMatrix2 dP = la::add(to_la(parent.wfn.D[t]), P0[s], -1.0);
+				dMatrix2 F = la::add(to_la(parent.wfn.F[t]), F0[s]);
+				la::scale(F, 0.5);
+				out.spins.push_back(nocv::pairs(dP, F, S, ao_frag));
+			}
+			return out;
+		}
+
+		//v (phi+^2 - phi-^2) of the first pairs, the NOCVs expanded in the orbitals of the gbw
+		void nocv_cubes(const options &opt, const WFN &wavy, const dusk::Wavefunction &mo, const vec &S, const nocv::result &r)
+		{
+			const int n = static_cast<int>(mo.nbf), ns = static_cast<int>(r.spins.size());
+			const dMatrix2 CS = la::mm(to_la(mo.C[0]), reshape<dMatrix2>(S, Shape2D(n, n)), true);
+			properties_options g = opt.properties;
+			readxyzMinMax_fromWFN(wavy, g, false);
+			WFN w(wavy);
+			for (int s = 0; s < ns; s++)
+				for (int k = 0; k < std::min(opt.eqc_nocv_cube, static_cast<int>(r.spins[s].size())); k++) {
+					const nocv::pair &p = r.spins[s][k];
+					cube q[2];
+					for (int x = 0; x < 2; x++) {
+						const vec c = la::mv(CS, x == 0 ? p.plus : p.minus);
+						for (int e = 0; e < wavy.get_nex(); e++) {
+							double v = 0.0;
+							for (int i = 0; i < n; i++) v += c[i] * wavy.get_MO_coef(i, e);
+							w.set_MO_coef(0, e, v);
+						}
+						q[x] = cube(g.NbSteps, wavy.get_ncen(), true);
+						q[x].give_parent_wfn(w);
+						for (int i = 0; i < 3; i++) {
+							q[x].set_origin(i, g.MinMax[i]);
+							q[x].set_vector(i, i, constants::ang2bohr(g.resolution));
+						}
+						Calc_MO(q[x], 0, w, g.radius, std::cout, false);
+					}
+					const double f = (ns == 1 ? 2.0 : 1.0) * p.v;
+					for (int i = 0; i < g.NbSteps[0]; i++)
+						for (int j = 0; j < g.NbSteps[1]; j++)
+							for (int l = 0; l < g.NbSteps[2]; l++)
+								q[0].set_value(i, j, l, f * (std::pow(q[0].get_value(i, j, l), 2) - std::pow(q[1].get_value(i, j, l), 2)));
+					q[0].set_path((opt.wfn.parent_path() / opt.wfn.stem()).string() + "_NOCV_" + (ns == 1 ? "" : s == 0 ? "alpha_" : "beta_") + std::to_string(k + 1) + ".cube");
+					q[0].write_file(true);
+					std::cout << "  wrote " << q[0].get_path().filename().string() << "\n";
+				}
+		}
 
 		mode1_out mode1(const options &opt, const WFN &w, const dusk::Molecule &mol, const bite::Basis &basis, const dusk::Wavefunction &gbw_mo)
 		{
@@ -369,11 +507,13 @@ namespace eqc
 			out.e_orca = orca_energy((w.get_path().parent_path() / (w.get_path().stem().string() + ".out")).string());
 			if (std::isnan(out.e_orca))
 				out.e_orca = orca_energy((w.get_path().parent_path() / (w.get_path().stem().string() + ".log")).string());
-			entry p{ "parent", "ORCA gbw, re-converged in DUSK " + label, dusk_terms(parent, mol), parent.iterations, -1, parent.converged };
+			entry p{ "parent", (opt.scf ? "SCF of -dusk, DUSK " : "ORCA gbw, re-converged in DUSK ") + label, dusk_terms(parent, mol), parent.iterations, -1, parent.converged };
 			if (opt.eqc_cold)
 				p.cold_iterations = converge(mol, basis, ecp(mol), o, nullptr, nullptr).iterations;
 			out.rows.push_back(p);
 			const dusk::Matrix D_parent = half_density(parent.wfn);
+			std::vector<fragment> frags;
+			std::vector<dusk::Result> results;
 			for (size_t i = 0; i < opt.eqc_frags.size(); i++)
 			{
 				const auto &fr = opt.eqc_frags[i];
@@ -389,7 +529,10 @@ namespace eqc
 				if (opt.eqc_cold)
 					e.cold_iterations = converge(f.mol, f.basis, ecp(f.mol), fo, nullptr, nullptr).iterations;
 				out.rows.push_back(e);
+				frags.push_back(f);
+				results.push_back(res);
 			}
+			out.nocv = ets_nocv(opt, mol, basis, ecp(mol), parent, frags, results);
 			return out;
 		}
 
@@ -467,13 +610,15 @@ namespace eqc
 		}
 	}
 
-	int run(const options &opt)
+	int run(const options &given)
 	{
+		options opt = given;
 		const section_log::section file(opt.eqc_wfns.empty() ? opt.wfn : opt.eqc_wfns[0], "eqc", "EQC energy decomposition analysis", { citations::Method::EQC }, opt.no_date);
 		const section_log::tee to_file("eqc");
 		citations::cite(citations::Method::EQC);
 		std::vector<entry> rows;
 		std::string mode_line;
+		nocv::result nocv;
 		if (!opt.eqc_wfns.empty())
 		{
 			err_checkf(opt.eqc_wfns.size() >= 3, "-eqc_wfn wants the parent first and then at least two fragments", std::cout);
@@ -485,8 +630,13 @@ namespace eqc
 		else
 		{
 			err_checkf(opt.eqc_frags.size() >= 2, "-eqc needs at least two -eqc_frag <atoms> <charge> <multiplicity>, or -eqc_wfn files", std::cout);
-			WFN w(opt.wfn);
-			err_checkf(w.get_origin() == e_origin::gbw, "-eqc with -eqc_frag starts from an ORCA .gbw; for other files use -eqc_wfn", std::cout);
+			const WFN w = opt.scf ? WFN(*opt.scf) : WFN(opt.wfn);
+			err_checkf(opt.scf || w.get_origin() == e_origin::gbw, "-eqc with -eqc_frag starts from an ORCA .gbw or the SCF of -dusk <toml>; for other files use -eqc_wfn", std::cout);
+			if (opt.scf) {
+				err_checkf(!w.get_method().empty(), "-eqc needs HF or a functional as the method of -dusk", std::cout);
+				opt.eqc_method = w.get_method();
+				if (opt.eqc_basis.empty() && w.get_nr_ECP_electrons() > 0) opt.eqc_basis = w.get_basis_set_name();
+			}
 			ivec seen(w.get_ncen(), 0);
 			for (const auto &f : opt.eqc_frags)
 				for (const int a : f.atoms)
@@ -494,6 +644,11 @@ namespace eqc
 					err_checkf(a >= 0 && a < w.get_ncen(), "-eqc_frag: atom " + std::to_string(a) + " does not exist (indices are 0-based)", std::cout);
 					seen[a]++;
 				}
+			for (int i = 0; i < static_cast<int>(opt.eqc_frags.size()); i++) {
+				int ne = -opt.eqc_frags[i].charge;
+				for (const int a : opt.eqc_frags[i].atoms) ne += w.get_atom_charge(a);
+				err_checkf((ne + opt.eqc_frags[i].mult) % 2 == 1, "-eqc_frag: fragment " + std::to_string(i + 1) + " has " + std::to_string(ne) + " electrons, which charge and multiplicity do not fit", std::cout);
+			}
 			for (int a = 0; a < w.get_ncen(); a++)
 				err_checkf(seen[a] == 1, "-eqc_frag: atom " + std::to_string(a) + " is in " + std::to_string(seen[a]) + " fragments, it must be in exactly one", std::cout);
 			dusk::Molecule mol;
@@ -519,35 +674,39 @@ namespace eqc
 			mol.charge = charge;
 			mol.multiplicity = mult;
 			err_checkf(ecp == 0 || !opt.eqc_basis.empty(), "The gbw uses ECPs, whose parameters it does not store in a form DUSK reads; name the basis with -eqc_basis (e.g. -eqc_basis def2-svp)", std::cout);
-			const bite::Basis basis = opt.eqc_basis.empty() ? gbw_basis(w) : dusk::load_basis(mol, opt.eqc_basis);
-			if (!opt.eqc_basis.empty())
+			const bite::Basis basis = opt.eqc_basis.empty() || opt.scf ? gbw_basis(w) : dusk::load_basis(mol, opt.eqc_basis);
+			if (!opt.eqc_basis.empty() && !opt.scf)
 			{
 				const std::string why = basis_mismatch(basis, gbw_basis(w));
 				err_checkf(why.empty(), "-eqc_basis " + opt.eqc_basis + " is not the basis of the gbw: " + why, std::cout);
 			}
 			const dusk::Wavefunction gbw_mo = gbw_orbitals(w, basis);
 			std::cout << "EQC analysis, Mode 1: " << opt.wfn.filename().string() << ", charge " << charge << ", multiplicity " << mult
-				<< ", " << basis.nbf() << " basis functions (" << (opt.eqc_basis.empty() ? "from the gbw" : opt.eqc_basis) << "), "
+				<< ", " << basis.nbf() << " basis functions (" << (opt.scf ? w.get_basis_set_name() : opt.eqc_basis.empty() ? "from the gbw" : opt.eqc_basis) << "), "
 				<< opt.eqc_frags.size() << " fragments, method " << opt.eqc_method << std::endl;
 			const mode1_out m = mode1(opt, w, mol, basis, gbw_mo);
 			rows = m.rows;
+			nocv = m.nocv;
+			if (opt.eqc_nocv_cube > 0 && !nocv.spins.empty()) nocv_cubes(opt, w, gbw_mo, bite::overlap(basis), nocv);
 			const double e_dusk = rows[0].t.E;
 			std::ostringstream s;
 			//E(ORCA) comes from the .out beside the gbw, which need not be there
 			const bool have_orca = !std::isnan(m.e_orca);
-			s << std::fixed << std::setprecision(9) << "Parent: E(ORCA) ";
-			if (have_orca) s << m.e_orca;
-			else s << "n/a (no " << opt.wfn.stem().string() << ".out)";
-			s << ", E(DUSK) at the gbw orbitals " << m.e_seed << ", E(DUSK) converged " << e_dusk << " hartree\n        "
+			s << std::fixed << std::setprecision(9) << "Parent: ";
+			if (have_orca) s << "E(ORCA) " << m.e_orca;
+			else if (opt.scf) s << "no ORCA run";
+			else s << "E(ORCA) n/a (no " << opt.wfn.stem().string() << ".out)";
+			s << ", E(DUSK) at the " << (opt.scf ? "given" : "gbw") << " orbitals " << m.e_seed << ", E(DUSK) converged " << e_dusk << " hartree\n        "
 				<< std::scientific << std::setprecision(3);
 			if (have_orca) s << "E(DUSK) - E(ORCA) " << e_dusk - m.e_orca << ", ";
-			s << "E(DUSK, gbw orbitals) - E(DUSK) " << m.e_seed - e_dusk << ", nX(DUSK) - nX(ORCA) " << rows[0].t.nX - m.nx_orca
-				<< "\n        gbw max|C^T S C - 1| " << m.ortho << ", " << rows[0].iterations << " iterations to re-converge\n"
-				<< "Mode 1 (seeded): parent from the ORCA gbw re-converged in DUSK, fragments converged in DUSK from the parent's density block; SCF iterations";
+			s << "E(DUSK, " << (opt.scf ? "given" : "gbw") << " orbitals) - E(DUSK) " << m.e_seed - e_dusk << ", nX(DUSK) - nX(" << (opt.scf ? "given" : "ORCA") << ") " << rows[0].t.nX - m.nx_orca
+				<< "\n        " << (opt.scf ? "given" : "gbw") << " max|C^T S C - 1| " << m.ortho << ", " << rows[0].iterations << " iterations to re-converge\n"
+				<< "Mode 1 (seeded): parent from the " << (opt.scf ? "SCF of -dusk" : "ORCA gbw") << " re-converged in DUSK, fragments converged in DUSK from the parent's density block; SCF iterations";
 			for (const entry &e : rows) s << " " << e.name << " " << e.iterations << (e.cold_iterations >= 0 ? " (cold " + std::to_string(e.cold_iterations) + ")" : "");
 			mode_line = s.str();
 		}
 		print(rows, mode_line);
+		if (!nocv.spins.empty()) nocv::print(nocv, std::cout);
 		return 0;
 	}
 }

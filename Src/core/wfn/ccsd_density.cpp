@@ -601,6 +601,8 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 		}
 		if (!corr && !ci && !td) {
 			WFN wavy = wfn_from_dusk(r, in);
+			wavy.set_method(in.options.method);
+			wavy.set_basis_set_name(name);
 			if (output == "fchk") {
 				err_checkf(r.wfn.nmo == r.wfn.nbf, "-occ: " + owf.string() + " would need all orbitals, the basis is linearly dependent", log);
 				write_pure_fchk(owf, in, r.wfn, r.wfn.total_density(), r.energy);

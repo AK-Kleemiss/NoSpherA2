@@ -637,17 +637,19 @@ ionicity). Two modes:
 * **Mode 1** (`-eqc <gbw> -eqc_frag ...`): the ORCA `.gbw` seeds DUSK, which
   re-converges the parent and then each fragment from the parent's density
   block, so every term comes from one program. `E(ORCA)` is read from the `.out`
-  next to the gbw.
+  next to the gbw. With `-dusk <toml> -eqc -eqc_frag ...` the SCF of the toml takes its place, with its method, basis and ECPs.
+  The log ends with the [ETS-NOCV](EQC-Energy-Decomposition.md#ets-nocv) decomposition of the same bond.
 * **Mode 2** (`-eqc_wfn <parent> <frag> <frag> ...`): every term read from the
   files, no SCF. `.wfx` and `.fchk` carry their own energy; `.wfn`, `.gbw` and
   `.molden` need the ORCA `.out` of the same name beside them.
 
 | Flag | Arguments | Default | Meaning |
 | --- | --- | --- | --- |
-| `-eqc [gbw]` | 0-1 | | Mode 1 on this ORCA gbw (or `-wfn`). |
+| `-eqc [gbw]` | 0-1 | | Mode 1 on this ORCA gbw (or `-wfn`), or on the SCF of `-dusk <toml>`. |
 | `-eqc_frag <atoms> <charge> <mult>` | 3+ | | One fragment per triple, atoms 0-based as `0,2-4`; every atom in exactly one fragment. |
 | `-eqc_method hf\|<functional>` | 1 | `hf` | DUSK method for Mode 1, a functional by its libxc name or a DUSK alias (`pbe`, `b3lyp`, `pbe0`, `tpss`, `r2scan`, ...); must be the gbw's. Double hybrids are refused (EQC has no MP2 term). |
 | `-eqc_basis <name>` | 1 | from the gbw | Load the basis, and its ECPs, as `<name>.gbs` from DUSK's basis directory (`DUSK_BASIS_DIR`, else `dusk/data/basis` of the build tree; needed with ECPs); checked against the gbw. |
+| `-eqc_nocv_cube <n>` | 1 | `0` | Mode 1: the deformation densities v (φ<sub>+</sub>² - φ<sub>-</sub>²) of the first n NOCV pairs as `<stem>_NOCV_<k>.cube` (`_NOCV_alpha_<k>`/`_beta_` for open-shell fragments), on the grid of `-resolution` and `-radius`. |
 | `-eqc_cold` | 0 | off | Also converge every SCF from DUSK's own guess and report its iteration count. |
 | `-eqc_wfn <files>` | 3+ | | Mode 2: parent first, then the fragments. |
 

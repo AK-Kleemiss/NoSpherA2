@@ -273,7 +273,7 @@ const std::vector<analysis>& analyses()
 {
 	static const std::vector<analysis> list = {
 		{[](const options& o) -> const char* { return o.fukui_analysis_run ? "-fukui_analysis" : nullptr; }, true, run_fukui},
-		{[](const options& o) -> const char* { return o.eqc ? "-eqc" : nullptr; }, true, run_eqc},
+		{[](const options& o) -> const char* { return o.eqc ? "-eqc" : nullptr; }, true, run_eqc, true},
 		{[](const options& o) -> const char* { return o.pda ? "-pda" : nullptr; }, true, [](options& o, const char*, std::ostream&) { return pda::run(o, std::cout); }},
 		{[](const options& o) -> const char* { return o.fba ? "-fba" : nullptr; }, false, run_fba, true},
 		{[](const options& o) -> const char* { return !o.pio_fragments.empty() || o.pio_cube > 0 ? "-pio" : nullptr; }, false, run_pio, true},

@@ -211,3 +211,21 @@ TEST(OccAnalysisTests, PotentialFieldAndFieldGradientArePyscfs)
 	}
 	std::filesystem::remove_all(d);
 }
+
+//-occ <toml> -eqc: the orbital energy of ETS-NOCV is the sum of its pairs in HF, and the terms add up to Delta E
+TEST(OccAnalysisTests, EqcAndNocvOfTheScfInMemory)
+{
+	const std::filesystem::path d = job("Li 0 0 0\nN 0 0 2.0\nH 0 0.94 2.38\nH 0.814 -0.47 2.38\nH -0.814 -0.47 2.38\n", 5, "charge = 1\n");
+	ASSERT_EQ(run_nos(d, {"-occ", "m.toml", "-eqc", "-eqc_frag", "0", "1", "1", "1-4", "0", "1", "-no_date"}), 0);
+	std::ifstream in(d / "m.eqc_log");
+	const std::string log((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+	const auto value = [&](const std::string& key) {
+		std::smatch m;
+		return std::regex_search(log, m, std::regex("\n  " + key + " +(-?[0-9.]+)")) ? std::stod(m[1]) : std::nan("");
+	};
+	const double orb = value("Delta E\\(orbital\\)");
+	EXPECT_LT(orb, -0.2);
+	EXPECT_NEAR(value("sum of all NOCV"), orb, 2e-3);
+	EXPECT_NEAR(value("Delta E\\(electrostatic\\)") + value("Delta E\\(Pauli\\)") + orb, value("Delta E"), 2e-4);
+	std::filesystem::remove_all(d);
+}

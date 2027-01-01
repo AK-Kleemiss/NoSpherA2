@@ -366,6 +366,7 @@ struct options
 	std::vector<std::filesystem::path> eqc_wfns;
 	std::string eqc_method = "hf";  //occ's method name: hf or a functional
 	std::string eqc_basis;          //a basis-library name; empty takes the basis out of the gbw
+	int eqc_nocv_cube = 0;          //deformation densities of the first n NOCV pairs to write
 	bool eqc_cold = false;          //also converge everything from occ's own guess, to count what seeding saves
 	//Basin analysis (-eli_analysis), run from run_app_impl for the same reason
 	bool eli_analysis_run = false;
