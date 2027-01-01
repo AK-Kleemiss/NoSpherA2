@@ -30,8 +30,9 @@ void check_cobi_centres(const ivec &atoms, int nat);
 double icobi(const CobiResult &r, const ivec &atoms);
 //Contribution of every MO as if it were occupied, per spin: the weights of the delta functions of COBI(z)(E)
 vec2 cobi_orbitals(const CobiResult &r, const ivec &atoms);
-//2 sum_mn P_mn H_mn over both spins, in eV: both orders of the pair, so all pairs and the on-site terms add up to sum_j n_j e_j
-double icohp(const CobiResult &r, int a, int b);
+//sum_mn P_mn H_mn in eV, m on a and n on b, of one spin or (-1) both, negative when bonding, as LOBSTER lists it: every pair once,
+//so twice the sum over all pairs and the on-site terms add up to sum_j n_j e_j
+double icohp(const CobiResult &r, int a, int b, int spin = -1);
 
 //The table to out; <stem>.cobi_mo and <stem>.cobi_curve beside stem when the orbital energies are known
 void cobi_report(const WFN &wavy, const CobiOptions &opt, const std::filesystem::path &stem, std::ostream &out);

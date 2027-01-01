@@ -78,5 +78,7 @@ NAOResult build_naos(const dMatrix2 &P, const dMatrix2 &S, const std::vector<NAO
 
 //spin-resolved when the reader kept a beta density
 NPAResult natural_population_analysis(const WFN &wavy);
+//Stops if the natural charges do not add up to the charge of the orbitals: basis and density then do not belong together
+void check_natural_charge(const NAOResult &nao, const WFN &wavy, std::ostream &log);
 
 void print_npa(const NPAResult &result, std::ostream &out);
