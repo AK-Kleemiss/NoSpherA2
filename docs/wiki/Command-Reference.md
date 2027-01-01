@@ -31,6 +31,11 @@ given, the flags that always took a file (`-topology`, `-eli_analysis`, `-nbo`, 
 `-interaction_energy`, `-hirshfeld_surface`, `-atom_dens_diff`, ...) and `-nbo_parse` (an NBO output, not a
 wavefunction) take their files only after the flag.
 
+**SCF and analysis in one run.** `-occ <file.toml>` in place of the wavefunction, before or after the flag, runs
+the SCF on DUSK and hands the converged wavefunction to the analysis without rereading a file:
+`-occ water.toml -fba`, and the same for `-eli_analysis`, `-qtaim`, `-partition`, `-rgbi`, `-npa` and `-ibo`. Output files take the name of the `.toml` (`water.rgbi_log`, ...). An SCF that does not converge ends the
+run with an error before any analysis starts; `-wfn` beside `-occ` is refused for the first four.
+
 ## Contents
 
 1. [Input, readers and format conversion](#1-input-readers-and-format-conversion)
@@ -406,7 +411,7 @@ delocalisation indices (LI/DI).
 | `-eli_analysis [wfn] [<resolution> <radius>]` | 0-3 | `0.05` / `3.0` | QTAIM + ELI-D basins of `<wfn>` or `-wfn`, populations, LI/DI. Without `<wfn>` a number that names no file is the resolution. Sets `-resolution` and `-radius`, overwriting ones written before it. |
 | `-eli_contributions` | 0 | off (on in `-fba`) | With `-eli_analysis`, always in `-fba`: split every ELI-D basin population into its contributors, as a table with one column each for QTAIM atoms (Raub-Jansen: each ELI-D integration point goes to the QTAIM basin it lies in), Pipek-Mezey IBOs, Boys IBOs and NLMOs. For a single determinant an orbital's share is n_i ∫_Ω \|φ_i\|², so each column sums to the basin population. The orbital columns need a closed-shell wavefunction with occupations 0/2 (an open shell prints QTAIM only); the IBO columns need a `.gbw`, spherical `.molden` or `-occ` and MINAO for every element, the NLMO column a spherical basis on every atom. A skipped column says why. All columns number atoms from 0, as the QTAIM and ELI-D tables do; repeated LP/BD labels carry (1), (2), ... |
 | `-eli_family [wfn] [points]` | 0-2 | | ELI-D alpha/beta/triplet and ELI-q of `<wfn>` or `-wfn` as point values; with `-wfn` the points file must not carry a wavefunction extension. Console output. One-shot. ELIA and ELI-q_s,2 need the 2-RDM: an ORCA CAS/CI `.gbw` with its `PrintWF det` output as `<stem>.out` beside it; see [Correlated wavefunctions](Correlated-Wavefunctions.md#6-what-is-exact-what-is-approximate-what-is-refused). |
-| `-fba [wfn]` | 0-1 | | Full bonding analysis of `<wfn>` or `-wfn` in one run: RGBI, Laplacian along every bond, the QTAIM and ELI-D basins of `-eli_analysis`, and native NBO with NPA, E2 and NRT, plus the `-eli_contributions` table. On natural-orbital input the DI is the Mueller one and E2 becomes E2(D) against the sibling `<base>.gbw`; the exact DI/λ needs an ORCA CAS/CI `PrintWF det` output as `<stem>.out` beside the `.gbw`. See [Correlated wavefunctions](Correlated-Wavefunctions.md). |
+| `-fba [wfn]` | 0-1 | | Full bonding analysis of `<wfn>`, `-wfn` or the SCF of `-occ` in one run: RGBI, Laplacian along every bond, the QTAIM and ELI-D basins of `-eli_analysis`, and native NBO with NPA, E2 and NRT, plus the `-eli_contributions` table. On natural-orbital input the DI is the Mueller one and E2 becomes E2(D) against the sibling `<base>.gbw`; the exact DI/λ needs an ORCA CAS/CI `PrintWF det` output as `<stem>.out` beside the `.gbw`. See [Correlated wavefunctions](Correlated-Wavefunctions.md). |
 | `-qtaim_eli <rho.cube> <eli.cube> <atoms> [bg]` | 3-4 | `bg 0` | Mask an ELI-D cube to the QTAIM basins of the listed atoms. `<atoms>` is comma-separated, **0-based**. One-shot. |
 | `-qtaim_eli <wfn> <atoms> [res] [radius] [bg]` | 2-5 | | The same, computing both fields from a wavefunction. One-shot. |
 | `-basin_grid <n>` | 1 | `1` | Basin-integration grid level. |

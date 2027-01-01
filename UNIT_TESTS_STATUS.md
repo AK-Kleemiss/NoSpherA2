@@ -1,5 +1,7 @@
 # Unit Test Status
 
+**2027-01-01 (-occ and a bonding analysis in one run):** `OccAnalysisTests.FullBondingAnalysisOfTheScfInMemoryIsTheFiles` compares the tables of `-occ m.toml -fba` with those of `-fba m.owf.molden` line by line, `OpenShellKeepsItsBetaDensity` runs NO with `-fba` and `-npa`, `OccAnalysisDeathTest.TwoWavefunctionsAreRefused` gives `-wfn` beside `-occ`.
+
 **2027-01-01 (Boys orbitals that do not converge):** `IboTests.BoysThatDoesNotConvergeSkipsItsColumn` is new: `-eli_contributions` of HgI2 ends with 0 and names the skipped column; before, it ended with 255.
 
 **2027-01-01 (denormal numbers in the .47 archive):** `Nbo47.DenormalNumbersAreWrittenAsZero` is new: F2 with one atom 3e-316 bohr off the axis wrote "infE-317" into `$OVERLAP` before the fix. The test sets the default floating-point environment while it writes, since the test binary flushes denormals to zero and the program does not.

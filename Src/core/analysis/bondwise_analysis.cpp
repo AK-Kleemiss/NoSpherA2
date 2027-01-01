@@ -514,7 +514,11 @@ void write_bond_path_profiles(const WFN &wavy, const std::vector<topology::bond_
 
 void bondwise_laplacian_plots(std::filesystem::path &wfn_name, const bool along_path)
 {
-	WFN wavy(wfn_name);
+	bondwise_laplacian_plots(WFN(wfn_name), wfn_name, along_path);
+}
+
+void bondwise_laplacian_plots(WFN wavy, const std::filesystem::path &wfn_name, const bool along_path)
+{
 	wavy.delete_unoccupied_MOs();
 
 	err_checkf(wavy.get_ncen() != 0, "No Atoms in the wavefunction, this will not work!! ABORTING!!", std::cout);

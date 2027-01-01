@@ -75,6 +75,8 @@ struct options
 	std::filesystem::path basis_set_path;
 	std::filesystem::path mask_file;
 	std::string occ;
+	//-occ's converged wavefunction, which the analyses() read instead of wfn
+	std::shared_ptr<const WFN> scf;
 	std::filesystem::path occ_toml_path;
 	std::filesystem::path cwd;
 	std::filesystem::path profiling_tests_root = "tests";
@@ -428,6 +430,7 @@ struct options
 	void digest_options();
 	//the wavefunction of a flag written without its own file: -wfn before it, else -wfn later on the line
 	std::filesystem::path line_wfn(const std::string &flag, const int i);
+	bool occ_on_line() const;
 	//-npa x.gbw: takes an existing wavefunction file right after a flag that otherwise reads -wfn
 	void flag_wavefunction(int &i);
 	void loadXCWsettings();

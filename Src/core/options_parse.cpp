@@ -224,6 +224,11 @@ std::filesystem::path options::line_wfn(const std::string &flag, const int i)
 	return wfn;
 }
 
+bool options::occ_on_line() const
+{
+	return std::find(arguments.begin(), arguments.end(), "-occ") != arguments.end();
+}
+
 void options::flag_wavefunction(int &i)
 {
 	if (i + 1 >= (int)arguments.size() || arguments[i + 1][0] == '-' || !std::filesystem::is_regular_file(arguments[i + 1]) ||
@@ -1152,7 +1157,7 @@ bool options::digest_property_options(const std::string &temp, int &i)
 			wfn = arguments[++i];
 			err_checkf(std::filesystem::exists(wfn), temp + ": wavefunction does not exist: " + wfn.string(), std::cout);
 		}
-		else
+		else if (!occ_on_line())
 			line_wfn(temp, i);
 		properties.resolution = 0.05;
 		properties.radius = 3.0;
@@ -1169,7 +1174,7 @@ bool options::digest_property_options(const std::string &temp, int &i)
 			wfn = arguments[++i];
 			err_checkf(std::filesystem::exists(wfn), "-fba: wavefunction does not exist: " + wfn.string(), std::cout);
 		}
-		else
+		else if (!occ_on_line())
 			line_wfn(temp, i);
 		properties.resolution = 0.05;
 		properties.radius = 3.0;
@@ -1181,7 +1186,7 @@ bool options::digest_property_options(const std::string &temp, int &i)
 			wfn = arguments[++i];
 			err_checkf(std::filesystem::exists(wfn), "-partition: wavefunction does not exist: " + wfn.string(), std::cout);
 		}
-		else
+		else if (!occ_on_line())
 			line_wfn(temp, i);
 		partition_run = true;
 	}

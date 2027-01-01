@@ -7,6 +7,7 @@
 #include "pda.h"
 #include "bondwise_analysis.h"
 #include "b2c.h"
+#include "ccsd_density.h"
 #include "eli_family.h"
 #include "nbo.h"
 #include "nbo_run.h"
@@ -14,6 +15,26 @@
 #include "section_log.h"
 #include "GridManager.h"
 #include <future>
+
+void run_scf_for_analysis(options& opt, const char* flag, std::ostream& log)
+{
+	err_checkf(opt.wfn.empty(), std::string("Two wavefunctions for ") + flag + ": " + opt.wfn.string() + " and -occ " + opt.occ + ". Give one", log);
+	opt.wfn = opt.occ;
+	if (!opt.occ.ends_with(".toml")) return;
+	log << "SCF of " << opt.occ << " for " << flag << std::endl;
+	WFN w = wavefunction_from_toml(opt.occ, opt.dusk_memory_mb(), "NoSpherA2_OCC.log", log);
+	w.set_path(opt.occ);
+	opt.scf = std::make_shared<const WFN>(std::move(w));
+	log << "Converged, E = " << std::fixed << std::setprecision(10) << opt.scf->get_total_energy() << std::defaultfloat << " Eh" << std::endl;
+}
+
+//A copy of the wavefunction under analysis, for a stage to modify: -occ's, else the file's
+static WFN analysis_wfn(const options& opt)
+{
+	WFN w = opt.scf ? WFN(*opt.scf) : WFN(opt.wfn);
+	if (opt.ECP) w.set_has_ECPs(true, true, opt.ECP_mode);
+	return w;
+}
 
 //Conceptual-DFT reactivity analysis; its table goes to stdout, not the log
 static int run_fukui(options& opt, const char*, std::ostream&)
@@ -28,16 +49,11 @@ static int run_eqc(options& opt, const char*, std::ostream&)
 	return eqc::run(opt);
 }
 
-//Full bonding analysis. Each stage rereads the wavefunction: RGBI and the NBO search modify it,
+//Full bonding analysis. Each stage takes its own copy of the wavefunction: RGBI and the NBO search modify it,
 //and the basins must not see that
 static int run_fba(options& opt, const char*, std::ostream& log)
 {
 	using namespace std;
-	const auto read_wfn = [&opt]() {
-		WFN w(opt.wfn);
-		if (opt.ECP) w.set_has_ECPs(true, true, opt.ECP_mode);
-		return w;
-	};
 	log << "\nFull bonding analysis of " << opt.wfn.string() << ": RGBI, bondwise Laplacian, QTAIM and ELI-D, then NBO/NPA with NRT\n" << endl;
 	//NBO/NRT on its own thread with its own stream: RGBI and the basins print to std::cout, whose format flags
 	//all threads share. RGBI is serial and the NBO search stops scaling past a few threads, so it takes the
@@ -49,7 +65,7 @@ static int run_fba(options& opt, const char*, std::ostream& log)
 	citations::cite(citations::Method::NRT, nbo_log);
 	const filesystem::path json = opt.wfn.parent_path() / (opt.wfn.stem().string() + ".native.nbo.json");
 	//Refused here, not by write_nbo on the NBO thread, whose exit would tear down RGBI mid-run
-	WFN nbo_wfn = read_wfn();
+	WFN nbo_wfn = analysis_wfn(opt);
 	refuse_unsupported_nbo_source(nbo_wfn, std::cout);
 	eli_family::print_noon_header(eli_family::noon_summary(nbo_wfn), log);
 	log << endl;
@@ -85,20 +101,20 @@ static int run_fba(options& opt, const char*, std::ostream& log)
 			{ citations::Method::QTAIM, citations::Method::LIDI }, opt.no_date),
 		eli_file(opt.wfn, "eli", "ELI-D: electron localizability basins", { citations::Method::ELID }, opt.no_date);
 	{
-		WFN w = read_wfn();
+		WFN w = analysis_wfn(opt);
 		Roby_information Roby(w, opt.rgbi_group_sets, !opt.rgbi_no_sym,
 			opt.rgbi_orbital_basis == RGBIOrbitalBasis::ANO, opt.rgbi_EVs, opt.rgbi_theta,
 			opt.rgbi_legacy_cutoff);
 	}
 	fba_timer.lap("fba RGBI");
-	bondwise_laplacian_plots(opt.wfn);
+	bondwise_laplacian_plots(analysis_wfn(opt), opt.wfn);
 	fba_timer.lap("fba bondwise Laplacian");
-	ELI_analysis(read_wfn(), opt);
+	ELI_analysis(analysis_wfn(opt), opt);
 	fba_timer.lap("fba QTAIM and ELI-D");
 	{
 		//Charges of the grid partitions, on a standard molecular grid: the basin grids carry no density.
 		//Labels as in the QTAIM/ELI-D tables, element plus 0-based wfn index.
-		WFN w = read_wfn();
+		WFN w = analysis_wfn(opt);
 		w.delete_unoccupied_MOs();
 		GridConfiguration config;
 		config.accuracy = opt.accuracy;
@@ -128,8 +144,7 @@ static int run_partition(options& opt, const char*, std::ostream&)
 {
 	using namespace std;
 	err_checkf(opt.partition_type != PartitionType::RI, "-partition takes a grid partition: -Becke, -TFVC, -mbis, -embis or the Hirshfeld default", cout);
-	WFN w(opt.wfn);
-	if (opt.ECP) w.set_has_ECPs(true, true, opt.ECP_mode);
+	WFN w = analysis_wfn(opt);
 	w.delete_unoccupied_MOs();
 	GridConfiguration config;
 	config.accuracy = opt.accuracy;
@@ -205,8 +220,7 @@ static int run_partition(options& opt, const char*, std::ostream&)
 //Basin analysis; the tables stay in the log, which is what the golden test reads
 static int run_basins(options& opt, const char*, std::ostream&)
 {
-	WFN basins(opt.wfn);
-	if (opt.ECP) basins.set_has_ECPs(true, true, opt.ECP_mode);
+	WFN basins = analysis_wfn(opt);
 	const section_log::section qtaim_file(opt.wfn, "qtaim", "QTAIM: critical points, atomic basins and delocalization indices",
 		{ citations::Method::QTAIM, citations::Method::LIDI }, opt.no_date);
 	//-qtaim writes no .eli_log
@@ -223,8 +237,8 @@ const std::vector<analysis>& analyses()
 		{[](const options& o) -> const char* { return o.fukui_analysis_run ? "-fukui_analysis" : nullptr; }, true, run_fukui},
 		{[](const options& o) -> const char* { return o.eqc ? "-eqc" : nullptr; }, true, run_eqc},
 		{[](const options& o) -> const char* { return o.pda ? "-pda" : nullptr; }, true, [](options& o, const char*, std::ostream&) { return pda::run(o, std::cout); }},
-		{[](const options& o) -> const char* { return o.fba ? "-fba" : nullptr; }, false, run_fba},
-		{[](const options& o) -> const char* { return o.partition_run ? "-partition" : nullptr; }, true, run_partition},
-		{[](const options& o) -> const char* { return !o.eli_analysis_run ? nullptr : o.qtaim_only ? "-qtaim" : "-eli_analysis"; }, false, run_basins}};
+		{[](const options& o) -> const char* { return o.fba ? "-fba" : nullptr; }, false, run_fba, true},
+		{[](const options& o) -> const char* { return o.partition_run ? "-partition" : nullptr; }, true, run_partition, true},
+		{[](const options& o) -> const char* { return !o.eli_analysis_run ? nullptr : o.qtaim_only ? "-qtaim" : "-eli_analysis"; }, false, run_basins, true}};
 	return list;
 }
