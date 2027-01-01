@@ -583,7 +583,7 @@ bool WFN::write_nbo(const std::filesystem::path &fileName, const bool &debug, st
 	//0.dddddddddddd E+xx right-aligned in 20: the mantissa through to_chars fixed/12, which is the stream's fixed/12
 	//(printf %.12f), so the text is byte-identical to the former stringstream formatting at a fraction of its cost
 	auto put_precise = [](string& s, const double value) {
-		if (value == 0.0) {
+		if (std::abs(value) < 1e-99) { //pow(10, exponent) underflows for a denormal one
 			s.append("  0.000000000000E+00");
 			return;
 		}

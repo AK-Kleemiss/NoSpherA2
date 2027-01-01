@@ -4,6 +4,7 @@
 #include "core/nbo/nbo.h"
 #include "core/nbo/nbo_run.h"
 
+#include <cfenv>
 #include <stdexcept>
 
 namespace {
@@ -169,6 +170,27 @@ TEST(Nbo47, EpoxideGbwWritesValidFile47)
 	EXPECT_EQ(fock.size(), static_cast<size_t>(nbasis * (nbasis + 1) / 2));
 	EXPECT_EQ(lcaomo.size(), static_cast<size_t>(nbasis * nbasis));
 	EXPECT_NEAR(packed_trace_product(density, overlap, nbasis), 24.0, 1.0e-5);
+}
+
+//an integral that symmetry cancels down to a denormal number became "infE-317", and the NBO search read infinity
+TEST(Nbo47, DenormalNumbersAreWrittenAsZero)
+{
+	const auto temp_dir = make_temp_dir();
+	const remove_on_pass cleanup{temp_dir};
+	WFN wave(repo_root() / "tests" / "molden_file" / "F2.molden");
+	std::vector<atom> atoms = wave.get_atoms();
+	atoms[1].set_coordinate(1, std::strtod("3e-316", nullptr));
+	wave.set_atoms(atoms);
+	//the test binary flushes denormals to zero, the program does not
+	std::fenv_t env;
+	std::fegetenv(&env);
+	std::fesetenv(FE_DFL_ENV);
+	const bool written = wave.write_nbo(temp_dir / "F2.47", false);
+	std::fesetenv(&env);
+	ASSERT_TRUE(written);
+	const std::string text = read_file(temp_dir / "F2.47");
+	EXPECT_EQ(text.find("infE"), std::string::npos);
+	EXPECT_EQ(text.find("nanE"), std::string::npos);
 }
 
 TEST(Nbo47, WriteNboReportsProgressWhenRequested)
