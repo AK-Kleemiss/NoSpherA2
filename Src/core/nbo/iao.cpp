@@ -93,8 +93,7 @@ std::string iao_refusal(const WFN &wavy)
 	const std::shared_ptr<BasisSet> mb = BasisSetLibrary::get_basis_set("minao");
 	for (int a = 0; a < wavy.get_ncen(); a++)
 		if (!mb->has_element(wavy.get_atom_charge(a)))
-			return std::string("the MINAO reference basis has no ") + constants::atnr2letter(wavy.get_atom_charge(a)) +
-				" (it lacks K, Rb, Sr, Cs, Ba, the lanthanides and Z > 86)";
+			return std::string("the MINAO reference basis has no ") + constants::atnr2letter(wavy.get_atom_charge(a)) + " (it ends at Rn)";
 	ivec at, l;
 	function_centres(Int_Params(minao_functions(wavy)), at, l);
 	for (int a = 0; a < wavy.get_ncen(); a++)

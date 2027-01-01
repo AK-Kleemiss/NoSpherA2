@@ -1,5 +1,7 @@
 # Unit Test Status
 
+**2027-01-01 (MINAO of K, Rb, Sr, Cs, Ba, La-Lu):** `OccAnalysisTests.MinaoHasPotassiumAndTheLanthanides` is new: charges and bond orders of KH, LaH3 and LuH3 within 2e-3 of PySCF with the same `minao.csv`. It fails with a BasisSetGenerator that lacks these elements.
+
 **2027-01-01 (NRT bond order ranges in parallel):** `NboNativeTests.BondOrderRangesDoNotDependOnTheThreads` is new: the allyl radical with 1 and 4 threads gives the same ranges, and every bond order lies in its range. Sucrose, `-fba` at PBE0/def2-SVP on 24 threads: 448 s before, 201 s after, same tables.
 
 **2027-01-01 (MINAO of Zn, 4d and 5d metals):** `OccAnalysisTests.MinaoHasTheShellsOfZincZirconiumAndPalladium` is new: charges and bond orders of ZnMe2, ZrH4 and PdH2 within 2e-3 of PySCF with the same `minao.csv`. It fails for all three with BasisSetGenerator e7ae1a0.

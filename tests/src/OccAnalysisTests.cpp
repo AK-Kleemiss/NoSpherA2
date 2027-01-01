@@ -46,6 +46,21 @@ namespace
 	}
 
 	const char* water = "O 0 0 0.1173\nH 0 0.7572 -0.4692\nH 0 -0.7572 -0.4692\n";
+
+	//IAO charges of atoms 1 and 2 and ICOBI between them
+	void expect_iao(const std::string& atoms, const int n, const double* ref)
+	{
+		const std::filesystem::path d = job(atoms, n, "");
+		ASSERT_EQ(run_nos(d, {"-occ", "m.toml", "-cobi", "-no_date"}), 0);
+		const std::string log = results(d / "NoSpherA2.log");
+		std::smatch q, b;
+		ASSERT_TRUE(std::regex_search(log, q, std::regex("sum of ICOBI\n +\\S+ +(\\S+) +\\S+\n +\\S+ +(\\S+)"))) << atoms;
+		ASSERT_TRUE(std::regex_search(log, b, std::regex("\n +[A-Z][a-z]?1-[A-Z]2 +\\S+ +(\\S+)"))) << atoms;
+		EXPECT_NEAR(std::stod(q[1]), ref[0], 2e-3) << atoms;
+		EXPECT_NEAR(std::stod(q[2]), ref[1], 2e-3) << atoms;
+		EXPECT_NEAR(std::stod(b[1]), ref[2], 2e-3) << atoms;
+		std::filesystem::remove_all(d);
+	}
 }
 
 TEST(OccAnalysisTests, FullBondingAnalysisOfTheScfInMemoryIsTheFiles)
@@ -110,16 +125,15 @@ TEST(OccAnalysisTests, MinaoHasTheShellsOfZincZirconiumAndPalladium)
 		"Zr 0 0 0\nH 1.05 1.05 1.05\nH -1.05 -1.05 1.05\nH -1.05 1.05 -1.05\nH 1.05 -1.05 -1.05\n", "Pd 0 0 0\nH 0 0 1.6\nH 0 0 -1.6\n" };
 	const int n[3] = { 9, 5, 3 };
 	const double ref[3][3] = { { 1.2719, -0.9704, 0.4656 }, { 1.5789, -0.3947, 0.8433 }, { 0.9479, -0.4740, 0.4986 } };
-	for (int m = 0; m < 3; m++) {
-		const std::filesystem::path d = job(atoms[m], n[m], "");
-		ASSERT_EQ(run_nos(d, {"-occ", "m.toml", "-cobi", "-no_date"}), 0);
-		const std::string log = results(d / "NoSpherA2.log");
-		std::smatch q, b;
-		ASSERT_TRUE(std::regex_search(log, q, std::regex("sum of ICOBI\n +\\S+ +(\\S+) +\\S+\n +\\S+ +(\\S+)"))) << m;
-		ASSERT_TRUE(std::regex_search(log, b, std::regex("\n +[A-Z][a-z]1-[A-Z]2 +\\S+ +(\\S+)"))) << m;
-		EXPECT_NEAR(std::stod(q[1]), ref[m][0], 2e-3) << m;
-		EXPECT_NEAR(std::stod(q[2]), ref[m][1], 2e-3) << m;
-		EXPECT_NEAR(std::stod(b[1]), ref[m][2], 2e-3) << m;
-		std::filesystem::remove_all(d);
-	}
+	for (int m = 0; m < 3; m++) expect_iao(atoms[m], n[m], ref[m]);
+}
+
+//The same for shells the published MINAO does not have: all electrons of K, 5d over the 46-electron core of La, 4f and 5d over the
+//28-electron core of Lu
+TEST(OccAnalysisTests, MinaoHasPotassiumAndTheLanthanides)
+{
+	const char* atoms[3] = { "K 0 0 0\nH 0 0 2.24\n", "La 0 0 0\nH 2.1 0 0\nH -1.05 1.8187 0\nH -1.05 -1.8187 0\n", "Lu 0 0 0\nH 1.92 0 0\nH -.96 1.6628 0\nH -.96 -1.6628 0\n" };
+	const int n[3] = { 2, 4, 4 };
+	const double ref[3][3] = { { 0.6481, -0.6481, 0.5799 }, { 1.3838, -0.4613, 0.7781 }, { 1.5630, -0.5210, 0.6834 } };
+	for (int m = 0; m < 3; m++) expect_iao(atoms[m], n[m], ref[m]);
 }
