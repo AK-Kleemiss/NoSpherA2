@@ -245,7 +245,8 @@ directory = "eqc_ethane"
 good = "eqc_ethane.good"
 actual = "ethane.eqc_log"
 # differences that are zero but for rounding: 1e-12 Eh, 1e-15 in C^T S C - 1
-atol = 1e-10
+# and nX of the re-converged orbitals minus that of the gbw: 1e-8 by the path of the SCF
+atol = 2e-8
 
 [eqc_ethane.args]
 eqc = "ethane.gbw"
@@ -260,7 +261,8 @@ directory = "eqc_water_fg"
 good = "eqc_water_fg.good"
 actual = "water.eqc_log"
 # differences that are zero but for rounding: 1e-12 Eh, 1e-15 in C^T S C - 1
-atol = 1e-10
+# and nX of the re-converged orbitals minus that of the gbw: 1e-8 by the path of the SCF
+atol = 2e-8
 
 [eqc_water_fg.args]
 eqc = "water.gbw"

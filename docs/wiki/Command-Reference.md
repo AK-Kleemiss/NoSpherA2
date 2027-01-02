@@ -212,7 +212,7 @@ electrons are the atoms' ECP cores in the wavefunction, as `-ECP 1` declares the
 | `opt_max_steps` | `100` | Energy and gradient evaluations of the optimisation; not converged within them stops the run. |
 | `freq_method` | `auto` | `analytic`: DUSK's analytic Hessian (RHF/UHF, LDA/GGA/hybrid RKS/UKS); `fd`: central differences of gradients; `auto`: analytic where DUSK has it; with `solvent`, `jk = "cosx"` or `relativistic = "x2c"`, and where DUSK refuses the analytic Hessian, differences with the SCF converged as for `fd`. With DFT the analytic Hessian keeps the grid fixed, which would hold atoms with tight functions (As to Kr, 3d metals) in place; NoSpherA2 takes that out (H<sub>AA</sub> = -Σ H<sub>AB</sub>) and logs how much it was. What remains is 2 cm<sup>-1</sup> on average against `fd`, up to 20 cm<sup>-1</sup> for very soft bends (CaF<sub>2</sub>). |
 | `freq_temperature` | `298.15` | Temperature of the thermochemistry, K (pressure 1 atm). |
-| `dispersion` | `none` | `d3bj`, `d3zero` (DUSK's D3, two-body) or `d4` (DUSK's D4) with the published parameters of `method` (HF, a functional or a double hybrid; an unknown one stops the run). Logged as `E(dispersion D3BJ) = ...`; not part of the SCF energy and the wavefunction. D3 is added to the energy, gradient and Hessian of `task = "opt"` / `"freq"`; D4 has no gradient and is refused there. Refused for correlated, CI and TD methods. |
+| `dispersion` | `none` | `d3bj`, `d3zero` (DUSK's D3, two-body) or `d4` (DUSK's D4) with the published parameters of `method` (HF, a functional or a double hybrid; an unknown one stops the run). Logged as `E(dispersion D3BJ) = ...`; not part of the SCF energy and the wavefunction. Both are added to the energy, gradient and Hessian of every task that moves the atoms (`opt`, `freq`, `scan`, the searches). Refused for correlated, CI and TD methods. |
 | `solvent` | none | Implicit solvent (DUSK's PCM): a name DUSK knows (`water`, `acetonitrile`, `dmso`, ...; an unknown one lists them) or a dielectric constant. The reaction field is in the SCF energy, Fock matrix and gradient; its energy is logged as `E(solvation) = ...`. Refused for correlated methods (double hybrids included) and CI; frequencies with a solvent go by finite differences (`freq_method = "analytic"` is refused). |
 | `solvent_model` | `cpcm` | `cpcm`, `iefpcm` or `cosmo`; needs `solvent`. |
 | `relativistic` | `none` | `x2c`: spin-free one-electron X2C (sfX2C-1e). All-electron bases only (an ECP basis is refused). `task = "opt"` takes DUSK's gradient with its finite-difference X2C term; frequencies go by differences of gradients (`freq_method = "analytic"` is refused). |
@@ -266,7 +266,7 @@ of 339 molecules the constant follows the ICOHP (rank correlation 0.88) much bet
 ### Reaction paths, transition states and relaxed scans
 
 `task = "path"`, `"saddle"`, `"ts"`, `"explore"` and `"scan"` hand the SCF of the toml to DUSK's searches (HF and DFT with a gradient, so no
-double hybrid and no D4; D3, `solvent`, `x2c`, `jk` and an ECP work as for `opt`). The keys have the names of `dusk_cli`; how the searches work and
+double hybrid; D3, D4, `solvent`, `x2c`, `jk` and an ECP work as for `opt`). The keys have the names of `dusk_cli`; how the searches work and
 what they miss is in DUSK's `docs/reaction-path.md`.
 
 | `task` | What it does | Keys |
