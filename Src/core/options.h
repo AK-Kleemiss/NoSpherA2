@@ -154,6 +154,11 @@ struct options
 	{
 		return (mem_given ? mem : available_memory_bytes() / 1048576.0) / 2;
 	}
+	//The atomic overlap matrices of one basin set: the same half, never less than 512 MB without -mem
+	size_t overlap_bytes() const
+	{
+		return static_cast<size_t>((mem_given ? dusk_memory_mb() : std::max(dusk_memory_mb(), 512.0)) * 1048576.0);
+	}
 
 	//set once a streamed run wrote the file itself, so the caller does not overwrite it with an empty one-shot block
 	bool tsc_written_by_stream = false;

@@ -771,6 +771,7 @@ vec integrate_basins_on_atomic_grids(const cube *cub, const cubei *basin_cube, c
 		ovl->S.assign(nb, vec(ovl->triangle(), 0.0));
 		ovl->outside.assign(ovl->triangle(), 0.0);
 	}
+	std::vector<std::mutex> ovl_lock(ovl ? nb + 1 : 0);
 	vec pop(nb, 0.0);
 	volumes.assign(nb, 0.0);
 	if (spin_pop) spin_pop->assign(nb, vec(3, 0.0));
@@ -1441,32 +1442,48 @@ vec integrate_basins_on_atomic_grids(const cube *cub, const cubei *basin_cube, c
 			std::vector<basin_point> lpts;
 			double lo = 0.0, lc = 0.0, lu = 0.0;
 			long long lb = 0, ll = 0;
-			//One triangle per basin this thread's points of the atom reach, made on first use: its own and its neighbours', not all nb
-			//ponytail: the caller's AOM gate still prices threads * nb triangles; nb + threads * neighbours would admit larger systems
-			vec2 ls;
-			vec ls_out;
+			//The points wait in a block per thread and go basin by basin into the shared triangles, so that the memory hardly grows with the threads
+			const int n_ovl = ovl ? ovl->nmo : 0, block = 256;
+			int held = 0;
+			ivec held_basin(ovl ? block : 0, 0), held_order;
+			vec held_phi((size_t)(ovl ? block : 0) * n_ovl), held_w(ovl ? block : 0), sorted, square;
 			vec phi;
 			vec2 dbuf;
 			int phi_at = -1; //the point phi belongs to: the thread's fibers share it across their climbs
 			if (ovl) {
-				ls.resize(nb);
+				sorted.resize(held_phi.size());
+				square.resize((size_t)n_ovl * n_ovl);
 				phi.resize(wavy.get_nmo(), 0.0);
 				dbuf.assign(wavy.get_ncen(), vec(16, 0.0));
 			}
-			//Rank-1 update of one basin's triangle: the point's share of the quadrature weight
-			//times the outer product of the orbitals it sees
-			auto accumulate = [&](const int b, const double wq) {
-				if (!ovl || wq == 0.0) return;
-				vec &St = b > 0 ? ls[b - 1] : ls_out;
-				if (St.empty()) St.assign(ovl->triangle(), 0.0);
-				double *Sb = St.data();
-				const int *idx = ovl->mo_index.data();
-				for (int a2 = 0; a2 < ovl->nmo; a2++) {
-					const double pa = wq * phi[idx[a2]];
-					if (pa == 0.0) continue;
-					double *row = Sb + (size_t)a2 * (a2 + 1) / 2;
-					for (int b2 = 0; b2 <= a2; b2++) row[b2] += pa * phi[idx[b2]];
+			auto empty_block = [&]() {
+				held_order.resize(held);
+				std::iota(held_order.begin(), held_order.end(), 0);
+				//A Lebedev rule can have negative weights: those points of a basin are a group of their own
+				auto group = [&](const int k) { return 2 * held_basin[k] + (held_w[k] < 0.0); };
+				std::sort(held_order.begin(), held_order.end(), [&](const int x, const int y) { return group(x) != group(y) ? group(x) < group(y) : x < y; });
+				for (int k = 0; k < held; k++) {
+					const double *from = held_phi.data() + (size_t)held_order[k] * n_ovl, root = std::sqrt(std::abs(held_w[held_order[k]]));
+					for (int m = 0; m < n_ovl; m++) sorted[(size_t)k * n_ovl + m] = root * from[m];
 				}
+				for (int k = 0, e; k < held; k = e) {
+					const int g = group(held_order[k]), bb = g / 2;
+					for (e = k + 1; e < held && group(held_order[e]) == g;) e++;
+					cblas_dsyrk(CblasRowMajor, CblasLower, CblasTrans, n_ovl, e - k, g % 2 ? -1.0 : 1.0, sorted.data() + (size_t)k * n_ovl, n_ovl, 0.0, square.data(), n_ovl);
+					double *to = (bb > 0 ? ovl->S[bb - 1] : ovl->outside).data();
+					const std::lock_guard<std::mutex> own(ovl_lock[bb]);
+					for (int i = 0; i < n_ovl; i++)
+						for (int j = 0; j <= i; j++) *to++ += square[(size_t)i * n_ovl + j];
+				}
+				held = 0;
+			};
+			auto accumulate = [&](const int b, const double wq) {
+				if (!ovl || wq == 0.0 || n_ovl == 0) return;
+				double *row = held_phi.data() + (size_t)held * n_ovl;
+				for (int m = 0; m < n_ovl; m++) row[m] = phi[ovl->mo_index[m]];
+				held_basin[held] = b;
+				held_w[held] = wq;
+				if (++held == block) empty_block();
 			};
 			point_loop(np, [&](const int i) {
 				const double w = W[i];
@@ -1535,16 +1552,12 @@ vec integrate_basins_on_atomic_grids(const cube *cub, const cubei *basin_cube, c
 				}
 				else give(centre_basin(), 1.0);
 			});
+			if (held) empty_block();
 #pragma omp critical
 			{
 				for (int b = 0; b < nb; b++) { pop[b] += lp[b]; volumes[b] += lv[b]; }
 				if (spin_pop) for (int b = 0; b < nb; b++) for (int k = 0; k < 3; k++) (*spin_pop)[b][k] += lspin[3 * (size_t)b + k];
 				if (points) points->insert(points->end(), lpts.begin(), lpts.end());
-				if (ovl) {
-					for (int b = 0; b < nb; b++)
-						if (!ls[b].empty()) for (size_t t = 0; t < ovl->S[b].size(); t++) ovl->S[b][t] += ls[b][t];
-					if (!ls_out.empty()) for (size_t t = 0; t < ovl->outside.size(); t++) ovl->outside[t] += ls_out[t];
-				}
 				outside += lo;
 				cutoff_outside += lc;
 				unresolved_outside += lu;
