@@ -1,5 +1,7 @@
 # Unit Test Status
 
+**2027-01-02 (pictures from an .fchk):** `PioTests.FchkKeepsTheOrbitalsOfThePictures` and `BondEnergyStartsFromAnFchk` are new: the orbitals, PIOs and energy decomposition of an .fchk written by `-fchk` are those of its .gbw. `CobiTests.FallsBackToNaos` expects IAOs and energies from the CH3 .fchk, which had NAOs and none. `OpenShellEnergiesSurviveTheFchk` compares the energies of both spins and an ICOHP of NH3Li; it also fails without the beta energies of the patch below. No golden moved.
+
 **2027-01-02 (overlap matrices and -mem):** `Delocalization.OverlapsDependOnMemNotOnTheThreads` is new: the AOM block of a fixed `-mem` appears or is left out for 1 thread as for many, and its numbers agree. It fails without the change. No golden moved.
 
 **2027-01-02 (beta energies of -fchk):** `FormatConsistencyTests.FchkKeepsTheEnergiesOfBothSpins` is new: the orbital energies of NH3Li come back from the .fchk spin by spin. It fails without the fix. No golden moved.

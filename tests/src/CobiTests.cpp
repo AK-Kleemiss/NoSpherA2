@@ -5,6 +5,7 @@
 
 #include "core/nbo/cobi.h"
 #include "core/wfn/ccsd_density.h"
+#include "core/wfn/fchk.h"
 #include "core/wfn/wfn_class.h"
 
 namespace
@@ -106,7 +107,8 @@ TEST(CobiTests, SumsOverOrbitalsAndPairs)
 		}
 }
 
-//MINAO has no core shells for Rb, and an fchk keeps no orbitals over the contracted basis: NAOs instead, and it says why
+//MINAO has no core shells for Rb: NAOs instead, and it says why. An fchk keeps its orbitals over the contracted basis, so
+//it has the IAOs and the energies of each orbital
 TEST(CobiTests, FallsBackToNaos)
 {
 	const CobiResult k = cobi_matrices(scf("rbf", "Rb 0 0 0\nF 0 0 2.27\n", 2, 0, 1, "sto-3g"));
@@ -116,9 +118,29 @@ TEST(CobiTests, FallsBackToNaos)
 	const auto p = nos_test_repo_root() / "tests" / "ch3_occ" / "ch3.owf.fchk";
 	if (!std::filesystem::exists(p)) GTEST_SKIP() << "tests/ch3_occ/ch3.owf.fchk not found";
 	const CobiResult c = cobi_matrices(WFN(p));
-	EXPECT_EQ(c.basis, CobiBasis::NAO);
-	EXPECT_TRUE(c.C.empty());
+	EXPECT_EQ(c.basis, CobiBasis::IAO) << c.note;
+	EXPECT_EQ(c.H.size(), 2u);
 	EXPECT_NEAR(icobi(c, {0, 1}), 0.94, 0.05);
+}
+
+//-fchk took the energies of the beta orbitals from behind as many orbitals as there are Cartesian functions
+TEST(CobiTests, OpenShellEnergiesSurviveTheFchk)
+{
+	WFN w(nos_test_repo_root() / "tests" / "RGBI_groups" / "nh3li.gbw", false);
+	std::ostringstream log;
+	w.assign_charge(w.calculate_charge());
+	ASSERT_TRUE(w.guess_multiplicity(log));
+	const auto p = std::filesystem::temp_directory_path() / "nosphera2_cobi_energies.fchk";
+	ASSERT_TRUE(free_fchk(log, p, "", w, false, true)) << log.str();
+	const CobiResult a = cobi_matrices(w), b = cobi_matrices(WFN(p));
+	std::filesystem::remove(p);
+	ASSERT_EQ(a.energy.size(), 2u);
+	ASSERT_EQ(b.energy.size(), 2u) << b.note;
+	for (int s = 0; s < 2; s++) {
+		ASSERT_EQ(a.energy[s].size(), b.energy[s].size()) << s;
+		for (int j = 0; j < static_cast<int>(a.energy[s].size()); j++) EXPECT_NEAR(a.energy[s][j], b.energy[s][j], 1e-7) << s << " " << j;
+	}
+	EXPECT_NEAR(icohp(a, 0, 1), icohp(b, 0, 1), 1e-6);
 }
 
 TEST(CobiDeathTest, RefusesRepeatedAndMissingAtoms)

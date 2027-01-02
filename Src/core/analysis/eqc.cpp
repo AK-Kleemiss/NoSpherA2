@@ -243,13 +243,20 @@ namespace eqc
 			return "";
 		}
 
+		//What the parent was read from, in the words of the report
+		std::string source(const WFN &w) { return w.get_origin() == e_origin::fchk ? "fchk" : "gbw"; }
+
 		//The reader already orders m = -l..l but keeps ORCA's phases (orca_pure_sign_flips)
 		dusk::Wavefunction gbw_orbitals(const WFN &w, const bite::Basis &basis)
 		{
 			const int nbf = static_cast<int>(basis.nbf());
 			const int ops = w.get_is_unrestricted() ? 2 : 1;
-			err_checkf(static_cast<int>(w.get_MO_sph().extent(0)) == ops * nbf && static_cast<int>(w.get_MO_sph().extent(1)) == nbf,
-				"-eqc needs the gbw's spherical coefficients for " + std::to_string(nbf) + " basis functions", std::cout);
+			//an fchk of ours has empty orbitals behind the nbf of its pure basis
+			ivec mos[2];
+			for (int k = 0; k < w.get_nmo(); k++) mos[ops == 2 ? w.get_MO_op(k) : 0].push_back(k);
+			err_checkf(static_cast<int>(w.get_MO_sph().extent(0)) == ops * nbf && static_cast<int>(w.get_MO_sph().extent(1)) >= nbf
+				&& static_cast<int>(mos[0].size()) >= nbf && (ops == 1 || static_cast<int>(mos[1].size()) >= nbf),
+				"-eqc needs the " + source(w) + "'s spherical coefficients for " + std::to_string(nbf) + " basis functions", std::cout);
 			dusk::Wavefunction mo;
 			mo.nbf = mo.nmo = nbf;
 			mo.unrestricted = ops == 2;
@@ -263,13 +270,13 @@ namespace eqc
 						mo.C[s](r, c) = w.get_MO_sph()(s * nbf + r, c);
 				for (int j = 0; j < nbf; j++)
 				{
-					const int k = s * nbf + j;
+					const int k = mos[s][j];
 					mo.eps[s][j] = w.get_MO_energy(k);
 					const double o = w.get_MO_occ(k);
-					err_checkf(ops == 2 || o < 0.5 || o > 1.5, "-eqc: the gbw is restricted open-shell, which DUSK does not converge yet (its ROHF is experimental); run UHF/UKS", std::cout);
+					err_checkf(ops == 2 || o < 0.5 || o > 1.5, "-eqc: the " + source(w) + " is restricted open-shell, which DUSK does not converge yet (its ROHF is experimental); run UHF/UKS", std::cout);
 					if (o > 0.5)
 					{
-						err_checkf(j == n_occ[s], "-eqc: the gbw's occupied orbitals are not the lowest ones", std::cout);
+						err_checkf(j == n_occ[s], "-eqc: the " + source(w) + "'s occupied orbitals are not the lowest ones", std::cout);
 						n_occ[s]++;
 					}
 				}
@@ -288,6 +295,27 @@ namespace eqc
 								mo.C[spin](f + l + m, c) *= -1.0;
 								mo.C[spin](f + l - m, c) *= -1.0;
 							}
+			}
+			//A Cartesian shell of an fchk leaves its functions short of the norm bite gives them; the coefficients make up for it
+			size_t row = 0;
+			for (int a = 0; a < w.get_ncen() && w.get_origin() == e_origin::fchk; a++)
+			{
+				const atom at = w.get_atom(a);
+				const std::vector<basis_set_entry> &b = at.get_basis_set();
+				for (size_t p = 0, q; p < b.size(); p = q)
+				{
+					const int l = static_cast<int>(b[p].get_type()) - 1;
+					double n2 = 0.0, full = 1.0 / (constants::FOUR_PI * constants::sph2cart_norm2[l]);
+					for (q = p; q < b.size() && b[q].get_shell() == b[p].get_shell();) q++;
+					for (size_t i = p; i < q; i++)
+						for (size_t j = p; j < q; j++)
+							n2 += b[i].get_coefficient() / gto_norm(l, b[i].get_exponent()) * b[j].get_coefficient() / gto_norm(l, b[j].get_exponent())
+								* std::pow(2.0 * std::sqrt(b[i].get_exponent() * b[j].get_exponent()) / (b[i].get_exponent() + b[j].get_exponent()), l + 1.5);
+					for (int k = 3; k <= 2 * l + 1; k += 2) full *= k;
+					for (int m = 0; m < 2 * l + 1; m++, row++)
+						for (int spin = 0; spin < ops; spin++)
+							for (int c = 0; c < nbf; c++) mo.C[spin](row, c) *= std::sqrt(n2 / full);
+				}
 			}
 			return mo;
 		}
@@ -497,7 +525,7 @@ namespace eqc
 			out.ortho = orthonormality_error(gbw_mo, S, nbf);
 			const bool usable = out.ortho < 1e-6;
 			if (!usable)
-				std::cout << "The gbw orbitals are not orthonormal in the rebuilt basis (max |C^T S C - 1| = "
+				std::cout << "The " << source(w) << " orbitals are not orthonormal in the rebuilt basis (max |C^T S C - 1| = "
 				<< std::scientific << std::setprecision(2) << out.ortho << std::fixed
 				<< "); the parent starts from DUSK's own guess instead" << std::endl;
 			out.nx_orca = orbital_energy_sum(gbw_mo);
@@ -507,7 +535,7 @@ namespace eqc
 			out.e_orca = orca_energy((w.get_path().parent_path() / (w.get_path().stem().string() + ".out")).string());
 			if (std::isnan(out.e_orca))
 				out.e_orca = orca_energy((w.get_path().parent_path() / (w.get_path().stem().string() + ".log")).string());
-			entry p{ "parent", (opt.scf ? "SCF of -dusk, DUSK " : "ORCA gbw, re-converged in DUSK ") + label, dusk_terms(parent, mol), parent.iterations, -1, parent.converged };
+			entry p{ "parent", (opt.scf ? "SCF of -dusk, DUSK " : w.get_origin() == e_origin::fchk ? "fchk, re-converged in DUSK " : "ORCA gbw, re-converged in DUSK ") + label, dusk_terms(parent, mol), parent.iterations, -1, parent.converged };
 			if (opt.eqc_cold)
 				p.cold_iterations = converge(mol, basis, ecp(mol), o, nullptr, nullptr).iterations;
 			out.rows.push_back(p);
@@ -631,7 +659,7 @@ namespace eqc
 		{
 			err_checkf(opt.eqc_frags.size() >= 2, "-eqc needs at least two -eqc_frag <atoms> <charge> <multiplicity>, or -eqc_wfn files", std::cout);
 			const WFN w = opt.scf ? WFN(*opt.scf) : WFN(opt.wfn);
-			err_checkf(opt.scf || w.get_origin() == e_origin::gbw, "-eqc with -eqc_frag starts from an ORCA .gbw or the SCF of -dusk <toml>; for other files use -eqc_wfn", std::cout);
+			err_checkf(opt.scf || w.get_origin() == e_origin::gbw || w.get_origin() == e_origin::fchk, "-eqc with -eqc_frag starts from an ORCA .gbw, a .fchk with a pure basis or the SCF of -dusk <toml>; for other files use -eqc_wfn", std::cout);
 			if (opt.scf) {
 				err_checkf(!w.get_method().empty(), "-eqc needs HF or a functional as the method of -dusk", std::cout);
 				opt.eqc_method = w.get_method();
@@ -673,16 +701,16 @@ namespace eqc
 			const int mult = w.get_is_unrestricted() ? static_cast<int>(std::lround(std::abs(n_a - n_b))) + 1 : 1;
 			mol.charge = charge;
 			mol.multiplicity = mult;
-			err_checkf(ecp == 0 || !opt.eqc_basis.empty(), "The gbw uses ECPs, whose parameters it does not store in a form DUSK reads; name the basis with -eqc_basis (e.g. -eqc_basis def2-svp)", std::cout);
+			err_checkf(ecp == 0 || !opt.eqc_basis.empty(), "The " + source(w) + " uses ECPs, whose parameters it does not store in a form DUSK reads; name the basis with -eqc_basis (e.g. -eqc_basis def2-svp)", std::cout);
 			const bite::Basis basis = opt.eqc_basis.empty() || opt.scf ? gbw_basis(w) : dusk::load_basis(mol, opt.eqc_basis);
 			if (!opt.eqc_basis.empty() && !opt.scf)
 			{
 				const std::string why = basis_mismatch(basis, gbw_basis(w));
-				err_checkf(why.empty(), "-eqc_basis " + opt.eqc_basis + " is not the basis of the gbw: " + why, std::cout);
+				err_checkf(why.empty(), "-eqc_basis " + opt.eqc_basis + " is not the basis of the " + source(w) + ": " + why, std::cout);
 			}
 			const dusk::Wavefunction gbw_mo = gbw_orbitals(w, basis);
 			std::cout << "EQC analysis, Mode 1: " << opt.wfn.filename().string() << ", charge " << charge << ", multiplicity " << mult
-				<< ", " << basis.nbf() << " basis functions (" << (opt.scf ? w.get_basis_set_name() : opt.eqc_basis.empty() ? "from the gbw" : opt.eqc_basis) << "), "
+				<< ", " << basis.nbf() << " basis functions (" << (opt.scf ? w.get_basis_set_name() : opt.eqc_basis.empty() ? "from the " + source(w) : opt.eqc_basis) << "), "
 				<< opt.eqc_frags.size() << " fragments, method " << opt.eqc_method << std::endl;
 			const mode1_out m = mode1(opt, w, mol, basis, gbw_mo);
 			rows = m.rows;
@@ -696,12 +724,12 @@ namespace eqc
 			if (have_orca) s << "E(ORCA) " << m.e_orca;
 			else if (opt.scf) s << "no ORCA run";
 			else s << "E(ORCA) n/a (no " << opt.wfn.stem().string() << ".out)";
-			s << ", E(DUSK) at the " << (opt.scf ? "given" : "gbw") << " orbitals " << m.e_seed << ", E(DUSK) converged " << e_dusk << " hartree\n        "
+			s << ", E(DUSK) at the " << (opt.scf ? "given" : source(w)) << " orbitals " << m.e_seed << ", E(DUSK) converged " << e_dusk << " hartree\n        "
 				<< std::scientific << std::setprecision(3);
 			if (have_orca) s << "E(DUSK) - E(ORCA) " << e_dusk - m.e_orca << ", ";
-			s << "E(DUSK, " << (opt.scf ? "given" : "gbw") << " orbitals) - E(DUSK) " << m.e_seed - e_dusk << ", nX(DUSK) - nX(" << (opt.scf ? "given" : "ORCA") << ") " << rows[0].t.nX - m.nx_orca
-				<< "\n        " << (opt.scf ? "given" : "gbw") << " max|C^T S C - 1| " << m.ortho << ", " << rows[0].iterations << " iterations to re-converge\n"
-				<< "Mode 1 (seeded): parent from the " << (opt.scf ? "SCF of -dusk" : "ORCA gbw") << " re-converged in DUSK, fragments converged in DUSK from the parent's density block; SCF iterations";
+			s << "E(DUSK, " << (opt.scf ? "given" : source(w)) << " orbitals) - E(DUSK) " << m.e_seed - e_dusk << ", nX(DUSK) - nX(" << (opt.scf ? "given" : w.get_origin() == e_origin::fchk ? "fchk" : "ORCA") << ") " << rows[0].t.nX - m.nx_orca
+				<< "\n        " << (opt.scf ? "given" : source(w)) << " max|C^T S C - 1| " << m.ortho << ", " << rows[0].iterations << " iterations to re-converge\n"
+				<< "Mode 1 (seeded): parent from the " << (opt.scf ? "SCF of -dusk" : w.get_origin() == e_origin::fchk ? "fchk" : "ORCA gbw") << " re-converged in DUSK, fragments converged in DUSK from the parent's density block; SCF iterations";
 			for (const entry &e : rows) s << " " << e.name << " " << e.iterations << (e.cold_iterations >= 0 ? " (cold " + std::to_string(e.cold_iterations) + ")" : "");
 			mode_line = s.str();
 		}

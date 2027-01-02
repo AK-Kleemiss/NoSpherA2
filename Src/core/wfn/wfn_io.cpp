@@ -2071,14 +2071,29 @@ bool WFN::read_fchk(const std::filesystem::path &filename, std::ostream &log, co
 	}
 	//-fchk writes the shells of a pure basis cartesian: their orbitals hold no x^2 + y^2 + z^2 and go back exactly
 	vec2 pure(2);
-	double lost = 0.0;
+	double lost = 0.0, lost_empty = 0.0;
+	vec2 to_pure(11); //cart_to_pure's matrix of an l, the scaling to the WFN's Cartesian functions in it
+	for (int s = 0; s < static_cast<int>(shell_types.size()); s++)
+	{
+		const int l = abs(shell_types[s]), n = constants::n_spher(l), nc = constants::n_cart(l);
+		if (shell_types[s] < 2 || !to_pure[l].empty())
+			continue;
+		const vec norms = cart_norm(l);
+		for (int c = 0; c < nc; c++)
+		{
+			vec one(nc, 0.0);
+			one[c] = norms[c];
+			const vec p = cart_to_pure(l, one);
+			to_pure[l].insert(to_pure[l].end(), p.begin(), p.begin() + n);
+		}
+	}
 	for (int i = 0; i < 2 && cartesian_shells > 0; i++)
 	{
 		pure[i].resize(MOocc[i].size() * spherical_nbf, 0.0);
+#pragma omp parallel for reduction(max : lost, lost_empty)
 		for (int j = 0; j < static_cast<int>(MOocc[i].size()); j++)
 		{
-			if (MOocc[i][j] == 0.0)
-				continue;
+			double& loss = MOocc[i][j] == 0.0 ? lost_empty : lost;
 			const double* from = coef[i].data() + static_cast<size_t>(j) * nbas;
 			double* to = pure[i].data() + static_cast<size_t>(j) * spherical_nbf;
 			for (size_t s = 0; s < shell_types.size(); s++)
@@ -2090,12 +2105,16 @@ bool WFN::read_fchk(const std::filesystem::path &filename, std::ostream &log, co
 					from += n;
 					continue;
 				}
-				vec cart = cart_norm(l);
+				vec cart = cart_norm(l), p(n, 0.0);
 				for (int c = 0; c < static_cast<int>(cart.size()); c++)
-					cart[c] *= from[l == 3 ? gaussian_f_order[c] : c];
-				const vec p = cart_to_pure(l, cart);
+				{
+					const double v = from[l == 3 ? gaussian_f_order[c] : c];
+					cart[c] *= v;
+					for (int m = 0; m < n; m++)
+						p[m] += v * to_pure[l][c * n + m];
+				}
 				for (int c = 0; c < static_cast<int>(cart.size()); c++)
-					lost = std::max(lost, std::abs(cart[c] - std::inner_product(p.begin(), p.end(), constants::sph2cart(l) + c * n, 0.0)));
+					loss = std::max(loss, std::abs(cart[c] - std::inner_product(p.begin(), p.end(), constants::sph2cart(l) + c * n, 0.0)));
 				for (int m = 0; m < n; m++)
 					*to++ = orca_pure_sign_flips((m + 1) / 2) ? -p[m] : p[m];
 				from += cart.size();
@@ -2151,7 +2170,7 @@ bool WFN::read_fchk(const std::filesystem::path &filename, std::ostream &log, co
 			o += constants::n_spher(abs(shell_types[s]));
 			atom_shells[shell2atom[s] - 1].push_back(s);
 		}
-		ivec perm(spherical_nbf, -1);
+		ivec perm(spherical_nbf, -1), sph_row(spherical_nbf, -1);
 		for (int a = 0, internal = 0; a < ncen; a++)
 			for (int l = 0; l <= 10; l++)
 				for (const int s : atom_shells[a])
@@ -2160,10 +2179,23 @@ bool WFN::read_fchk(const std::filesystem::path &filename, std::ostream &log, co
 						continue;
 					//p shells are x, y, z in an fchk, libcint (PYPZPX) wants y, z, x
 					for (int idx = 0; idx <= 2 * l; idx++)
-						perm[file_off[s] + idx] = internal + static_cast<int>(l == 1 ? std::array<int, 3>{2, 0, 1}[idx] : constants::orca_2_pySCF(l, idx).value());
+					{
+						const int m = static_cast<int>(l == 1 ? std::array<int, 3>{2, 0, 1}[idx] : constants::orca_2_pySCF(l, idx).value());
+						perm[file_off[s] + idx] = internal + m;
+						sph_row[file_off[s] + idx] = file_off[s] + m;
+					}
 					internal += 2 * l + 1;
 				}
-		for (int i = 0; i < 2 && MOocc[i].size() > 0; i++)
+		//read_gbw's layout (file shell order, libcint m order, a block of rows per spin) for the IAOs and -pio_cube; the
+		//empty orbitals of a file that is pure only in its occupied ones have no place there
+		const int spins = MOocc[1].empty() ? 1 : 2;
+		if (lost_empty <= 1E-5)
+			MO_sph = dMatrix2(spins * spherical_nbf, std::max(MOocc[0].size(), MOocc[1].size()));
+		for (int i = 0; i < spins && lost_empty <= 1E-5; i++)
+			for (int j = 0; j < static_cast<int>(MOocc[i].size()); j++)
+				for (int k = 0; k < spherical_nbf; k++)
+					MO_sph(i * spherical_nbf + sph_row[k], j) = pure_coef[i][j * spherical_nbf + k];
+		for (int i = 0; i < spins; i++)
 		{
 			const int nmo = static_cast<int>(MOocc[i].size());
 			dMatrix2 C(nmo, spherical_nbf);
