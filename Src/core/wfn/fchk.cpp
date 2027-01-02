@@ -1560,6 +1560,9 @@ bool free_fchk(std::ostream &file, const std::filesystem::path &fchk_name, const
 										fchk << "\n";
 						}
 				double energy = 0;
+				vec2 mo_energy(2); //alpha, beta
+				for (int m = 0; m < wave.get_nmo(); m++)
+						mo_energy[wave.get_MO_op(m) != 0].push_back(wave.get_MO_energy(m));
 				for (int m = 0; m < wave.get_nmo(); m++)
 						if (wave.get_MO_occ(m) > 0)
 								energy += wave.get_MO_energy(m);
@@ -1571,8 +1574,8 @@ bool free_fchk(std::ostream &file, const std::filesystem::path &fchk_name, const
 				runs = 0;
 				for (int m = 0; m < nao; m++)
 				{
-						if (m < wave.get_nmo())
-								fchk << uppercase << scientific << setw(16) << setprecision(8) << wave.get_MO_energy(m);
+						if (m < static_cast<int>(mo_energy[0].size()))
+								fchk << uppercase << scientific << setw(16) << setprecision(8) << mo_energy[0][m];
 						else
 								fchk << uppercase << scientific << setw(16) << setprecision(8) << wave.get_MO_energy(alpha_els - 1) + m;
 						runs++;
@@ -1586,8 +1589,8 @@ bool free_fchk(std::ostream &file, const std::filesystem::path &fchk_name, const
 						runs = 0;
 						for (int m = 0; m < nao; m++)
 						{
-								if (m + nao < wave.get_nmo())
-										fchk << uppercase << scientific << setw(16) << setprecision(8) << wave.get_MO_energy(m + nao);
+								if (m < static_cast<int>(mo_energy[1].size()))
+										fchk << uppercase << scientific << setw(16) << setprecision(8) << mo_energy[1][m];
 								else
 										fchk << uppercase << scientific << setw(16) << setprecision(8) << wave.get_MO_energy(wave.get_nmo() - 1) + m;
 								runs++;
