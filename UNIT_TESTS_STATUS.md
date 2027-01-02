@@ -1,5 +1,7 @@
 # Unit Test Status
 
+**2027-01-02 (overlap matrices and -mem):** `Delocalization.OverlapsDependOnMemNotOnTheThreads` is new: the AOM block of a fixed `-mem` appears or is left out for 1 thread as for many, and its numbers agree. It fails without the change. No golden moved.
+
 **2027-01-02 (beta energies of -fchk):** `FormatConsistencyTests.FchkKeepsTheEnergiesOfBothSpins` is new: the orbital energies of NH3Li come back from the .fchk spin by spin. It fails without the fix. No golden moved.
 
 **2027-01-01 (ligand rings under silicon):** `RingTests.LigandRingsUnderSilicon` is new: the C5 ring under an eta4 or eta5 Si, P, Ge or As atom is listed, rings that hold silicon and the faces of an Si6 cage stay as they were. It fails without the change. By hand, PBE0/def2-SVP: CpSi+ and CpGe+ gain their C5 ring, silicocene, germanocene and PCp2+ had theirs already.

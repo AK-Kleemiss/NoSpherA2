@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "core/analysis/b2c.h"
+#include "core/analysis/bondwise_analysis.h"
 #include "core/wfn/wfn_class.h"
 #include "core/wfn/atoms.h"
 #include "core/base/constants.h"
@@ -223,6 +224,45 @@ namespace
 		}
 		EXPECT_NEAR(counted, total, tol);
 	}
+}
+
+//The limit for the overlap matrices is half of -mem and counts no threads, so a molecule has the same tables on any number
+//of them; the matrices themselves agree to rounding
+TEST(Delocalization, OverlapsDependOnMemNotOnTheThreads)
+{
+	const std::filesystem::path wfn = nos_test_repo_root() / "tests" / "cytidine_tonto" / "OH.wfn";
+	if (!std::filesystem::exists(wfn)) GTEST_SKIP() << "fixture missing: " << wfn.string();
+	WFN wavy(wfn);
+	const int threads = omp_get_max_threads();
+	std::vector<basin_integration> in;
+	for (const int n : { 1, 7 }) {
+		omp_set_num_threads(n);
+		in.push_back(integrate_qtaim(wavy, 0.25, 3.0, 3));
+	}
+	omp_set_num_threads(threads);
+	ASSERT_EQ(in[0].ovl.S.size(), in[1].ovl.S.size());
+	double off = 0.0;
+	for (size_t b = 0; b < in[0].ovl.S.size(); b++)
+		for (size_t t = 0; t < in[0].ovl.triangle(); t++) off = std::max(off, std::abs(in[0].ovl.S[b][t] - in[1].ovl.S[b][t]));
+	for (size_t t = 0; t < in[0].ovl.triangle(); t++) off = std::max(off, std::abs(in[0].ovl.outside[t] - in[1].ovl.outside[t]));
+	EXPECT_LT(off, 1e-12);
+	options opt;
+	opt.properties.radius = 3.0;
+	opt.properties.resolution = 0.25;
+	opt.qtaim_only = true;
+	opt.mem_given = true;
+	//15 numbers for each of the two basins are 240 bytes: half of 600 bytes holds them, on 7 threads as well, half of 400 does not
+	for (const double bytes : { 600.0, 400.0 })
+		for (const int n : { 1, 7 }) {
+			omp_set_num_threads(n);
+			opt.mem = bytes / 1048576.0;
+			testing::internal::CaptureStdout();
+			ELI_analysis(wavy, opt);
+			const std::string out = testing::internal::GetCapturedStdout();
+			EXPECT_EQ(out.find("Delocalization indices (5 occupied orbitals)") != std::string::npos, bytes == 600.0) << n << " threads\n" << out;
+			EXPECT_EQ(out.find("(half of -mem)") != std::string::npos, bytes == 400.0) << n << " threads";
+		}
+	omp_set_num_threads(threads);
 }
 
 //OH-: five doubly occupied orbitals, two exactly degenerate, the smallest bonded case in tests/ and the

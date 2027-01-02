@@ -901,6 +901,7 @@ void ELI_analysis(const WFN &wavy, options &opt) {
 	std::vector<basin_point> eli_points;
 	vec eli_pop;
 	bool contrib_orbitals = false;
+	const size_t aom_limit = opt.overlap_bytes();
 	auto report = [&](const char *title, const std::pair<cubei, std::vector<d4>> &res, svec &lab, const bool eli, const bool stream) {
 		//The voxel sum needs the basin cube; streaming has none
 		if (!stream) {
@@ -910,14 +911,14 @@ void ELI_analysis(const WFN &wavy, options &opt) {
 		}
 		vec vol;
 		double outside = 0.0;
-		//The overlap matrices cost one triangle per basin per thread; past the limit the delocalization indices are dropped, not the run
+		//The overlap matrices cost one triangle per basin; past the limit the delocalization indices are dropped, not the run
 		basin_overlaps ovl;
 		const bool orbitals = !eli && !fld && l_w.get_nmo() > 0;
-		const size_t aom_bytes = orbitals ? (size_t)l_w.get_nmo() * (l_w.get_nmo() + 1) / 2 * res.second.size() * omp_get_max_threads() * sizeof(double) : 0;
-		const bool want_aom = orbitals && aom_bytes < (size_t)512 * 1024 * 1024;
+		const size_t aom_bytes = orbitals ? (size_t)l_w.get_nmo() * (l_w.get_nmo() + 1) / 2 * res.second.size() * sizeof(double) : 0;
+		const bool want_aom = orbitals && aom_bytes < aom_limit;
 		if (orbitals && !want_aom)
 			std::cout << "  Delocalization indices skipped: " << l_w.get_nmo() << " orbitals over " << res.second.size()
-				<< " basins on " << omp_get_max_threads() << " threads would need " << aom_bytes / (1024 * 1024) << " MB of overlap matrices.\n";
+				<< " basins would need " << aom_bytes / (1024 * 1024) << " MB of overlap matrices, the limit is " << aom_limit / (1024 * 1024) << " MB (half of -mem).\n";
 		const bool mapped = eli && stream && !eli_core_map.empty();
 		//-eli_basin_cube labels its voxels with the integrator's own climb, after the integration has filled the memo
 		const std::function<void(const std::function<int(const d3 &)> &)> probe = [&](const std::function<int(const d3 &)> &classify) {
@@ -1059,9 +1060,9 @@ void ELI_analysis(const WFN &wavy, options &opt) {
 		bool closed = true;
 		for (int m = 0; m < wavy.get_nmo(); m++)
 			if (wavy.get_MO_occ(m) != 0.0 && std::abs(wavy.get_MO_occ(m) - 2.0) > 1e-6) closed = false;
-		const size_t bytes = (size_t)l_w.get_nmo() * (l_w.get_nmo() + 1) / 2 * eli_results.second.size() * omp_get_max_threads() * sizeof(double);
+		const size_t bytes = (size_t)l_w.get_nmo() * (l_w.get_nmo() + 1) / 2 * eli_results.second.size() * sizeof(double);
 		if (wavy.get_is_unrestricted() || !closed) orbital_skip = "needs a closed-shell wavefunction (every occupation 0 or 2)";
-		else if (bytes > (size_t)512 * 1024 * 1024) orbital_skip = "the overlap matrices would need " + std::to_string(bytes / (1024 * 1024)) + " MB";
+		else if (bytes >= aom_limit) orbital_skip = "the overlap matrices would need " + std::to_string(bytes / (1024 * 1024)) + " MB, the limit is " + std::to_string(aom_limit / (1024 * 1024)) + " MB (half of -mem)";
 		contrib_orbitals = orbital_skip.empty();
 	}
 	if (!opt.eli_only) report("QTAIM Analysis", qtaim_results, labels, false, stream_qtaim);
