@@ -139,6 +139,18 @@ namespace {
 		return q;
 	}
 
+	//number of the molecule of every atom, by bonds: the lowest atom in it
+	ivec molecules(const std::vector<bite::Atom>& at)
+	{
+		ivec m(at.size());
+		std::iota(m.begin(), m.end(), 0);
+		for (int a = 0; a < static_cast<int>(at.size()); a++)
+			for (int b = 0; b < a; b++)
+				if (m[a] != m[b] && dist2(at[a].position, at[b].position) < std::pow(constants::ang2bohr(constants::covalent_radii[at[a].Z] + constants::covalent_radii[at[b].Z] + 0.25), 2))
+					std::replace(m.begin(), m.end(), std::max(m[a], m[b]), int(std::min(m[a], m[b])));
+		return m;
+	}
+
 	std::vector<atom_density> split_atoms(const std::vector<atom>& atoms, const vec& c, const int n)
 	{
 		const aux_density_table t(atoms);
@@ -185,8 +197,20 @@ namespace {
 		double n = -Q;
 		for (int a = 0; a < na; a++) n += w[a] * (at[a].Z - SP.wavy.get_atom_ECP_electrons(a));
 		SALTED_Utils::population_charge_correction(SP.wavy.get_atoms(), c, n, &scope);
+		//a prediction shares the electrons between ions (0.8 for NH4+): each molecule takes the nearest whole charge where these add up to Q, the change evenly in
+		//the s functions of 0.4 that carry the induced dipoles too
+		std::vector<atom_density> d = split_atoms(SP.wavy.get_atoms(), c, na);
+		const ivec mol = molecules(at);
+		vec q(na, 0.0), size(na, 0.0);
+		double sum = -Q;
+		for (int a = 0; a < na; a++)
+			if (w[a] != 0.0) q[mol[a]] += charge_and_dipole(d[a])[0], size[mol[a]] += 1.0;
+		for (int a = 0; a < na; a++)
+			if (w[a] != 0.0) sum += w[a] * std::round(q[mol[a]]) / size[mol[a]];
+		for (int a = 0; a < na && std::abs(sum) < 1e-6; a++)
+			if (w[a] != 0.0) d[a].shells.push_back({ 0, {}, { 0.4 }, { 1.0 } }), d[a].c.push_back((q[mol[a]] - std::round(q[mol[a]])) / size[mol[a]] * std::sqrt(constants::FOUR_PI) * std::pow(0.4 / constants::PI, 1.5));
 		log << "  prediction of " << na << " atoms in a cluster of " << SP.wavy.get_ncen() << "\n";
-		return split_atoms(SP.wavy.get_atoms(), c, na);
+		return d;
 	}
 
 	//The file an earlier cycle wrote, beside the input or in the cwd, where Olex2 keeps what it takes out of Wfn_job
@@ -281,7 +305,7 @@ namespace {
 		}
 		vec2 moments(const vec& c) const;
 		vec completed(const vec& c) const;
-		void polarise(std::vector<atom_density>& d, const vec& response, const std::vector<image_atom>& around, const std::vector<bite::Atom>& at, std::ostream& log) const;
+		void polarise(std::vector<atom_density>& d, const vec& missing, const std::vector<image_atom>& around, const std::vector<bite::Atom>& at, std::ostream& log) const;
 		void add_distant(const vec2& q);
 		double nuclear_energy(const std::vector<bite::Shell>& s, const vec& c) const;
 		void build(const vec& c);
@@ -332,9 +356,9 @@ namespace {
 	}
 
 	//Dipoles that the field of the other molecules induces on the atoms, from D4 polarisabilities (the charge- and coordination-scaled C6 in the
-	//London formula, excitation energy 0.58 Hartree) coupled among themselves through the crystal, Thole's exponential damping (0.39). The share response of them goes on top of the
-	//prediction, which holds the rest of the response, as a p shell with exponent 0.4
-	void crystal_field::polarise(std::vector<atom_density>& d, const vec& response, const std::vector<image_atom>& around, const std::vector<bite::Atom>& at, std::ostream& log) const
+	//London formula, excitation energy 0.58 Hartree) coupled among themselves through the crystal, Thole's exponential damping (0.39). They go on top of the
+	//prediction as a p shell with exponent 0.4
+	void crystal_field::polarise(std::vector<atom_density>& d, const vec& missing, const std::vector<image_atom>& around, const std::vector<bite::Atom>& at, std::ostream& log) const
 	{
 		dusk::Molecule mol;
 		mol.atoms = at;
@@ -342,12 +366,8 @@ namespace {
 		const int n = 3 * na;
 		vec alpha(na), A(static_cast<size_t>(n) * n, 0.0), mu(n, 0.0);
 		std::vector<std::array<double, 4>> q(na);
-		ivec molecule(na);
-		for (int a = 0; a < na; a++) alpha[a] = std::sqrt(4.0 * c6[a * na + a] / (3.0 * 0.58)), q[a] = charge_and_dipole(d[a]), molecule[a] = a;
-		for (int a = 0; a < na; a++)
-			for (int b = 0; b < a; b++)
-				if (molecule[a] != molecule[b] && dist2(x[a], x[b]) < std::pow(constants::ang2bohr(constants::covalent_radii[at[a].Z] + constants::covalent_radii[at[b].Z] + 0.25), 2))
-					std::replace(molecule.begin(), molecule.end(), molecule[a], int(molecule[b]));
+		const ivec molecule = molecules(at);
+		for (int a = 0; a < na; a++) alpha[a] = std::sqrt(4.0 * c6[a * na + a] / (3.0 * 0.58)), q[a] = charge_and_dipole(d[a]);
 		//field at a of the charge and dipole of b at y, turned by T, and the coupling of the induced dipoles
 		const auto pair = [&](const int a, const int b, const d3& y, const vec2& T, const double w, const bool permanent) {
 			const d3 r{ x[a][0] - y[0], x[a][1] - y[1], x[a][2] - y[2] };
@@ -376,7 +396,7 @@ namespace {
 							const double P = constants::FOUR_PI / 3.0 * per_volume * site[b] * R[s][i][k];
 							mu[3 * a + i] += P * (q[b][0] * (x[b][k] - c0[k]) + q[b][1 + k]), A[(3 * a + i) * n + 3 * b + k] -= P;
 						}
-				const double p = response[a] != 0.0 ? alpha[a] : 0.0;
+				const double p = missing[a] != 0.0 ? alpha[a] : 0.0;
 				for (int b = 0; b < n; b++) A[(3 * a + i) * n + b] *= p;
 				A[(3 * a + i) * n + 3 * a + i] += 1.0, mu[3 * a + i] *= p;
 			}
@@ -384,9 +404,9 @@ namespace {
 		solve_linear_system(A, n, mu);
 		d3 sum{ 0, 0, 0 };
 		for (int a = 0; a < na; a++) {
-			if (response[a] == 0.0) continue;
+			if (missing[a] == 0.0) continue;
 			d[a].shells.push_back({ 1, {}, { 0.4 }, { 2.0 * std::pow(0.4, 2.5) / std::tgamma(2.5) / std::sqrt(constants::FOUR_PI / 3.0) } });
-			for (int i = 0; i < 3; i++) d[a].c.push_back(-response[a] * mu[3 * a + (i + 1) % 3]), sum[i] += response[a] * mu[3 * a + i];
+			for (int i = 0; i < 3; i++) d[a].c.push_back(-mu[3 * a + (i + 1) % 3]), sum[i] += mu[3 * a + i];
 		}
 		log << "  induced dipole of " << std::sqrt(dist2(sum, d3{ 0, 0, 0 })) << " a.u. added to the prediction\n";
 	}
@@ -520,11 +540,13 @@ namespace {
 			else if (!known) {
 				const std::vector<image_atom> around = crystal_atoms(kept, R, ops, M, Mi, at, w, c0, na, radius, constants::ang2bohr(task.cutoff));
 				const std::vector<atom_density> f = predict(task, at, around, missing, Q, log);
-				for (int a = 0; a < na; a++) {
+				for (int a = 0; a < na; a++)
 					if (missing[a] != 0.0) d[a] = f[a];
-					missing[a] = missing[a] != 0.0 ? task.response : 0.0;
+				const double t_predict = lap();
+				if (task.response) {
+					polarise(d, missing, around, at, log);
+					log << "  induced dipoles in " << std::fixed << std::setprecision(3) << lap() - t_predict << " s" << std::defaultfloat << "\n";
 				}
-				if (task.response != 0.0) polarise(d, missing, around, at, log);
 			}
 			for (int a = 0; a < na; a++) {
 				Z_aux.push_back(d[a].Z), own_start[a + 1] = own_start[a] + static_cast<int>(d[a].shells.size());

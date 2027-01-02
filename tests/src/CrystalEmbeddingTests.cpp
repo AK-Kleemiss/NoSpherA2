@@ -105,7 +105,7 @@ TEST(CrystalEmbeddingTests, SaltedNeighbours)
 {
 	const std::filesystem::path root = nos_test_repo_root() / "tests" / "SALTED";
 	std::filesystem::copy_file(root / "test_cysteine.xyz", dir() / "cys.xyz", std::filesystem::copy_options::overwrite_existing);
-	const std::string c = "embedding_radius = 4\nembedding_response = 0\nembedding_cif = \"" + (root / "test_cysteine.cif").generic_string() + "\"\n";
+	const std::string c = "embedding_radius = 4\nembedding_cif = \"" + (root / "test_cysteine.cif").generic_string() + "\"\n";
 	const double iso = energy("", "cys.xyz", "sto-3g"), salted = energy("embedding = \"salted\"\n" + c + "embedding_model = \"" + (root / "Model").generic_string() + "\"\n", "cys.xyz", "sto-3g"), self = energy("embedding = \"self\"\n" + c, "cys.xyz", "sto-3g");
 	EXPECT_NEAR(salted - iso, 2.0 * (self - iso), 0.3 * (iso - salted));
 }
@@ -152,7 +152,7 @@ TEST(CrystalEmbeddingTests, InducedDipolesShortenTheCycles)
 	write("m.cif", cif(4.6, 90.0, "'x,y,z'"));
 	std::filesystem::remove(dir() / "m.owf.tshb");
 	const std::string k = crystal("salted") + "embedding_model = \"" + (nos_test_repo_root() / "tests" / "SALTED" / "Model").generic_string() + "\"\n";
-	const double bare = energy(k + "embedding_response = 0\n"), induced = energy(k);
+	const double bare = energy(k), induced = energy(k + "embedding_response = true\n");
 	double last = 0.0;
 	for (int i = 0; i < 5; i++) last = energy(k + "embedding_cycle = true\n");
 	EXPECT_LT(std::abs(induced - last), 0.7 * std::abs(bare - last));

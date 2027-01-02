@@ -356,9 +356,12 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 		};
 		emb.cif = file("embedding_cif");
 		emb.source = emb.kind == "self" ? std::filesystem::path(df.empty() ? "def2-universal-jkfit" : df) : file(emb.kind == "charges" ? "embedding_charges" : "embedding_model");
-		const std::string cycle = to_lower(take("scf.embedding_cycle", "false"));
-		err_checkf(cycle == "true" || cycle == "false", "-occ: embedding_cycle must be true or false", log);
-		emb.cycle = cycle == "true";
+		const auto flag = [&](const std::string& key) {
+			const std::string v = to_lower(take("scf." + key, "false"));
+			err_checkf(v == "true" || v == "false", "-occ: " + key + " must be true or false", log);
+			return v == "true";
+		};
+		emb.cycle = flag("embedding_cycle"), emb.response = flag("embedding_response");
 		emb.density = std::filesystem::path(toml).replace_extension("").string() + ".owf.tshb";
 		std::istringstream others(take("scf.embedding_partners", ""));
 		for (std::string p; std::getline(others, p, ',');) {
@@ -368,7 +371,6 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 		emb.radius = real("embedding_radius", take("scf.embedding_radius", "5"));
 		emb.cutoff = real("embedding_cutoff", take("scf.embedding_cutoff", "20"));
 		emb.repulsion = real("embedding_repulsion", take("scf.embedding_repulsion", "3"));
-		emb.response = real("embedding_response", take("scf.embedding_response", "0.7"));
 	}
 	err_checkf(!embedded || emb.kind == "salted" || emb.kind == "self" || emb.kind == "charges", "-occ: embedding must be none, salted, self or charges", log);
 	err_checkf(!embedded || (task == "energy" && !corr && !ci && !td && solvent.empty()), "-occ: embedding is for the energy and density of an SCF without a solvent", log);
