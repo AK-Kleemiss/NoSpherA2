@@ -317,6 +317,31 @@ namespace NoSpherA2UnitTests
 		std::filesystem::remove(tmp);
 	}
 
+	//an open shell with d functions has fewer orbitals of a spin than the fchk has Cartesian functions: each spin keeps its
+	//own orbital energies, in the order of the gbw and ahead of the zero orbitals that fill the file up
+	TEST(FormatConsistencyTests, FchkKeepsTheEnergiesOfBothSpins)
+	{
+		const auto tmp = std::filesystem::temp_directory_path() / "nosphera2_fchk_spins.fchk";
+		std::ostringstream log;
+		WFN a(nos_test_repo_root() / "tests" / "RGBI_groups" / "nh3li.gbw", false);
+		a.assign_charge(a.calculate_charge());
+		ASSERT_TRUE(a.guess_multiplicity(log));
+		ASSERT_TRUE(free_fchk(log, tmp, "", a, false, true));
+		const WFN b(tmp, false);
+		std::filesystem::remove(tmp);
+		for (int s = 0; s < 2; s++)
+		{
+			vec ea, eb;
+			for (int i = 0; i < a.get_nmo(); i++)
+				if (a.get_MO_op(i) == s) ea.push_back(a.get_MO_energy(i));
+			for (int i = 0; i < b.get_nmo(); i++)
+				if (b.get_MO_op(i) == s) eb.push_back(b.get_MO_energy(i));
+			ASSERT_FALSE(ea.empty()) << s;
+			ASSERT_GE(eb.size(), ea.size()) << s;
+			for (size_t i = 0; i < ea.size(); i++) EXPECT_NEAR(ea[i], eb[i], 1e-7) << "spin " << s << ", orbital " << i;
+		}
+	}
+
 	//HgI2 with def2 ECPs: the fchk holds the molecule's charge, not the 116 core electrons, and Gaussian's ECP-RNFroz, so it
 	//reads back as the same ECP wavefunction; a file with the cores in the charge, as written before, is warned about
 	TEST(FormatConsistencyTests, FchkKeepsTheEcp)
