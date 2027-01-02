@@ -319,7 +319,6 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 	const int cosx_grid = integer("scf.cosx_grid", task == "energy" ? "1" : "2");
 	err_checkf(use_d3 || disp == "none" || disp == "d4", "-occ: dispersion must be none, d3bj, d3zero or d4", log);
 	err_checkf(disp == "none" || !((corr && !dh) || ci || td), "-occ: dispersion is a correction to an SCF energy (HF, a functional or a double hybrid); method = \"" + method + "\" takes none", log);
-	err_checkf(disp != "d4" || task == "energy", "-occ: task = \"" + task + "\" needs the dispersion gradient, which D4 has not in DUSK; use dispersion = \"d3bj\" or \"d3zero\"", log);
 	std::string bare = m;
 	bare.erase(std::remove_if(bare.begin(), bare.end(), [](const char c) { return c == '-' || c == '_'; }), bare.end());
 	//as dusk_cli: revDSD-PBEP86-D4 carries its D4 in the method, and dftd4's dsdpbep86 set may be another parametrisation
@@ -470,10 +469,14 @@ WFN wavefunction_from_toml(const std::filesystem::path& toml, const double memor
 			in.options.convergence = dusk::Convergence::tight();
 			if (fd_known && task != "scan" && (freq || search.path.frequencies)) fd_convergence(in.options.convergence);
 		}
-		//D3 is added to the energy and gradient the optimiser and the Hessian see
+		//the dispersion is added to the energy and gradient the optimiser and the Hessian see
 		dusk::EnergyGradientFunction add;
 		if (use_d3) add = [&](const dusk::Molecule& g) {
 			const dusk::D3Result d = dusk::d3_dispersion(g, d3p, true);
+			return dusk::EnergyGradient{ d.energy, d.gradient };
+		};
+		else if (disp == "d4") add = [&](const dusk::Molecule& g) {
+			const dusk::D4Result d = dusk::d4_dispersion(g, d4p, charge, true);
 			return dusk::EnergyGradient{ d.energy, d.gradient };
 		};
 		const auto scf_at = [](dusk::Input g) {

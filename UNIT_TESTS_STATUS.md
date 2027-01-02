@@ -1,5 +1,7 @@
 # Unit Test Status
 
+**2027-01-02 (DUSK with the speed-ups for large molecules):** `OccTaskTests.DispersionEntersTheOptimisationAndTheHessian` replaces the D3 test and covers D4. `atol` of `EqcEthane` and `EqcWaterFAndGShells` 2e-8: nX after re-convergence minus nX of the gbw depends on the path of the SCF. No golden moved.
+
 **2027-01-02 (pictures from an .fchk):** `PioTests.FchkKeepsTheOrbitalsOfThePictures` and `BondEnergyStartsFromAnFchk` are new: the orbitals, PIOs and energy decomposition of an .fchk written by `-fchk` are those of its .gbw. `CobiTests.FallsBackToNaos` expects IAOs and energies from the CH3 .fchk, which had NAOs and none. `OpenShellEnergiesSurviveTheFchk` compares the energies of both spins and an ICOHP of NH3Li; it also fails without the beta energies of the patch below. No golden moved.
 
 **2027-01-02 (overlap matrices and -mem):** `Delocalization.OverlapsDependOnMemNotOnTheThreads` is new: the AOM block of a fixed `-mem` appears or is left out for 1 thread as for many, and its numbers agree. It fails without the change. No golden moved.

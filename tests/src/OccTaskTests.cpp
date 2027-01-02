@@ -298,19 +298,21 @@ TEST(OccTaskTests, DispersionIsLoggedAndLeavesTheScf)
 	std::filesystem::remove_all(tmp_dir());
 }
 
-//With D3 the optimiser descends E(SCF) + E(D3): the energy it reports is the SCF energy of the final geometry plus its D3 energy,
-//and the analytic Hessian plus D3's difference Hessian gives the frequencies central differences of the full gradient give
-TEST(OccTaskTests, D3EntersTheOptimisationAndTheHessian)
+//With D3 or D4 the optimiser descends E(SCF) + E(dispersion): the energy it reports is the SCF energy of the final geometry plus its dispersion
+//energy, and the analytic Hessian plus the dispersion's difference Hessian gives the frequencies central differences of the full gradient give
+TEST(OccTaskTests, DispersionEntersTheOptimisationAndTheHessian)
 {
-	const run a = occ(toml("d3opt", "hf", "sto-3g", "task = \"opt+freq\"\nopt_convergence = \"tight\"\ndispersion = \"d3bj\"\nfreq_method = \"analytic\"\n"));
-	const double e_opt = number_after(a.log, "energy and gradient evaluations, E = ");
-	EXPECT_NEAR(e_opt, a.wfn.get_total_energy() + number_after(a.log, "E(dispersion D3BJ) = "), 1e-8) << a.log;
-	const vec fa = frequencies(a.log);
-	ASSERT_EQ(fa.size(), 3u) << a.log;
-	const run d = occ(toml("d3fd", "hf", "sto-3g", "task = \"freq\"\ndispersion = \"d3bj\"\nfreq_method = \"fd\"\n", tmp_dir() / "d3opt.opt.xyz"));
-	const vec fd = frequencies(d.log);
-	ASSERT_EQ(fd.size(), 3u) << d.log;
-	for (int k = 0; k < 3; k++) EXPECT_NEAR(fd[k], fa[k], 1.0) << k;
+	for (const auto& [key, name] : { std::pair<std::string, std::string>{ "d3bj", "D3BJ" }, { "d4", "D4" } }) {
+		const run a = occ(toml(key + "opt", "hf", "sto-3g", "task = \"opt+freq\"\nopt_convergence = \"tight\"\ndispersion = \"" + key + "\"\nfreq_method = \"analytic\"\n"));
+		const double e_opt = number_after(a.log, "energy and gradient evaluations, E = ");
+		EXPECT_NEAR(e_opt, a.wfn.get_total_energy() + number_after(a.log, "E(dispersion " + name + ") = "), 1e-8) << a.log;
+		const vec fa = frequencies(a.log);
+		ASSERT_EQ(fa.size(), 3u) << a.log;
+		const run d = occ(toml(key + "fd", "hf", "sto-3g", "task = \"freq\"\ndispersion = \"" + key + "\"\nfreq_method = \"fd\"\n", tmp_dir() / (key + "opt.opt.xyz")));
+		const vec fd = frequencies(d.log);
+		ASSERT_EQ(fd.size(), 3u) << d.log;
+		for (int k = 0; k < 3; k++) EXPECT_NEAR(fd[k], fa[k], 1.0) << key << " " << k;
+	}
 	std::filesystem::remove_all(tmp_dir());
 }
 
@@ -671,7 +673,6 @@ TEST(OccTaskDeathTest, RefusedCombinations)
 	refused(toml("bad_solvent", "hf", "sto-3g", "solvent = \"lava\"\n"), "unknown solvent 'lava'");
 	refused(toml("bad_disp", "hf", "sto-3g", "dispersion = \"d2\"\n"), "dispersion must be none, d3bj, d3zero or d4");
 	refused(toml("mp2_disp", "mp2", "sto-3g", "dispersion = \"d3bj\"\n"), "takes none");
-	refused(toml("d4_opt", "hf", "sto-3g", "task = \"opt\"\ndispersion = \"d4\"\n"), "which D4 has not in DUSK");
 	refused(toml("dsd_own_d4", "revdsd-pbep86-d4", "sto-3g", "dispersion = \"d3bj\"\n"), "includes its D4 dispersion already");
 	refused(toml("dsd_d4", "dsd-pbep86", "sto-3g", "dispersion = \"d4\"\n"), "another DSD-PBEP86 parametrisation");
 	refused(toml("model_only", "hf", "sto-3g", "solvent_model = \"cpcm\"\n"), "solvent_model needs a solvent");
