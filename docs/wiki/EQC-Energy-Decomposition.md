@@ -89,7 +89,7 @@ the parent energies of DUSK and ORCA already differ by 2e-4 hartree (their DFT g
 **Mode 1** (`-eqc <gbw> -eqc_frag <atoms> <charge> <mult> ...`). Every term
 comes from one program, DUSK, at one level of theory:
 
-1. the ORCA gbw is read and DUSK re-converges the parent from its orbitals
+1. the ORCA gbw, or an `.fchk` with a pure basis such as `-dusk` writes, is read and DUSK re-converges the parent from its orbitals
    (the log prints E(DUSK) at the gbw orbitals, the iterations needed and, if
    `<stem>.out` sits beside the gbw, E(ORCA) for comparison);
 2. each fragment, with the charge and multiplicity you give, is converged

@@ -145,6 +145,13 @@ CobiResult cobi_matrices(const WFN &wavy, const CobiBasis basis)
 		}
 		r.P.push_back(mm(Cn, C, false, true));
 		if (!energies) continue;
+		//-fchk fills a file up to its Cartesian functions with orbitals of zeros
+		const auto filler = [&](const int k) {
+			for (int m = 0; m < nf; m++)
+				if (C(m, k) != 0.0) return false;
+			return occ[k] == 0.0;
+		};
+		while (!e.empty() && filler(static_cast<int>(e.size()) - 1)) e.pop_back(), occ.pop_back();
 		r.C.push_back(C);
 		r.energy.push_back(e);
 		r.occ.push_back(occ);

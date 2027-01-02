@@ -78,8 +78,8 @@ dMatrix2 pure_mo_coefficients(const WFN &wavy, const int spin, ivec &mos)
 
 std::string iao_refusal(const WFN &wavy)
 {
-	if (!origin_has_orca_pure_phases(wavy.get_origin()) && wavy.get_origin() != e_origin::XCW_fit)
-		return "the contracted spherical basis and its MO coefficients are needed: read a .gbw or a spherical .molden, or run -dusk, not a .wfn/.wfx/.fchk";
+	if (!origin_has_orca_pure_phases(wavy.get_origin()) && wavy.get_origin() != e_origin::XCW_fit && nrows(wavy.get_MO_sph()) == 0)
+		return "the contracted spherical basis and its MO coefficients are needed: read a .gbw, a spherical .molden or .fchk, or run -dusk, not a .wfn/.wfx";
 	const double full = wavy.get_is_unrestricted() ? 1.0 : 2.0;
 	double electrons = 0.0;
 	for (int i = 0; i < wavy.get_nmo(); i++) {
